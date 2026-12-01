@@ -12,6 +12,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { db } from '@stacksjs/database'
+import { refreshDatabase } from '@stacksjs/testing/database'
 import EvaluateReputationAlerts from '../../app/Jobs/EvaluateReputationAlerts'
 import PollMonitoredProfiles from '../../app/Jobs/PollMonitoredProfiles'
 import SyncMonitoredProfile from '../../app/Jobs/SyncMonitoredProfile'
@@ -68,6 +69,9 @@ const REVIEWS = [
 ]
 
 beforeAll(async () => {
+  // bootTestEnvironment() gives the run a throwaway SQLite file with no
+  // tables; this suite works against real ones, so it migrates that file.
+  await refreshDatabase()
   const now = new Date().toISOString()
 
   teamId = Number((await db.insertInto('teams' as any).values({
