@@ -82,7 +82,17 @@ export const tsCloud: TsCloudConfig = {
       // dead_letter_jobs, job_batches), which no model migration does. Without
       // them an idempotent dispatch errors and the workers log a failure every
       // second. Every statement is IF NOT EXISTS, so it is safe on each deploy.
-      preStart: ['bun install --frozen-lockfile', 'bun node_modules/@stacksjs/buddy/dist/cli.js migrate', 'bun node_modules/@stacksjs/buddy/dist/cli.js queue:table'],
+      //
+      // `check-migrations` last: it fails unless every migration in this
+      // release is applied and in effect. preStart runs before ts-cloud
+      // switches the release live, so a failure keeps the previous release
+      // serving. scripts/check-migrations.ts says what counts as a failure.
+      preStart: [
+        'bun install --frozen-lockfile',
+        'bun node_modules/@stacksjs/buddy/dist/cli.js migrate',
+        'bun node_modules/@stacksjs/buddy/dist/cli.js queue:table',
+        'bun scripts/check-migrations.ts',
+      ],
       // `emails` is where mail.queue() and SendEmail go: the double opt-in
       // confirmations wait there, and no worker was reading it.
       queues: [
