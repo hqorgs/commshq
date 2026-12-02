@@ -126,6 +126,23 @@ jobs:
           DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Fails the run unless production has every migration in this release
+      # applied and in effect, and says in the log what it holds. preStart
+      # runs the same check before the release goes live, but preStart output
+      # never reaches this log, so this copy is the one that reports. A
+      # failure here means the release is already serving.
+      # scripts/check-migrations.ts says what counts as a failure. The box is
+      # the one commshq.org resolves to, so no host secret is needed.
+      - name: Check the production schema
+        if: github.event_name == 'push' || github.event.inputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          IP="$(dig +short A commshq.org | tail -n 1)"
+          test -n "$IP" || { echo "::error::commshq.org did not resolve"; exit 1; }
+          D=/var/www/commshq-main
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@${IP}" \
+            "cd $D/current && set -a && . $D/shared/.env && if [ -r $D/shared/.env.keys ]; then . $D/shared/.env.keys; fi && set +a && bun scripts/check-migrations.ts"
+
       # SMOKE_EMAIL / SMOKE_PASSWORD turn on the sign-in leg: a real POST /login
       # followed by an authenticated GET /api/v1/workspace. Without them the
       # script still runs and says it skipped that leg, so this step does not
