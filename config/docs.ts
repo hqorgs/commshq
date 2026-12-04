@@ -10,7 +10,7 @@ const config: BunPressOptions = {
     { text: 'Audience', link: '/audience/contacts-consent' },
     { text: 'Campaigns', link: '/campaigns/email-sms' },
     { text: 'Developers', link: '/developers/api' },
-    { text: 'GitHub', link: 'https://github.com/stacksjs/commshq' },
+    { text: 'GitHub', link: 'https://github.com/hqorgs/commshq' },
   ],
 
   markdown: {
@@ -96,7 +96,7 @@ const config: BunPressOptions = {
       message: 'Creator-first communications infrastructure, released under the MIT License.',
       copyright: 'Copyright 2026-present CommsHQ',
     },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/stacksjs/commshq' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/hqorgs/commshq' }],
   },
 
   sitemap: { enabled: true, baseUrl: 'https://commshq.org/docs' },

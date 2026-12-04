@@ -2,7 +2,7 @@
 
 CommsHQ is a creator-first communications, publishing, automation, and commerce marketing platform built with Stacks.
 
-[Website](https://commshq.org) | [Documentation](https://commshq.org/docs) | [Issues](https://github.com/stacksjs/commshq/issues)
+[Website](https://commshq.org) | [Documentation](https://commshq.org/docs) | [Issues](https://github.com/hqorgs/commshq/issues)
 
 ## Product areas
 

@@ -10,7 +10,7 @@ import type { LibraryConfig } from '@stacksjs/types'
 export default {
   name: 'commshq',
   owner: '@stacksjs', // you may or may not add the @ prefix here (it is added automatically)
-  repository: 'stacksjs/commshq',
+  repository: 'hqorgs/commshq',
   license: 'MIT',
   author: 'Chris Breuer',
   contributors: ['Chris Breuer <chris@stacksjs.com>'],

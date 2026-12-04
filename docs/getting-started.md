@@ -14,7 +14,7 @@ description: Run CommsHQ locally and learn the first end-to-end workflow.
 ## Run locally
 
 ```bash
-git clone https://github.com/stacksjs/commshq.git
+git clone https://github.com/hqorgs/commshq.git
 cd commshq
 bun install
 ./buddy migrate --auth
