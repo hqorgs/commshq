@@ -21,7 +21,12 @@ import { route } from '@stacksjs/router'
  * (7-day baseline, 30 days with "keep me signed in").
  */
 route.post('/login', 'Actions/Auth/LoginAction').skipCsrf().rateLimit(5, 'minute')
-route.post('/register', 'Actions/Auth/RegisterAction').skipCsrf().rateLimit(3, 'minute')
+// `honeypot:strict`: the page sends the trap and timing fields (register.stx),
+// so a request without them was posted straight at the endpoint. On a Stacks
+// release without strict mode the parameter is ignored and the trap and timing
+// checks still run. `signup-guard` refuses a link in the name before the
+// framework's RegisterAction writes the account or sends the welcome email.
+route.post('/register', 'Actions/Auth/RegisterAction').middleware('honeypot:strict').middleware('signup-guard').skipCsrf().rateLimit(3, 'minute')
 route.post('/logout', 'Actions/Auth/LogoutAction').skipCsrf()
 
 /**

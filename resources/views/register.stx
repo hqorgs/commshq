@@ -7,6 +7,7 @@ useSeoMeta({
 
 <script client>
 import { afterSignIn } from '../data/auth-redirect'
+import { createHoneypot } from '../data/honeypot'
 
 // Read for `next`, which is only honoured when it is an invitation page on
 // this site; `afterSignIn` explains why nothing else is followed.
@@ -17,6 +18,8 @@ const route = useRoute()
 // round trip and nothing here to persist.
 const error: StxSignal<string> = state('')
 const loading: StxSignal<boolean> = state(false)
+// Trap + time-on-form, read by the route's `honeypot:strict` middleware.
+const honeypot = createHoneypot()
 
 /** Matches the framework's own policy, so the form refuses what the server would. */
 const PASSWORD_MIN_LENGTH = 8
@@ -48,7 +51,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, ...honeypot.fields() }),
     })
     const data = await res.json().catch(() => ({})) as Record<string, unknown>
     if (!res.ok) {
@@ -85,6 +88,13 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 
   <div class="px-6 py-7 border border-tone rounded-2xl panel">
     <form @submit="handleSubmit" class="flex flex-col gap-4">
+      <!-- Off-screen trap. People never see or reach it, so anything typed in it
+           came from a bot that fills every input. Not display:none, which many
+           bots skip. -->
+      <div class="absolute overflow-hidden h-px w-px -left-[9999px]" aria-hidden="true">
+        <label for="register-website">Leave this empty</label>
+        <input id="register-website" name="website" type="text" tabindex="-1" autocomplete="off" @input="honeypot.set($event.target.value)">
+      </div>
       <div>
         <label for="name" class="block mb-1.5 font-medium text-xs ink">Your name</label>
         <input id="name" name="name" type="text" required autocomplete="name" class="field" placeholder="Ada Lovelace" :aria-invalid="error() ? 'true' : 'false'" :aria-describedby="error() ? 'form-error' : ''">
