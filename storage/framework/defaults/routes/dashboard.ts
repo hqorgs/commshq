@@ -63,18 +63,8 @@ function guarded(prefix: string, base?: Parameters<typeof dashboardGroupMiddlewa
 // Email
 // ============================================================================
 
-// CSRF is skipped for the same reason the storefront cart routes skip
-// it: the storefront's email-subscribe form is rendered in static HTML
-// without a CSRF token round-trip, and the abuse case (bots inflating
-// the subscriber list) is better handled with the rate limiter — at
-// the action layer — than with a token check the form can't satisfy.
-route.post('/api/email/subscribe', 'Actions/SubscriberEmailAction').name('email.subscribe').skipCsrf()
-route.get('/api/email/unsubscribe', 'Actions/UnsubscribeAction').name('email.unsubscribe')
-// RFC 8058 one-click endpoint. Mailbox providers (Gmail, Yahoo, Outlook)
-// POST here with body `List-Unsubscribe=One-Click` when the user clicks
-// the inbox-native unsubscribe affordance — the request never carries a
-// CSRF token because the mailbox provider isn't in our session, so skip.
-route.post('/api/email/unsubscribe', 'Actions/UnsubscribeAction').name('email.unsubscribe.oneclick').skipCsrf()
+// The newsletter signup, its double opt-in confirmation and its unsubscribe
+// links are in routes/email.ts: they ship in every app, dashboard or not.
 
 // Public contact form. CSRF skipped for the same reason as the
 // subscribe endpoint — the form renders without JS — and the outbound
@@ -87,6 +77,26 @@ route.post('/api/contact', 'Actions/ContactAction').name('contact.send').skipCsr
 // authenticated user whose email matches the invitation.
 route.get('/api/team-invitation-links/{token}', 'Actions/Teams/ShowInvitationAction').rateLimit(30, 'minute')
 route.post('/api/team-invitations/{token}/accept', 'Actions/Teams/AcceptInvitationAction').middleware('auth').rateLimit(10, 'minute')
+
+// The workspace switcher: pins the current team after a membership check, so
+// pages, `team`-guarded routes and team-scoped actions all follow it.
+route.post('/api/teams/{id}/switch', 'Actions/Teams/SwitchTeamAction').middleware('auth').rateLimit(30, 'minute')
+// Leaving a team, and handing it to another member (owner only, after a
+// password confirmation). Neither lets the team end up without an owner.
+route.post('/api/teams/{id}/leave', 'Actions/Teams/LeaveTeamAction').middleware('auth').rateLimit(10, 'minute')
+route.post('/api/teams/{id}/transfer-ownership', 'Actions/Teams/TransferTeamOwnershipAction').middleware('auth').rateLimit(5, 'minute')
+// A team's own people, managed by its owners and admins
+// (`config.auth.teams.managers`): the members and pending invitations, inviting
+// by email, resending or revoking an invitation, changing a member's role and
+// removing a member. Each action checks that the requester manages the team in
+// `{id}`; nobody grants or takes `owner` here, which only a transfer does. The
+// TeamMember, TeamInvitation and Team model APIs are read-only for this reason.
+route.get('/api/teams/{id}/people', 'Actions/Teams/TeamPeopleAction').middleware('auth').rateLimit(60, 'minute')
+route.post('/api/teams/{id}/invitations', 'Actions/Teams/InviteTeamMemberAction').middleware('auth').rateLimit(20, 'minute')
+route.post('/api/teams/{id}/invitations/{invitationId}/resend', 'Actions/Teams/ResendTeamInvitationAction').middleware('auth').rateLimit(10, 'minute')
+route.delete('/api/teams/{id}/invitations/{invitationId}', 'Actions/Teams/RevokeTeamInvitationAction').middleware('auth').rateLimit(30, 'minute')
+route.patch('/api/teams/{id}/members/{memberId}', 'Actions/Teams/UpdateTeamMemberAction').middleware('auth').rateLimit(30, 'minute')
+route.delete('/api/teams/{id}/members/{memberId}', 'Actions/Teams/RemoveTeamMemberAction').middleware('auth').rateLimit(30, 'minute')
 
 // An external reviewer files feedback through a revocable link, without an
 // account: the only unauthenticated write the dashboard has. Outside every
@@ -161,10 +171,10 @@ route.get('/robots.txt', 'Actions/RobotsAction')
 // framework routes, so the unauthenticated copy wins.
 // Prefixed so `access` can name it; `/ai/ask` and `/ai/summary` as before.
 route.group({ prefix: '/ai', middleware: guarded('/ai') }, () => {
-  route.post('/ask', 'Actions/AI/AskAction')
-  route.post('/summary', 'Actions/AI/SummaryAction')
+  route.post('/ask', 'Actions/AI/AskAction').rateLimit(20, 'minute')
+  route.post('/summary', 'Actions/AI/SummaryAction').rateLimit(20, 'minute')
   // Ghost-text completions for editors: `{ before, after?, kind?, context? }` -> `{ completion }`.
-  route.post('/complete', 'Actions/AI/CompleteAction')
+  route.post('/complete', 'Actions/AI/CompleteAction').rateLimit(60, 'minute')
 })
 
 // ============================================================================
@@ -176,22 +186,24 @@ route.group({ prefix: '/ai', middleware: guarded('/ai') }, () => {
 // Always auth-gated.
 // ============================================================================
 
-route.group({ prefix: '/voide', middleware: guarded('/voide') }, () => {
-  route.get('/state', 'Actions/Buddy/BuddyStateAction')
-  route.post('/repo', 'Actions/Buddy/BuddyRepoOpenAction')
-  route.post('/repo/validate', 'Actions/Buddy/BuddyRepoValidateAction')
-  route.post('/process', 'Actions/Buddy/BuddyProcessAction')
-  route.post('/process/stream', 'Actions/Buddy/BuddyProcessStreamAction')
-  route.post('/commit', 'Actions/Buddy/BuddyCommitAction')
-  route.post('/push', 'Actions/Buddy/BuddyPushAction')
-  route.post('/cancel', 'Actions/Buddy/BuddyCancelAction')
-  route.post('/browse', 'Actions/Buddy/BuddyBrowseAction')
-  route.post('/title', 'Actions/Buddy/BuddyTitleAction')
-  route.get('/settings', 'Actions/Buddy/BuddySettingsAction')
-  route.post('/settings', 'Actions/Buddy/BuddySettingsUpdateAction')
-  route.post('/github/connect', 'Actions/Buddy/BuddyGitHubConnectAction')
-  route.post('/github/disconnect', 'Actions/Buddy/BuddyGitHubDisconnectAction')
-})
+if (IS_LOCAL_ENV) {
+  route.group({ prefix: '/voide', middleware: guarded('/voide') }, () => {
+    route.get('/state', 'Actions/Buddy/BuddyStateAction')
+    route.post('/repo', 'Actions/Buddy/BuddyRepoOpenAction')
+    route.post('/repo/validate', 'Actions/Buddy/BuddyRepoValidateAction')
+    route.post('/process', 'Actions/Buddy/BuddyProcessAction')
+    route.post('/process/stream', 'Actions/Buddy/BuddyProcessStreamAction')
+    route.post('/commit', 'Actions/Buddy/BuddyCommitAction')
+    route.post('/push', 'Actions/Buddy/BuddyPushAction')
+    route.post('/cancel', 'Actions/Buddy/BuddyCancelAction')
+    route.post('/browse', 'Actions/Buddy/BuddyBrowseAction')
+    route.post('/title', 'Actions/Buddy/BuddyTitleAction')
+    route.get('/settings', 'Actions/Buddy/BuddySettingsAction')
+    route.post('/settings', 'Actions/Buddy/BuddySettingsUpdateAction')
+    route.post('/github/connect', 'Actions/Buddy/BuddyGitHubConnectAction')
+    route.post('/github/disconnect', 'Actions/Buddy/BuddyGitHubDisconnectAction')
+  })
+}
 
 // ============================================================================
 // Dashboard
@@ -615,7 +627,7 @@ route.group({ prefix: '/infrastructure', middleware: guarded('/infrastructure') 
   route.get('/cloud', 'Actions/Dashboard/Cloud/CloudIndexAction')
 })
 
-route.get('/api/serverless', 'Actions/Dashboard/Cloud/ServerlessIndexAction').middleware('auth')
+route.get('/api/serverless', 'Actions/Dashboard/Cloud/ServerlessIndexAction').middleware(guarded('/infrastructure'))
 
 // ============================================================================
 // Dashboard Views — Commerce

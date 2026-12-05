@@ -16,7 +16,8 @@
  * unauthenticated.
  */
 
-import { feature } from '@stacksjs/config'
+import { config, feature } from '@stacksjs/config'
+import { listModelSources } from '@stacksjs/database/model-sources'
 import { isLocalDeployment } from '@stacksjs/env'
 import { route } from '@stacksjs/router'
 
@@ -75,6 +76,9 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.get('/insights', 'Actions/Dashboard/Infrastructure/InsightsAction'))
   guard(route.get('/source/actions', 'Actions/Dashboard/Actions/GetActions'))
   guard(route.get('/source/commands', 'Actions/Dashboard/Infrastructure/CommandIndexAction'))
+  // Runs a process: a signed-in user even locally (authenticatedGuard, not
+  // guard()), and the action refuses unless the dashboard runs locally.
+  authenticatedGuard(route.post('/source/commands/run', 'Actions/Dashboard/Infrastructure/CommandRunAction'))
   guard(route.get('/environment', 'Actions/Dashboard/Infrastructure/EnvironmentIndexAction'))
   guard(route.put('/environment', 'Actions/Dashboard/Infrastructure/EnvironmentUpdateAction'))
   guard(route.get('/mail-settings', 'Actions/Dashboard/Settings/MailSettingsGetAction'))
@@ -84,7 +88,8 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   authenticatedGuard(route.get('/billing', 'Actions/Dashboard/Settings/BillingShowAction'))
 
   guard(route.get('/analytics/web', 'Actions/Dashboard/Analytics/WebAnalyticsAction'))
-  guard(route.get('/analytics/sales', 'Actions/Dashboard/Analytics/SalesAnalyticsAction'))
+  if (feature('commerce'))
+    guard(route.get('/analytics/sales', 'Actions/Dashboard/Analytics/SalesAnalyticsAction'))
   guard(route.get('/analytics/marketing', 'Actions/Dashboard/Analytics/MarketingAnalyticsAction'))
   // Avoid tracker-shaped URLs here. Content blockers commonly reject paths
   // containing `/analytics/events` before the request reaches the dashboard.
@@ -231,6 +236,7 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.get('/operations/incidents', 'Actions/Dashboard/Operations/IncidentIndexAction'))
   guard(route.patch('/operations/incidents/{id}', 'Actions/Dashboard/Operations/IncidentUpdateAction'))
   guard(route.get('/operations/audit', 'Actions/Dashboard/Operations/AuditIndexAction'))
+  guard(route.get('/operations/audit/application', 'Actions/Dashboard/Operations/AppAuditIndexAction'))
   guard(route.get('/data/activity', 'Actions/Dashboard/Data/ActivityIndexAction'))
   guard(route.get('/data/users', 'Actions/Dashboard/Data/UserIndexAction'))
   // Adding a user: the account is created and its holder is mailed a link to
@@ -500,9 +506,10 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
     // Abandoned carts: the audience a shop already has, and the campaign that
     // goes after it. The campaign it writes is an ordinary Campaign row, so it
     // shows up on /marketing/campaigns and sends through the same pipeline.
-    if (feature('commerce'))
+    if (feature('commerce')) {
       guard(route.get('/marketing/abandoned-carts', 'Actions/Dashboard/Marketing/AbandonedCartIndexAction'))
-    guard(route.post('/marketing/abandoned-carts/campaign', 'Actions/Dashboard/Marketing/AbandonedCartCampaignAction'))
+      guard(route.post('/marketing/abandoned-carts/campaign', 'Actions/Dashboard/Marketing/AbandonedCartCampaignAction'))
+    }
     guard(route.get('/marketing/social-posts', 'Actions/Dashboard/Marketing/SocialPostIndexAction'))
     guard(route.post('/marketing/social-posts', 'Actions/Dashboard/Marketing/SocialPostStoreAction'))
     guard(route.patch('/marketing/social-posts/{id}', 'Actions/Dashboard/Marketing/SocialPostUpdateAction'))
@@ -513,6 +520,18 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.get('/notification-deliveries/overview', 'Actions/Dashboard/Notifications/NotificationDeliveryOverviewAction'))
   guard(route.get('/notification-deliveries/history', 'Actions/Dashboard/Notifications/NotificationDeliveryHistoryAction'))
   guard(route.post('/notification-deliveries/{id}/retry', 'Actions/Dashboard/Notifications/NotificationDeliveryRetryAction'))
+
+  // Outbound customer webhooks (stacksjs/stacks#3573). Operators manage any
+  // owner's endpoints here; an app's own customer-facing routes call the same
+  // `@stacksjs/notifications/webhooks` functions with the owner it resolves.
+  guard(route.get('/webhooks/events', 'Actions/Dashboard/Webhooks/WebhookEventIndexAction'))
+  guard(route.get('/webhooks/endpoints', 'Actions/Dashboard/Webhooks/WebhookEndpointIndexAction'))
+  guard(route.post('/webhooks/endpoints', 'Actions/Dashboard/Webhooks/WebhookEndpointStoreAction'))
+  guard(route.patch('/webhooks/endpoints/{id}', 'Actions/Dashboard/Webhooks/WebhookEndpointUpdateAction'))
+  guard(route.post('/webhooks/endpoints/{id}/rotate', 'Actions/Dashboard/Webhooks/WebhookEndpointRotateAction'))
+  guard(route.post('/webhooks/endpoints/{id}/test', 'Actions/Dashboard/Webhooks/WebhookEndpointTestAction'))
+  guard(route.get('/webhooks/endpoints/{id}/deliveries', 'Actions/Dashboard/Webhooks/WebhookDeliveryIndexAction'))
+  guard(route.post('/webhooks/deliveries/{id}/redeliver', 'Actions/Dashboard/Webhooks/WebhookDeliveryRedeliverAction'))
 
   // Models overview. Walks `app/Models/` + framework default models,
   // counts rows for each, returns grouped JSON for the
@@ -527,6 +546,7 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   // A model's records by name, for choosing one in a form: the picker behind
   // every `belongsTo` field. Light on purpose, since it answers each keystroke.
   guard(route.get('/models/{slug}/options', 'Actions/Dashboard/Models/ModelOptionsAction'))
+  guard(route.get('/models/{slug}/export', 'Actions/Dashboard/Models/ModelExportAction'))
   // The records that point at one record: a team's members, a user's teams.
   // From the model's own `hasMany` and `hasOne`, for the panels of its page.
   guard(route.get('/models/{slug}/{id}/related', 'Actions/Dashboard/Models/ModelRelatedAction'))
@@ -552,15 +572,20 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   // Error monitoring - the same native Error model aggregation exposed by
   // the token-authenticated `/api/monitoring` routes, projected through the
   // dashboard guard so the local dashboard session can read and manage it.
-  guard(route.get('/monitoring/errors', 'Actions/Monitoring/ErrorIndexAction'))
-  guard(route.get('/monitoring/errors/stats', 'Actions/Monitoring/ErrorStatsAction'))
-  guard(route.get('/monitoring/errors/timeline', 'Actions/Monitoring/ErrorTimelineAction'))
-  guard(route.get('/monitoring/errors/group', 'Actions/Monitoring/ErrorGroupAction'))
-  guard(route.get('/monitoring/errors/{id}', 'Actions/Monitoring/ErrorShowAction'))
-  guard(route.patch('/monitoring/errors/resolve', 'Actions/Monitoring/ErrorResolveAction'))
-  guard(route.patch('/monitoring/errors/ignore', 'Actions/Monitoring/ErrorIgnoreAction'))
-  guard(route.patch('/monitoring/errors/unresolve', 'Actions/Monitoring/ErrorUnresolveAction'))
-  guard(route.delete('/monitoring/errors', 'Actions/Monitoring/ErrorDestroyAction'))
+  const hasErrorModel = listModelSources()?.some(model => model.name === 'Error')
+  if (hasErrorModel || config.dashboard?.providers?.errors?.driver === 'hq') {
+    guard(route.get('/monitoring/errors', 'Actions/Monitoring/ErrorIndexAction'))
+    guard(route.get('/monitoring/errors/stats', 'Actions/Monitoring/ErrorStatsAction'))
+    guard(route.get('/monitoring/errors/timeline', 'Actions/Monitoring/ErrorTimelineAction'))
+    guard(route.get('/monitoring/errors/group', 'Actions/Monitoring/ErrorGroupAction'))
+    guard(route.get('/monitoring/errors/{id}', 'Actions/Monitoring/ErrorShowAction'))
+  }
+  if (hasErrorModel) {
+    guard(route.patch('/monitoring/errors/resolve', 'Actions/Monitoring/ErrorResolveAction'))
+    guard(route.patch('/monitoring/errors/ignore', 'Actions/Monitoring/ErrorIgnoreAction'))
+    guard(route.patch('/monitoring/errors/unresolve', 'Actions/Monitoring/ErrorUnresolveAction'))
+    guard(route.delete('/monitoring/errors', 'Actions/Monitoring/ErrorDestroyAction'))
+  }
 
   guard(route.get('/queries', 'Actions/Dashboard/Queries/QueryDashboardAction'))
   guard(route.get('/queries/{id}', 'Actions/Dashboard/Queries/QueryShowAction'))
@@ -594,4 +619,11 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.post('/email/read', 'Actions/Dashboard/Email/InboxMarkReadAction'))
   guard(route.post('/email/unread', 'Actions/Dashboard/Email/InboxMarkUnreadAction'))
   guard(route.delete('/email/inbox/{id}', 'Actions/Dashboard/Email/InboxDeleteAction'))
+
+  // Malware quarantine management (Guardian P8.08, stacksjs/stacks#3330).
+  // Lists refused uploads on the private quarantine disk, re-scans before
+  // restoring, and permanently deletes confirmed threats.
+  guard(route.get('/security/quarantine', 'Actions/Dashboard/Security/QuarantineIndexAction'))
+  guard(route.post('/security/quarantine/{id}/restore', 'Actions/Dashboard/Security/QuarantineRestoreAction'))
+  guard(route.delete('/security/quarantine/{id}', 'Actions/Dashboard/Security/QuarantineDestroyAction'))
 })

@@ -172,8 +172,12 @@ describe('invitations', () => {
   })
 
   test('the roles offered are the ones the table allows on an invitation', async () => {
+    // The framework takes an invitation's roles from `config.auth.teams.roles`
+    // (every role but owner), and its records module validates against that.
+    const { assignableTeamRoles } = await import('@stacksjs/auth/team-roles')
+    expect([...assignableTeamRoles()].sort()).toEqual(ASSIGNABLE_ROLES.map(item => item.value).sort())
     const records = await source('storage/framework/defaults/app/Actions/Dashboard/Teams/team-records.ts')
-    expect(records).toContain("export const TEAM_INVITATION_ROLES = ['admin', 'member', 'viewer'] as const")
+    expect(records).toContain('assignableTeamRoles().includes(role)')
   })
 
   test('the accept page uses the framework\'s two public endpoints', async () => {

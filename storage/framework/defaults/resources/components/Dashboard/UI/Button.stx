@@ -12,7 +12,8 @@ interface ButtonProps {
   iconOnly?: boolean
   tag?: 'button' | 'a'
   href?: string
-  download?: string
+  /** As on `<a download>`: bare to keep the server's file name, or the name to save under. */
+  download?: string | boolean
   target?: string
   rel?: string
   ariaLabel?: string
@@ -116,7 +117,8 @@ const liveAriaExpanded = useReactiveProp('ariaExpanded', '')
       :aria-label="liveAriaLabel() || undefined"
       :title="hoverTitle()"
       class="{{ buttonClass }}"
-        :class="variantToggles()"
+      :class="variantToggles()"
+      :data-dashboard-button="liveVariant()"
       :target="liveTarget() || undefined"
       :rel="liveRel() || undefined"
       :aria-busy="liveLoading() ? 'true' : 'false'"
@@ -134,7 +136,8 @@ const liveAriaExpanded = useReactiveProp('ariaExpanded', '')
         :type="liveType()"
         :form="liveForm() || undefined"
         class="{{ buttonClass }}"
-        :class="variantToggles()"
+      :class="variantToggles()"
+      :data-dashboard-button="liveVariant()"
         :aria-label="liveAriaLabel() || undefined"
         :title="hoverTitle()"
         :aria-busy="liveLoading() ? 'true' : 'false'"
@@ -151,7 +154,8 @@ const liveAriaExpanded = useReactiveProp('ariaExpanded', '')
         :type="liveType()"
         :form="liveForm() || undefined"
         class="{{ buttonClass }}"
-        :class="variantToggles()"
+      :class="variantToggles()"
+      :data-dashboard-button="liveVariant()"
         :aria-label="liveAriaLabel() || undefined"
         :title="hoverTitle()"
         :aria-haspopup="liveAriaHasPopup() || undefined"

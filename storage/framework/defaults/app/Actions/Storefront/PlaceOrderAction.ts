@@ -103,18 +103,26 @@ export default new Action({
     if (!customer)
       customer = await customers.store({ name: cart.shipping_name, email: cart.email, uuid: randomUUIDv7() } as never)
 
-    // Integer minor units of the cart's currency, like every amount here.
+    // Integer minor units of the cart's currency, priced from the authoritative
+    // catalog `products.price` rather than a potentially stale `cart_items.unit_price`.
     const currency = storefrontCurrency(cart.currency)
-    const lines: StorefrontLine[] = items.map((item: any) => {
+    const lines: StorefrontLine[] = []
+    for (const item of items) {
       const product = products.get(item.product_sku)
-      return {
+      const quantity = Number(item.quantity)
+      if (!Number.isInteger(quantity) || quantity <= 0)
+        return refuse('Your cart contains an invalid item quantity.', { status: 400 })
+      const catalogPrice = Math.round(Number(product.price))
+      if (!Number.isFinite(catalogPrice) || catalogPrice < 0)
+        return refuse(`${item.product_name || 'An item in your cart'} has an invalid price.`, { status: 400 })
+      lines.push({
         id: Number(item.id),
         productId: Number(product.id),
         categoryId: product.category_id == null ? null : Number(product.category_id),
-        quantity: Number(item.quantity),
-        unitPrice: Math.round(Number(item.unit_price)),
-      }
-    })
+        quantity,
+        unitPrice: catalogPrice,
+      })
+    }
 
     const codes: string[] = cart.discount_code ? [String(cart.discount_code)] : []
     let rules: DiscountRule[] = []
@@ -162,11 +170,14 @@ export default new Action({
         delivery_address: fullAddress,
         tracking_token: trackingToken,
       } as never,
-      items: items.map((item: any) => ({
-        productId: Number(products.get(item.product_sku).id),
-        quantity: Number(item.quantity),
-        price: Math.round(Number(item.unit_price)),
-      })),
+      items: items.map((item: any) => {
+        const product = products.get(item.product_sku)
+        return {
+          productId: Number(product.id),
+          quantity: Number(item.quantity),
+          price: Math.round(Number(product.price)),
+        }
+      }),
       inventory: mergeInventory(inventory),
       idempotencyKey: `storefront-cart-${cart.id}`,
     })
@@ -216,11 +227,16 @@ export default new Action({
       to: cart.email,
       orderId: order.id,
       customerName: cart.shipping_name || customer.name,
-      items: items.map((row: any) => ({
-        name: row.product_name,
-        qty: Number(row.quantity),
-        lineTotal: Number(row.total_price || 0),
-      })),
+      items: items.map((row: any) => {
+        const product = products.get(row.product_sku)
+        const qty = Number(row.quantity)
+        const catalogPrice = Math.round(Number(product.price))
+        return {
+          name: row.product_name,
+          qty,
+          lineTotal: qty * catalogPrice,
+        }
+      }),
       currency,
       subtotal: priced.subtotal,
       discount: priced.discount,

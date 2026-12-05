@@ -19,19 +19,21 @@ export default new Action({
   method: 'POST',
   async handle(request: RequestInstance) {
     const body = request.all()
-    const credential = body.res as AuthenticationCredential
+    const credential = body?.res as AuthenticationCredential | undefined
+    if (!credential || typeof credential.id !== 'string' || credential.id.length === 0)
+      return response.error('Invalid passkey credential', 422)
 
     const email = request.get('email') ?? ''
 
     const user = await findAuthUserByEmail(email)
 
     if (!user)
-      return response.notFound('User not found')
+      return response.unauthorized('Authentication failed')
 
     const userPasskey = await getUserPasskey(user.id as number, credential.id)
 
     if (!userPasskey)
-      return response.notFound('Passkey not found')
+      return response.unauthorized('Authentication failed')
 
     // Read + delete the server-stored challenge for this user. The
     // previous flow trusted `body.challenge` from the client, which
@@ -59,8 +61,9 @@ export default new Action({
 
     // Derive origin and rpID from app config instead of hardcoding localhost
     const appUrl = config.app?.url || 'http://localhost:3333'
-    const expectedOrigin = appUrl.startsWith('http') ? appUrl : `https://${appUrl}`
-    const expectedRPID = new URL(expectedOrigin).hostname
+    const parsedAppUrl = new URL(appUrl.startsWith('http') ? appUrl : `https://${appUrl}`)
+    const expectedOrigin = parsedAppUrl.origin
+    const expectedRPID = parsedAppUrl.hostname
 
     try {
       const verification = await verifyAuthenticationResponse(
@@ -70,23 +73,26 @@ export default new Action({
         expectedRPID,
         publicKey,
         userPasskey.counter,
+        { requireUserVerification: true },
       )
 
       if (!verification.verified)
         return response.unauthorized('Authentication failed')
 
       // Anti-cloning: persist the new counter and reject if it didn't
-      // advance. WebAuthn authenticators monotonically increment on
-      // every use; a counter that's not strictly greater than the
-      // stored value indicates a cloned/replayed credential. See
-      // updatePasskeyCounter() and stacksjs/stacks#1861 A-4.
+      // advance. Fail closed if newCounter is absent, and CAS against the
+      // exact credential row verified above.
       const newCounter = verification.authenticationInfo?.newCounter
-      if (typeof newCounter === 'number') {
-        const advanced = await updatePasskeyCounter(user.id as number, credential.id, newCounter)
-        if (!advanced) {
-          console.warn(`[VerifyAuthenticationAction] Refusing passkey login for user ${user.id} (${credential.id}): counter did not advance (stored=${userPasskey.counter}, received=${newCounter}) — possible cloned authenticator`)
-          return response.unauthorized('Authentication failed')
-        }
+      if (typeof newCounter !== 'number') {
+        return response.unauthorized('Authentication failed')
+      }
+      const advanced = await updatePasskeyCounter(user.id as number, credential.id, newCounter, {
+        counter: Number(userPasskey.counter),
+        cred_public_key: userPasskey.cred_public_key,
+      })
+      if (!advanced) {
+        console.warn(`[VerifyAuthenticationAction] Refusing passkey login for user ${user.id} (${credential.id}): counter did not advance (stored=${userPasskey.counter}, received=${newCounter}) — possible cloned authenticator`)
+        return response.unauthorized('Authentication failed')
       }
 
       const policy = resolveBrowserSessionPolicy(false)
@@ -109,7 +115,13 @@ export default new Action({
           email: session.user?.email,
           name: session.user?.name,
         },
-      }, { headers: { 'Set-Cookie': authCookieForBrowserSession(session.token, session.expiresIn) } })
+      }, {
+        headers: {
+          'Set-Cookie': authCookieForBrowserSession(session.token, session.expiresIn),
+          'Cache-Control': 'private, no-store',
+          'Pragma': 'no-cache',
+        },
+      })
     }
     catch (error) {
       console.error('Authentication verification failed:', error)

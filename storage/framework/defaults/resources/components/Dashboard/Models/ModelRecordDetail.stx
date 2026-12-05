@@ -1,3 +1,4 @@
+@import('../UI/Button', '../UI/Card')
 <script client>
 // A record's own page (`/models/{slug}/{id}`), where the eye on any table row
 // leads. A breadcrumb back to the list, "View User", and the record's fields
@@ -10,16 +11,13 @@
 import { useNavigation } from '@stacksjs/defaults/views/dashboard/composables/useNavigation'
 import type { ModelCustomAction, ModelRecord, ModelRelatedPanel } from '../../../../functions/dashboard-model-record'
 import { deleteModelRecord, fetchModelRecord, fetchModelRelated, modelActionAsks, modelActionIconClass, modelActionNotice, modelDeleteNotice, modelDeleteWarning, modelNameFromSlug, modelRecordBackHref, modelRecordEditHref, modelRecordHref, modelRecordListLabel, modelRecordSections, modelRecordTitle, runModelAction } from '../../../../functions/dashboard-model-record'
-import { dashboardLoaderTimer, dashboardReloadingClass } from '../../../../functions/dashboard-loading'
+import { dashboardReloadingClass } from '../../../../functions/dashboard-loading'
 import { pushToast } from '../../../../functions/toasts'
 import { modelPageStore } from '@stacksjs/defaults/views/dashboard/stores/model-page'
 
 const navigation = useNavigation()
 const record = state<ModelRecord | null>(null)
 const loading = state(true)
-// Set once a request has taken long enough to say so. The record's page
-// waits quietly before that (see dashboard-loading.ts).
-const slow = state(false)
 const loadError = state('')
 const confirmingDelete = state(false)
 const working = state(false)
@@ -69,17 +67,13 @@ const actions = derived(() => record()?.actions ?? [])
 async function loadRecord(): Promise<void> {
   loading.set(true)
   loadError.set('')
-  const settle = dashboardLoaderTimer(slow)
   try {
     const loaded = await fetchModelRecord(slug(), recordId())
     record.set(loaded)
     // For a component the app placed on this page: it follows the record.
     modelPageStore.showRecord(slug(), recordId(), loaded)
     // Not awaited, and a page whose panels cannot be read is still the record's page.
-    if ((loaded.primaryKey ?? 'id') === 'id')
-      void fetchModelRelated(slug(), recordId()).then(panels => related.set(panels)).catch(() => related.set([]))
-    else
-      related.set([])
+    void fetchModelRelated(slug(), recordId()).then(panels => related.set(panels)).catch(() => related.set([]))
   }
   catch (error) {
     record.set(null)
@@ -88,7 +82,6 @@ async function loadRecord(): Promise<void> {
     loadError.set(error instanceof Error ? error.message : 'This record could not be loaded.')
   }
   finally {
-    settle()
     loading.set(false)
   }
 }
@@ -218,7 +211,7 @@ onDestroy(() => {
   <!-- What the model places above its record: `dashboard.regions.recordTop`. -->
   <ModelRegion place="recordTop" />
 
-  <QuietLoader :if="loading() && !record()" :slow="slow()" label="Loading record" />
+  <SkeletonDetail :if="loading() && !record()" label="Loading record" />
 
   <div :if="!loading() && loadError()" role="alert" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-4 py-3 text-red-700 text-sm dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 rounded-lg dark:border-red-900">
     <span>{{ loadError() }}</span>
