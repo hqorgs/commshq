@@ -7,7 +7,8 @@ const domain = env.APP_DOMAIN || 'commshq.org'
 export const tsCloud: TsCloudConfig = {
   project: { name: 'commshq', slug: 'commshq', region: 'us-east-1' },
   stateDir: 'storage/cloud',
-  cloud: { provider: 'hetzner', attachTo: 'stacks' },
+  cloud: { provider: 'ssh', attachTo: 'hq' },
+  ssh: { hosts: [{ host: '184.197.11.148', user: 'ubuntu', sudo: true }], hostKey: 'accept-new' },
   mode: 'server',
   environments: {
     production: {
@@ -34,7 +35,6 @@ export const tsCloud: TsCloudConfig = {
       disk: { size: 20, type: 'ssd', encrypted: true },
       webServer: 'rpx',
       proxy: { engine: 'rpx', onDemandTls: true, onDemandTlsEmail: 'hello@commshq.org' },
-      managedServices: { postgres: true, redis: true },
     },
     appDatabase: {
       engine: 'postgres',
@@ -50,7 +50,7 @@ export const tsCloud: TsCloudConfig = {
       redirectHttp: true,
       letsEncrypt: { email: 'postmaster@commshq.org', staging: false, autoRenew: true },
     },
-    dns: { provider: 'porkbun', domain },
+    dns: { provider: 'cloudflare', domain },
     storage: {
       uploads: { public: false, encryption: true, versioning: true },
       assets: { public: true, encryption: true, versioning: true },
