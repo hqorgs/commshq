@@ -74,7 +74,7 @@ export const tsCloud: TsCloudConfig = {
       root: '.',
       path: '/',
       domain,
-      start: 'bun node_modules/@stacksjs/buddy/dist/serve-entry.js',
+      start: 'bun --smol node_modules/@stacksjs/buddy/dist/serve-entry.js',
       port: 3030,
       framework: 'stacks',
       // `queue:table` after `migrate`: it creates the queue's own safeguard
@@ -95,21 +95,23 @@ export const tsCloud: TsCloudConfig = {
       ],
       // `emails` is where mail.queue() and SendEmail go: the double opt-in
       // confirmations wait there, and no worker was reading it.
+      // Include `integrations` and `scheduler` so inbound webhooks, profile sync,
+      // and scheduled jobs actually drain instead of accumulating in Redis.
       queues: [
-        { connection: 'redis', queue: 'campaigns,automations,mail,emails,sms,commerce,default', processes: 2, timeout: 120, tries: 5, memory: 384, stopWaitSecs: 120 },
+        { connection: 'redis', queue: 'campaigns,automations,mail,emails,sms,commerce,integrations,scheduler,default', processes: 1, timeout: 120, tries: 5, memory: 256, stopWaitSecs: 120 },
       ],
       scheduler: true,
-      memoryHigh: '1G',
-      memoryMax: '2G',
+      memoryHigh: '384M',
+      memoryMax: '768M',
       env: { APP_ENV: 'production', NODE_ENV: 'production', API_URL: 'http://127.0.0.1:3031', PORT_API: '3031' },
     },
     api: {
       root: '.',
-      start: 'bun node_modules/@stacksjs/actions/dist/serve/api.js',
+      start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
       port: 3031,
       preStart: ['bun install --frozen-lockfile'],
-      memoryHigh: '768M',
-      memoryMax: '1536M',
+      memoryHigh: '512M',
+      memoryMax: '1024M',
       env: { HOST: '127.0.0.1', APP_ENV: 'production', NODE_ENV: 'production' },
     },
     www: { domain: `www.${domain}`, redirect: `https://${domain}` },
