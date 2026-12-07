@@ -66,10 +66,18 @@ export default new Action({
     if (!endpoint || endpoint.status !== 'active' || endpoint.direction !== 'inbound')
       return response.json({ error: 'Webhook endpoint not found' }, 404)
 
+    const MAX_WEBHOOK_BYTES = 1024 * 1024
+    const declaredLen = Number(request.headers.get('content-length') || 0)
+    if (declaredLen > MAX_WEBHOOK_BYTES)
+      return response.json({ error: 'Webhook payload too large' }, 413)
+
     let raw = ''
     let payload: Record<string, any>
     try {
-      raw = await (request as any).clone().text()
+      const source = (request as any).bodyUsed && typeof (request as any).clone === 'function' ? (request as any).clone() : request
+      raw = await source.text()
+      if (Buffer.byteLength(raw, 'utf8') > MAX_WEBHOOK_BYTES)
+        return response.json({ error: 'Webhook payload too large' }, 413)
       payload = parsedBody(raw, request.headers.get('content-type') || '')
     }
     catch {

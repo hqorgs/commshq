@@ -53,6 +53,15 @@ export default new Job({
     for (const rule of rules) {
       const teamId = Number(rule.team_id)
       const windowMinutes = Number(rule.windowMinutes) || 1_440
+      const cooldownMinutes = Number(rule.cooldownMinutes) || 360
+      const lastTriggeredMs = rule.lastTriggeredAt ? Date.parse(String(rule.lastTriggeredAt)) : Number.NaN
+      if (Number.isFinite(lastTriggeredMs) && now.getTime() - lastTriggeredMs < cooldownMinutes * 60_000) {
+        await ReputationAlertRule.forceUpdate(rule.id, {
+          lastEvaluatedAt: now.toISOString(),
+          nextEvaluationAt: nextEvaluationFor(windowMinutes),
+        })
+        continue
+      }
       const windowStart = new Date(now.getTime() - windowMinutes * 60_000).toISOString()
 
       try {

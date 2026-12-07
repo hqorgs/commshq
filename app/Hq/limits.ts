@@ -23,13 +23,20 @@ const MAX_KEYS = 10_000
 export function rateLimit(key: string, limit: number, windowMs: number, now: number = Date.now()): { ok: boolean, retryAfter: number } {
   const current = windows.get(key)
   if (!current || current.resetAt <= now) {
-    // Bounded: expired windows are dropped before the map can grow without end.
+    // Bounded: drop expired entries first, then evict oldest if still at cap so
+    // long-TTL bursts cannot grow the Map unboundedly or trigger O(N^2) scans.
     if (windows.size >= MAX_KEYS) {
       for (const [name, window] of windows) {
         if (window.resetAt <= now)
           windows.delete(name)
       }
+      if (windows.size >= MAX_KEYS) {
+        const oldest = windows.keys().next().value
+        if (oldest !== undefined)
+          windows.delete(oldest)
+      }
     }
+    windows.delete(key)
     windows.set(key, { count: 1, resetAt: now + windowMs })
     return { ok: true, retryAfter: 0 }
   }

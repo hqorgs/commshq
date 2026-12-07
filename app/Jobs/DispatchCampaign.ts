@@ -45,9 +45,22 @@ export default new Job({
     let suppressed = 0
     let failed = 0
 
-    for (const recipientRow of pending) {
-      const current = await Campaign.where('id', payload.campaignId).where('team_id', payload.teamId).first()
-      if (!current || ['paused', 'cancelled'].includes(String(current.status))) break
+    // Verify sender domain once per batch for email campaigns instead of once per recipient.
+    const emailFrom = channel === 'email' ? String(campaign.fromAddress || config.email.from?.address || '') : ''
+    let verifiedSenderDomain: unknown = null
+    if (channel === 'email') {
+      const domain = emailFrom.split('@')[1]
+      verifiedSenderDomain = domain
+        ? await SenderDomain.where('team_id', payload.teamId).where('domain', domain).where('status', 'verified').first()
+        : null
+    }
+
+    for (let idx = 0; idx < pending.length; idx++) {
+      const recipientRow = pending[idx]!
+      if (idx === 0 || idx % 10 === 0) {
+        const current = await Campaign.where('id', payload.campaignId).where('team_id', payload.teamId).first()
+        if (!current || ['paused', 'cancelled'].includes(String(current.status))) break
+      }
 
       const snapshot = parseSnapshot(recipientRow.snapshot)
       const recipient = String(snapshot.address || '').trim().toLowerCase()
@@ -76,10 +89,7 @@ export default new Job({
           await delivery.update({ status: 'sent', providerMessageId: result.messageId, segments, cost: result.price || 0, sentAt: new Date().toISOString() })
         }
         else {
-          const from = String(campaign.fromAddress || config.email.from?.address || '')
-          const domain = from.split('@')[1]
-          const senderDomain = domain ? await SenderDomain.where('team_id', payload.teamId).where('domain', domain).where('status', 'verified').first() : null
-          if (!senderDomain) throw new Error('A verified sender domain is required')
+          if (!verifiedSenderDomain) throw new Error('A verified sender domain is required')
           const token = createPublicToken({ teamId: payload.teamId, contactId: Number(recipientRow.contact_id), channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
           const body = withUnsubscribe(
             String(campaign.template || campaign.text || ''),
@@ -88,7 +98,7 @@ export default new Job({
           )
           const result = await mail.send({
             to: [recipient],
-            from: { name: String(campaign.fromName || config.email.from?.name || 'CommsHQ'), address: from },
+            from: { name: String(campaign.fromName || config.email.from?.name || 'CommsHQ'), address: emailFrom },
             replyTo: campaign.replyTo || undefined,
             subject: String(campaign.subject || ''),
             html: body.html,

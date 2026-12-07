@@ -26,6 +26,7 @@ export function yelpProvider(): ReputationProvider {
 
       const response = await fetch(url, {
         headers: { authorization: `Bearer ${input.secret}`, accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
       })
       const payload = await readJson(response, 'yelp')
       const reviews: any[] = Array.isArray(payload?.reviews) ? payload.reviews : []
