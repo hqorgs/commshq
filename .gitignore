@@ -156,3 +156,6 @@ storage/framework/core/defaults/*
 # without them.
 !database/migrations/*.sql
 !database/migrations/postgres/*.sql
+
+# Local performance measurements
+/storage/benchmarks/
