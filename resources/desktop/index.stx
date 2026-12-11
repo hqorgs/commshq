@@ -1,0 +1,942 @@
+<script client>
+import {
+  applyAppearance,
+  broadcastSettingsChange,
+  copyText,
+  dragWindowFrom,
+  initialTheme,
+  installDesktopMenus,
+  modifierLabel,
+  onDeepLink,
+  onSettingsChange,
+  openExternal,
+  openSettingsWindow,
+  persistTheme,
+  readAppearance,
+  readPref,
+  restartToFinishUpdate,
+  watchSystemAppearance,
+} from '../functions/desktop-bridge'
+
+const SETTINGS_CHANNEL = 'commshq-settings'
+const MOD = modifierLabel()
+const theme = state(initialTheme())
+const activeTab = state(String(readPref('commshq:defaultTab', 'overview')))
+const autoRefresh = state(Boolean(readPref('commshq:autoRefresh', true)))
+const refreshIntervalSec = state(Number(readPref('commshq:refreshInterval', 45)) || 45)
+const connected = state(false)
+const hostUrl = state('https://commshq.org')
+const appName = state('CommsHQ')
+const keyHint = state('')
+const profiles = state([])
+const activeProfileId = state('')
+const switcherOpen = state(false)
+const toastText = state('')
+const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+let toastTimer = null
+const loading = state(true)
+const refreshing = state(false)
+const errorMessage = state('')
+const fetchedAt = state('')
+const summarySupported = state(true)
+
+const summary = state({
+  sent: 0,
+  delivered: 0,
+  bounced: 0,
+  suppressed: 0,
+  contacts: 0,
+  activeContacts: 0,
+  deliveryRate: null,
+  bounceRate: null,
+  domains: [],
+  recentSends: [],
+  timeseries: [],
+})
+const usage = state([])
+
+const formUrl = state('https://commshq.org')
+const formKey = state('')
+const savingConfig = state(false)
+const configError = state('')
+const connectFlow = state(null)
+let pollTimer = null
+
+const NAV_ITEMS = [
+  { id: 'overview', label: 'Deliverability', icon: 'i-hugeicons-mail-send-02' },
+  { id: 'domains', label: 'Domains & Sends', icon: 'i-hugeicons-shield-02' },
+  { id: 'quotas', label: 'Quotas & Connect', icon: 'i-hugeicons-plug-socket' },
+]
+
+const themeClass = derived(() => theme() === 'dark' ? 'dark' : '')
+
+const verifiedDomainCount = derived(() => (summary().domains || []).filter(d => d.status === 'verified').length)
+const maxDaySent = derived(() => Math.max(1, ...(summary().timeseries || []).map(d => d.sent)))
+
+function showToast(msg) {
+  toastText.set(msg)
+  if (toastTimer)
+    clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastText.set(''), 2200)
+}
+
+async function copyWithToast(value, label) {
+  if (await copyText(value))
+    showToast(`Copied ${label}`)
+}
+
+async function switchProfile(id) {
+  switcherOpen.set(false)
+  const res = await fetch('/__desktop/profiles/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  })
+  if (res.ok)
+    await fetchOverview()
+}
+
+async function consumeIntent() {
+  const res = await fetch('/__desktop/intent').catch(() => null)
+  if (!res || !res.ok)
+    return
+  const data = await res.json().catch(() => ({}))
+  const intent = data.intent
+  if (!intent)
+    return
+  if (intent.tab && ['overview', 'domains', 'quotas'].includes(intent.tab))
+    activeTab.set(intent.tab)
+  if (intent.profileId)
+    await fetchOverview()
+}
+
+async function loadUpdate() {
+  const res = await fetch('/__desktop/update').catch(() => null)
+  if (res && res.ok) {
+    const data = await res.json().catch(() => null)
+    if (data && typeof data === 'object')
+      updateStatus.set(data)
+  }
+}
+
+async function checkForUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'checking', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'check' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'current', lastCheckedAt: new Date().toISOString() })
+}
+
+async function installUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'downloading', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'install' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not download update.' })
+}
+
+async function relaunchApp() {
+  await restartToFinishUpdate()
+}
+
+function openSettings(pane) {
+  void openSettingsWindow('CommsHQ', { pane, channel: SETTINGS_CHANNEL })
+}
+
+function toggleTheme() {
+  const next = theme() === 'dark' ? 'light' : 'dark'
+  theme.set(next)
+  persistTheme(next)
+  broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
+}
+
+function formatNum(n) {
+  return Number(n || 0).toLocaleString()
+}
+
+function formatPct(val) {
+  if (val === null || val === undefined)
+    return 'N/A'
+  return `${Number(val).toFixed(1)}%`
+}
+
+function formatRelative(iso) {
+  if (!iso)
+    return 'Never'
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t))
+    return iso
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
+  if (sec < 60)
+    return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60)
+    return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24)
+    return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
+}
+
+function meterLabel(name) {
+  const map = {
+    emails: 'Transactional & Campaign Emails',
+    contacts: 'Audience Contacts',
+    sms: 'SMS Messages',
+    ai_generations: 'AI Draft Generations',
+    custom_domains: 'Verified Sender Domains',
+  }
+  return map[name] || String(name || '').replace(/_/g, ' ')
+}
+
+function usagePercent(meter) {
+  if (!meter || !meter.limit)
+    return 0
+  return Math.min(100, Math.round((meter.used / meter.limit) * 100))
+}
+
+function dayHeightPct(val) {
+  if (!val)
+    return '4%'
+  return `${Math.max(10, Math.round((val / maxDaySent()) * 100))}%`
+}
+
+function statusPillClass(status) {
+  const s = String(status || '').toLowerCase()
+  if (s === 'verified' || s === 'sent' || s === 'delivered' || s === 'ok')
+    return 'chq-pill-ok'
+  if (s === 'pending' || s === 'queued' || s === 'approaching')
+    return 'chq-pill-warn'
+  if (s === 'bounced' || s === 'failed' || s === 'rejected' || s === 'exceeded')
+    return 'chq-pill-danger'
+  return 'chq-pill-muted'
+}
+
+async function fetchOverview(quiet = false) {
+  if (!quiet)
+    refreshing.set(true)
+  errorMessage.set('')
+  try {
+    const res = await fetch('/__desktop/overview')
+    const data = await res.json().catch(() => ({}))
+    connected.set(Boolean(data.connected))
+    if (data.url) {
+      hostUrl.set(data.url)
+      formUrl.set(data.url)
+    }
+    if (data.appName)
+      appName.set(data.appName)
+    if (data.keyHint)
+      keyHint.set(data.keyHint)
+    if (Array.isArray(data.profiles))
+      profiles.set(data.profiles)
+    if (data.activeProfileId !== undefined)
+      activeProfileId.set(data.activeProfileId || '')
+
+    if (!data.connected) {
+      usage.set([])
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+    if (!res.ok || data.error) {
+      errorMessage.set(data.error || 'Could not load CommsHQ telemetry.')
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+
+    summarySupported.set(Boolean(data.summarySupported))
+    if (data.summary)
+      summary.set(data.summary)
+    usage.set(Array.isArray(data.usage) ? data.usage : [])
+    fetchedAt.set(data.fetchedAt || new Date().toISOString())
+  }
+  catch (err) {
+    errorMessage.set(err instanceof Error ? err.message : 'Could not talk to local agent.')
+  }
+  finally {
+    loading.set(false)
+    refreshing.set(false)
+  }
+}
+
+async function saveManualConfig() {
+  configError.set('')
+  savingConfig.set(true)
+  try {
+    const res = await fetch('/__desktop/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl(), readKey: formKey() }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      configError.set(data.error || 'Could not save connection.')
+      return
+    }
+    formKey.set('')
+    stopPolling()
+    connectFlow.set(null)
+    activeTab.set('overview')
+    await fetchOverview()
+  }
+  finally {
+    savingConfig.set(false)
+  }
+}
+
+async function disconnectAccount() {
+  stopPolling()
+  connectFlow.set(null)
+  await fetch('/__desktop/config', { method: 'DELETE' })
+  connected.set(false)
+  keyHint.set('')
+  usage.set([])
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function startBrowserConnect() {
+  configError.set('')
+  stopPolling()
+  try {
+    const res = await fetch('/__desktop/connect/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl() || 'https://commshq.org', app: 'CommsHQ Desktop' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.code) {
+      configError.set(data.error || 'Could not start browser connect flow.')
+      return
+    }
+    connectFlow.set(data)
+    void openExternal(data.approveUrl)
+
+    pollTimer = setInterval(async () => {
+      const flow = connectFlow()
+      if (!flow) {
+        stopPolling()
+        return
+      }
+      const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
+      const pollData = await pollRes.json().catch(() => ({}))
+      if (pollData.status === 'approved') {
+        stopPolling()
+        connectFlow.set(null)
+        activeTab.set('overview')
+        await fetchOverview()
+      }
+      else if (pollData.status === 'expired') {
+        stopPolling()
+        connectFlow.set(null)
+        configError.set('Connection code expired. Try again.')
+      }
+    }, 2000)
+  }
+  catch (err) {
+    configError.set(err instanceof Error ? err.message : 'Failed to start connect flow.')
+  }
+}
+
+useEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    event.preventDefault()
+    openSettings()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r') {
+    event.preventDefault()
+    void fetchOverview()
+  }
+  else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3'].includes(event.key)) {
+    event.preventDefault()
+    const item = NAV_ITEMS[Number(event.key) - 1]
+    if (item)
+      activeTab.set(item.id)
+  }
+  else if (event.key === 'Escape' && switcherOpen()) {
+    switcherOpen.set(false)
+  }
+})
+
+useEventListener('focus', () => { void consumeIntent() })
+
+let refreshTick = 0
+useInterval(() => {
+  if (!connected() || !autoRefresh() || refreshing())
+    return
+  refreshTick += 5
+  if (refreshTick >= Math.max(15, refreshIntervalSec())) {
+    refreshTick = 0
+    void fetchOverview(true)
+  }
+}, 5000)
+
+let stopDeepLink = null
+let stopSettingsSync = null
+let stopSystemAppearance = null
+onMount(() => {
+  theme.set(applyAppearance(readAppearance()))
+  dragWindowFrom('[data-window-drag]')
+  void installDesktopMenus({
+    appName: 'CommsHQ',
+    sections: [
+      { label: 'Deliverability', shortcut: 'cmd+1', onClick: () => activeTab.set('overview') },
+      { label: 'Domains & Sends', shortcut: 'cmd+2', onClick: () => activeTab.set('domains') },
+      { label: 'Quotas & Connect', shortcut: 'cmd+3', onClick: () => activeTab.set('quotas') },
+    ],
+    onSettings: () => openSettings(),
+    onRefresh: () => { void fetchOverview() },
+    onCheckUpdates: () => openSettings('updates'),
+  })
+  stopDeepLink = onDeepLink(() => { void consumeIntent() })
+  stopSystemAppearance = watchSystemAppearance(() => {
+    if (readAppearance() === 'auto')
+      theme.set(applyAppearance('auto'))
+  })
+  stopSettingsSync = onSettingsChange(SETTINGS_CHANNEL, (msg) => {
+    if (msg.type === 'appearance') {
+      theme.set(applyAppearance(msg.appearance || readAppearance()))
+    }
+    else if (msg.type === 'preferences') {
+      autoRefresh.set(Boolean(readPref('commshq:autoRefresh', true)))
+      refreshIntervalSec.set(Number(readPref('commshq:refreshInterval', 45)) || 45)
+    }
+    else if (msg.type === 'workspace') {
+      void fetchOverview()
+    }
+  })
+  void fetchOverview().then(() => consumeIntent())
+  void loadUpdate()
+})
+
+onDestroy(() => {
+  stopPolling()
+  if (stopDeepLink)
+    stopDeepLink()
+  if (stopSettingsSync)
+    stopSettingsSync()
+  if (stopSystemAppearance)
+    stopSystemAppearance()
+  if (toastTimer)
+    clearTimeout(toastTimer)
+})
+</script>
+
+@nolayout
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CommsHQ</title>
+    <style>
+      [data-hq-theme] {
+        color-scheme: light;
+        --bg: #f7fafa;
+        --sidebar: rgba(238, 245, 245, 0.72);
+        --surface: #ffffff;
+        --surface-2: #f0f6f6;
+        --line: rgba(15, 23, 42, 0.09);
+        --line-strong: rgba(15, 23, 42, 0.2);
+        --fg: #0f172a;
+        --fg-2: #475569;
+        --fg-3: #64748b;
+        --accent: #0d9488;
+        --accent-soft: rgba(13, 148, 136, 0.11);
+        --accent-fg: #0f766e;
+        --ok: #059669;
+        --ok-soft: rgba(5, 150, 105, 0.12);
+        --warn: #d97706;
+        --warn-soft: rgba(217, 119, 6, 0.12);
+        --danger: #e11d48;
+        --danger-soft: rgba(225, 29, 72, 0.12);
+        --stx-mac-card: var(--surface);
+        --stx-mac-ink: var(--fg);
+        --stx-mac-ink-secondary: var(--fg-2);
+        --stx-mac-accent: var(--accent);
+        --stx-mac-separator: var(--line);
+      }
+      [data-hq-theme].dark {
+        color-scheme: dark;
+        --bg: #0c1213;
+        --sidebar: rgba(16, 24, 26, 0.72);
+        --surface: #152022;
+        --surface-2: #1c2a2d;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --fg: #f0fdfa;
+        --fg-2: #99b2b5;
+        --fg-3: #668085;
+        --accent: #14b8a6;
+        --accent-soft: rgba(20, 184, 166, 0.16);
+        --accent-fg: #2dd4bf;
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+        --danger: #fb7185;
+        --danger-soft: rgba(251, 113, 133, 0.15);
+      }
+      html, body { background: #f7fafa; margin: 0; padding: 0; }
+      @media (prefers-color-scheme: dark) { html, body { background: #0c1213; } }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+        overflow: hidden;
+        height: 100vh;
+      }
+      .mono-num {
+        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .hq-shell { background: var(--bg); color: var(--fg); }
+      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
+      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
+      .hq-surface-2 { background: var(--surface-2); }
+      .hq-line { border-color: var(--line); }
+      .hq-fg-2 { color: var(--fg-2); }
+      .hq-fg-3 { color: var(--fg-3); }
+      .hq-accent-btn { background: var(--accent); color: #ffffff; }
+      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
+      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
+      .hq-titlebar {
+        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
+        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
+        border-bottom: 1px solid var(--line);
+        background: var(--sidebar);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
+      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
+      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+      .chq-pill-ok { background: var(--ok-soft); color: var(--ok); }
+      .chq-pill-warn { background: var(--warn-soft); color: var(--warn); }
+      .chq-pill-danger { background: var(--danger-soft); color: var(--danger); }
+      .chq-pill-muted { background: var(--surface-2); color: var(--fg-3); }
+      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
+      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    </style>
+  </head>
+  <body class="antialiased">
+    <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
+      <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="h-6 w-6 rounded-md flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-mail-send-02" aria-hidden="true"></span>
+          </div>
+          <span class="font-semibold text-[13px] tracking-tight">CommsHQ</span>
+          @if(connected())
+            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium mono-num chq-pill-ok">
+              {{ verifiedDomainCount() }} verified domain{{ verifiedDomainCount() === 1 ? '' : 's' }}
+            </span>
+          @endif
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          @if(updateStatus().state === 'available' || updateStatus().state === 'installed')
+            <button type="button" class="hq-accent-btn h-7 px-2.5 rounded-md text-[11px] font-medium flex items-center gap-1.5" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
+              <span class="inline-block h-3.5 w-3.5 i-hugeicons-download-04" aria-hidden="true"></span>
+              <span>{{ updateStatus().state === 'installed' ? 'Restart to Update' : ('Update ' + (updateStatus().version || 'Ready')) }}</span>
+            </button>
+          @endif
+          @if(connected() && fetchedAt())
+            <span class="text-[11px] hq-fg-3 mono-num hidden sm:inline">Synced {{ formatRelative(fetchedAt()) }}</span>
+          @endif
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" @click="fetchOverview()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-refresh" :class="refreshing() ? 'animate-spin' : ''" aria-hidden="true"></span>
+            <span>Refresh</span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" title="Toggle appearance" @click="toggleTheme()">
+            <span :class="theme() === 'dark' ? 'i-hugeicons-sun-03' : 'i-hugeicons-moon-02'" class="inline-block h-3.5 w-3.5" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" @click="openExternal(hostUrl() + '/dashboard')">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
+            <span>Web</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="flex flex-1 min-h-0">
+        <aside class="hq-sidebar w-56 shrink-0 flex flex-col justify-between p-3">
+          <nav class="space-y-1" aria-label="CommsHQ sections">
+            @foreach(NAV_ITEMS as item)
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] hq-nav-item"
+                :class="activeTab() === item.id ? 'hq-nav-active' : ''"
+                @click="activeTab.set(item.id)"
+              >
+                <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
+                <span>{{ item.label }}</span>
+              </button>
+            @endforeach
+          </nav>
+
+          <div class="space-y-2 pt-3 border-t hq-line">
+            <button type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 text-[12px] hq-nav-item" @click="openSettings()">
+              <span class="flex items-center gap-2">
+                <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+                <span>Settings…</span>
+              </span>
+              <span class="mono-num text-[10px] hq-fg-3">{{ MOD }},</span>
+            </button>
+            <div class="relative">
+              <button type="button" class="w-full text-left hq-surface rounded-lg p-2.5 text-[11px] space-y-1 hover:border-[var(--line-strong)] transition-colors" @click="switcherOpen.set(!switcherOpen())">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium truncate">{{ appName() }}</span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span class="h-2 w-2 rounded-full" :style="connected() ? 'background: var(--ok)' : 'background: var(--fg-3)'"></span>
+                  <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
+                </span>
+              </div>
+              <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
+            </button>
+            @if(switcherOpen())
+              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">
+                <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Workspaces</div>
+                @foreach(profiles() as p)
+                  <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
+                    <span class="truncate font-medium">{{ p.name }}</span>
+                    <span class="text-[10px] uppercase hq-fg-3 shrink-0">{{ p.source }}</span>
+                  </button>
+                @endforeach
+                <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs hq-fg-2 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1.5 border-t hq-line mt-1 pt-2" @click="switcherOpen.set(false); activeTab.set('quotas')">
+                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
+                  <span>Connect workspace</span>
+                </button>
+              </div>
+              @endif
+            </div>
+          </div>
+        </aside>
+
+        <main class="flex-1 overflow-y-auto min-w-0 p-6 space-y-6">
+          @if(errorMessage())
+            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 chq-pill-danger" role="alert">
+              <span>{{ errorMessage() }}</span>
+              <button type="button" class="underline font-medium shrink-0" @click="activeTab.set('quotas')">Settings</button>
+            </div>
+          @endif
+
+          @if(connected() && !summarySupported() && activeTab() !== 'quotas')
+            <div class="rounded-xl p-3.5 text-xs" style="background: var(--accent-soft); color: var(--accent-fg);">
+              Connected to {{ hostUrl() }}. Deploy the latest CommsHQ release to enable /api/v1/summary delivery charts; all 5 live usage meters are ready in Quotas & Connect.
+            </div>
+          @endif
+
+          @if(loading())
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+            </div>
+          @elseif(!connected() && activeTab() !== 'quotas')
+            <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
+              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+                <span class="inline-block h-6 w-6 i-hugeicons-mail-send-02" aria-hidden="true"></span>
+              </div>
+              <div class="space-y-2">
+                <h1 class="text-xl font-semibold tracking-tight">Connect CommsHQ</h1>
+                <p class="text-sm hq-fg-2 leading-relaxed">Monitor transactional email delivery rates, DKIM-verified sending domains, audience growth, and multi-channel allowances from a native desktop app.</p>
+              </div>
+              <div class="flex items-center justify-center gap-3 pt-1">
+                <button type="button" class="hq-accent-btn h-9 px-4 rounded-lg text-sm font-medium flex items-center gap-2" @click="activeTab.set('quotas'); startBrowserConnect()">
+                  <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                  <span>Connect in Browser</span>
+                </button>
+                <button type="button" class="hq-ghost-btn h-9 px-4 rounded-lg text-sm font-medium" @click="activeTab.set('quotas')">
+                  Paste Read Key
+                </button>
+              </div>
+            </section>
+          @elseif(activeTab() === 'overview')
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Emails Sent</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-mail-send-02" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().sent) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().delivered) }} delivered</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Delivery Rate</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight" style="color: var(--ok);">{{ formatPct(summary().deliveryRate) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().suppressed) }} suppressed</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Bounce Rate</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-alert-02" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight" :style="(summary().bounceRate || 0) >= 2 ? 'color: var(--danger)' : ''">{{ formatPct(summary().bounceRate) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().bounced) }} bounced</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Audience Contacts</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-user-multiple" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().contacts) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().activeContacts) }} active subscribers</div>
+              </article>
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <section class="lg:col-span-2 hq-surface rounded-2xl p-5 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">14-Day Send Volume</h2>
+                  <p class="text-[11px] hq-fg-3">Daily transactional volume sent across connected applications.</p>
+                </div>
+                @if((summary().timeseries || []).length === 0)
+                  <div class="h-36 flex items-center justify-center text-xs hq-fg-3">No transactional sends recorded in the last 14 days.</div>
+                @else
+                  <div class="h-40 flex items-end justify-between gap-2 pt-4">
+                    @foreach(summary().timeseries as day)
+                      <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                        <span class="text-[10px] mono-num hq-fg-3">{{ day.sent }}</span>
+                        <div class="w-full rounded-t-md" :style="'height:' + dayHeightPct(day.sent) + '; background: var(--accent)'"></div>
+                        <span class="text-[10px] hq-fg-3 mono-num">{{ day.date.slice(5) }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-3.5">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-sm font-semibold">Sender Domains</h2>
+                  <button type="button" class="text-xs font-medium" style="color: var(--accent-fg);" @click="activeTab.set('domains')">View all</button>
+                </div>
+                @if((summary().domains || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No custom sending domains registered yet.</div>
+                @else
+                  <div class="space-y-2.5">
+                    @foreach(summary().domains as d)
+                      <div class="p-3 rounded-xl hq-surface-2 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="text-xs font-semibold mono-num truncate">{{ d.domain }}</div>
+                          <div class="text-[10px] hq-fg-3 mt-0.5">{{ d.verifiedAt ? ('Verified ' + formatRelative(d.verifiedAt)) : 'Awaiting DNS verification' }}</div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase shrink-0" :class="statusPillClass(d.status)">{{ d.status }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
+
+            <section class="hq-surface rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h2 class="text-sm font-semibold">Workspace Allowances</h2>
+                  <p class="text-[11px] hq-fg-3">Live monthly quotas across email, contacts, SMS, AI, and custom domains.</p>
+                </div>
+                <button type="button" class="text-xs font-medium" style="color: var(--accent-fg);" @click="activeTab.set('quotas')">Manage Connection</button>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                @foreach(usage() as meter)
+                  <div class="p-3.5 rounded-xl hq-surface-2 space-y-2">
+                    <div class="text-[11px] font-medium hq-fg-2 truncate">{{ meterLabel(meter.meter) }}</div>
+                    <div class="text-base font-semibold mono-num">{{ formatNum(meter.used) }}<span class="text-xs font-normal hq-fg-3"> / {{ meter.limit ? formatNum(meter.limit) : '∞' }}</span></div>
+                    @if(meter.limit)
+                      <div class="h-1.5 rounded-full overflow-hidden hq-surface">
+                        <div class="h-full rounded-full" :style="'width:' + usagePercent(meter) + '%; background: var(--accent)'"></div>
+                      </div>
+                    @endif
+                  </div>
+                @endforeach
+              </div>
+            </section>
+          @elseif(activeTab() === 'domains')
+            <div class="space-y-6">
+              <section class="hq-surface rounded-2xl overflow-hidden">
+                <div class="px-5 py-4 border-b hq-line flex items-center justify-between">
+                  <div>
+                    <h2 class="text-sm font-semibold">Authenticated Sending Domains</h2>
+                    <p class="text-[11px] hq-fg-3">Ownership verification and DKIM signing readiness.</p>
+                  </div>
+                  <span class="mono-num text-xs hq-fg-3">{{ (summary().domains || []).length }} domains</span>
+                </div>
+                @if((summary().domains || []).length === 0)
+                  <div class="p-10 text-center text-xs hq-fg-3">No sending domains configured yet.</div>
+                @else
+                  <div class="divide-y hq-line">
+                    @foreach(summary().domains as d)
+                      <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+                        <div>
+                          <div class="text-sm font-semibold mono-num">{{ d.domain }}</div>
+                          <div class="text-[11px] hq-fg-3 mt-0.5">Last checked {{ formatRelative(d.lastCheckedAt || d.verifiedAt) }}</div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <button type="button" class="hq-ghost-btn h-7 px-2 rounded-md text-[11px] flex items-center gap-1" @click="copyWithToast(d.domain, 'domain')">
+                            <span class="inline-block h-3 w-3 i-hugeicons-copy-01" aria-hidden="true"></span>
+                            <span>Copy</span>
+                          </button>
+                          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase" :class="statusPillClass(d.status)">{{ d.status }}</span>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl overflow-hidden">
+                <div class="px-5 py-4 border-b hq-line flex items-center justify-between">
+                  <div>
+                    <h2 class="text-sm font-semibold">Recent Transactional Sends</h2>
+                    <p class="text-[11px] hq-fg-3">Most recent outbound app messages and DKIM signing status.</p>
+                  </div>
+                  <span class="mono-num text-xs hq-fg-3">{{ (summary().recentSends || []).length }} shown</span>
+                </div>
+                @if((summary().recentSends || []).length === 0)
+                  <div class="p-10 text-center text-xs hq-fg-3">No outbound transactional emails recorded yet.</div>
+                @else
+                  <div class="divide-y hq-line">
+                    @foreach(summary().recentSends as s)
+                      <div class="px-5 py-3 flex items-center justify-between gap-4 text-xs">
+                        <div class="min-w-0 flex-1">
+                          <div class="font-medium truncate">{{ s.subject || '(No subject)' }}</div>
+                          <div class="text-[11px] hq-fg-3 mono-num truncate mt-0.5">From {{ s.from }} · {{ s.recipientCount }} recipient{{ s.recipientCount === 1 ? '' : 's' }}</div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          @if(s.authenticated)
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold chq-pill-ok">DKIM</span>
+                          @endif
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="statusPillClass(s.status)">{{ s.status }}</span>
+                          <span class="mono-num text-[11px] hq-fg-3 w-16 text-right">{{ formatRelative(s.createdAt) }}</span>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
+          @elseif(activeTab() === 'quotas')
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl">
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Workspace Connection</h2>
+                  <p class="text-xs hq-fg-2 mt-1">Read key is stored locally with 0600 permissions inside your OS app data directory.</p>
+                </div>
+
+                @if(configError())
+                  <div class="rounded-lg p-3 text-xs chq-pill-danger">{{ configError() }}</div>
+                @endif
+
+                @if(connectFlow())
+                  <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
+                    <div class="text-xs font-medium">Confirm this code in your browser to link CommsHQ:</div>
+                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow().confirmCode }}</div>
+                    <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                      <span>Waiting for approval...</span>
+                      <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                    </div>
+                  </div>
+                @endif
+
+                <div class="space-y-3">
+                  <div class="space-y-1">
+                    <label class="text-xs font-medium hq-fg-2">CommsHQ URL</label>
+                    <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://commshq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                  </div>
+
+                  <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
+                    <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                    <span>Connect in Browser (Recommended)</span>
+                  </button>
+
+                  <div class="pt-3 border-t hq-line space-y-2.5">
+                    <label class="text-xs font-medium hq-fg-2">Or paste a read key directly</label>
+                    <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="chq_read_..." class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <div class="flex items-center gap-2">
+                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()">
+                        {{ savingConfig() ? 'Verifying...' : 'Verify & Save Key' }}
+                      </button>
+                      @if(connected())
+                        <button type="button" class="h-9 px-3 rounded-lg text-xs font-medium chq-pill-danger" @click="disconnectAccount()">Disconnect</button>
+                      @endif
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Detailed Plan Quotas</h2>
+                  <p class="text-xs hq-fg-2 mt-1">All metered allowances reported by {{ hostUrl() }}.</p>
+                </div>
+                @if(usage().length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">Connect CommsHQ to inspect allowances.</div>
+                @else
+                  <div class="space-y-3">
+                    @foreach(usage() as meter)
+                      <div class="p-3.5 rounded-xl hq-surface-2 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                          <span class="font-semibold">{{ meterLabel(meter.meter) }}</span>
+                          <span class="mono-num font-medium">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
+                        </div>
+                        @if(meter.limit)
+                          <div class="h-1.5 rounded-full overflow-hidden hq-surface">
+                            <div class="h-full rounded-full" :style="'width:' + usagePercent(meter) + '%; background: var(--accent)'"></div>
+                          </div>
+                        @endif
+                        <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                          <span>Period: {{ meter.period || 'month' }}</span>
+                          <span class="uppercase font-medium">{{ meter.state || 'ok' }}</span>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="lg:col-span-2 hq-surface rounded-2xl p-5">
+                <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
+                  <SettingsUpdateRow
+                    appName="CommsHQ"
+                    :status="updateStatus()"
+                    @check="checkForUpdate()"
+                    @install="installUpdate()"
+                    @relaunch="relaunchApp()"
+                  />
+                </SettingsGroup>
+              </section>
+            </div>
+          @endif
+        </main>
+      </div>
+      @if(toastText())
+        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">{{ toastText() }}</div>
+      @endif
+    </div>
+  </body>
+</html>
