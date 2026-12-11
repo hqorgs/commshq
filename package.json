@@ -72,7 +72,10 @@
     "deps:lockfile:check": "bun .github/scripts/check-lockfile-version.ts",
     "bud": "./buddy",
     "stx": "./buddy",
-    "serve:validate": "bun scripts/validate-serve.ts"
+    "serve:validate": "bun scripts/validate-serve.ts",
+    "bench": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/run.ts",
+    "bench:compare": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/compare.ts",
+    "bench:test": "bun --no-env-file --config=scripts/performance/bunfig.toml test ./tests/performance/compare.test.ts"
   },
   "dependencies": {
     "@stacksjs/components": "0.2.1012",

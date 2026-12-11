@@ -8,7 +8,7 @@ export const tsCloud: TsCloudConfig = {
   project: { name: 'commshq', slug: 'commshq', region: 'us-east-1' },
   stateDir: 'storage/cloud',
   cloud: { provider: 'ssh', attachTo: 'hq' },
-  ssh: { hosts: [{ host: '184.197.11.148', user: 'ubuntu', sudo: true }], hostKey: 'accept-new' },
+  ssh: { hosts: [{ host: '184.197.11.148', user: 'ubuntu' }], sudo: true, hostKey: 'accept-new' },
   mode: 'server',
   environments: {
     production: {
