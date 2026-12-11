@@ -43,7 +43,7 @@ export default {
       size: 96,
       shape: 'rounded',
     },
-    orientations: ['portrait'],
+    orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
     urlSchemes: ['commshq'],
     privacy: {
       tracking: false,
