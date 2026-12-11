@@ -27,6 +27,7 @@ import { bearerKey } from '../app/Hq/keys'
 import { rateLimit } from '../app/Hq/limits'
 import { MAX_PER_RECIPIENT_PER_HOUR } from '../app/Hq/standing'
 import { appOrigin, canSignOutbound, fallbackAddress, hq, lookupTxt, notifyPaused, sqlAppStore, transport } from '../app/Hq/service'
+import { handleCommsSummaryRequest } from '../app/Hq/summary'
 import { activeTeam } from '../app/Support/activeTeam'
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -104,6 +105,7 @@ route.get('/api/cli/connect/{code}', (request: RouterRequest) =>
   hq.pollConnect(hqRequest(request), String(request.params?.code ?? ''))).rateLimit(120, 'minute')
 
 route.get('/api/v1/usage', (request: RouterRequest) => hq.usage(hqRequest(request))).rateLimit(120, 'minute')
+route.get('/api/v1/summary', (request: RouterRequest) => handleCommsSummaryRequest(request.headers)).rateLimit(120, 'minute')
 
 // The approve page's button. Cookie-authenticated, so it checks the Origin:
 // approving hands keys that send mail as the workspace to whoever holds the
