@@ -135,7 +135,10 @@ storage/framework/cache/
 .tmp-upgrade/
 /storage/framework/frontend-dist
 /storage/framework/desktop-dist
+/storage/framework/desktop
 /storage/framework/mobile
+/storage/app/desktop-updates
+/build/
 
 # Per-package runtime logs created when building a core package in place
 storage/framework/core/**/storage/logs/
