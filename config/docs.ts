@@ -77,6 +77,7 @@ const config: BunPressOptions = {
           items: [
             { text: 'API', link: '/developers/api' },
             { text: 'Webhooks', link: '/developers/webhooks' },
+            { text: 'iPhone app and TestFlight', link: '/ios' },
           ],
         },
         {
