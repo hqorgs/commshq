@@ -103,6 +103,26 @@ export default {
     default: '',
   },
 
+  DB_VERBOSE: {
+    validation: schema.boolean(),
+    default: false,
+  },
+
+  QUEUE_FAILED_PREFIX: {
+    validation: schema.string(),
+    default: 'commshq:failed',
+  },
+
+  QUEUE_BATCH_PREFIX: {
+    validation: schema.string(),
+    default: 'commshq:batches',
+  },
+
+  REALTIME_ENABLED: {
+    validation: schema.boolean(),
+    default: false,
+  },
+
   DEBUG: {
     validation: schema.boolean(),
     default: false,
