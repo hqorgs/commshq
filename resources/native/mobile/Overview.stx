@@ -41,7 +41,7 @@ async function refresh(): Promise<void> {
     triggerHaptic('success')
   }
   catch (err) {
-    errorText.set(err instanceof Error ? err.message : 'Unable to load deliverability metrics.')
+    errorText.set(err instanceof Error ? err.message : 'Unable to load CommsHQ metrics.')
     triggerHaptic('error')
   }
   finally {
@@ -55,71 +55,70 @@ onMount(() => {
 })
 </script>
 
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950 px-4">
-  <view class="pt-4 pb-3 flex-row items-center justify-between">
-    <view>
-      <text class="font-bold text-2xl text-neutral-900 dark:text-white">CommsHQ</text>
-      <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.url : 'Deliverability & audience health')"></text>
-    </view>
-    <a class="px-3.5 py-2 bg-teal-600 rounded-xl" @click="refresh">
-      <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
-    </a>
-  </view>
-
-  @if(errorText())
-    <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-      <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
-    </view>
-  @endif
-
-  @if(!profile())
-    <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
-      <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect your CommsHQ workspace</text>
-      <text class="text-sm text-neutral-500 dark:text-neutral-400">Open the Settings tab to sign in with your browser or paste a chq_read_ API key.</text>
-      <a class="mt-2 items-center py-3 bg-teal-600 rounded-xl" @click="openExternalUrl(DEFAULT_COMMS_URL)">
-        <text class="font-semibold text-sm text-white">Open commshq.org</text>
+<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
+  <view class="px-4 pt-5 pb-5 bg-gradient-to-br from-[#4338ca] via-[#2a1f7a] to-[#130e3d]">
+    <view class="flex-row items-center justify-between">
+      <view>
+        <text class="font-bold text-2xl text-white">CommsHQ</text>
+        <text class="text-xs text-white/80" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.name || 'Transactional email & domains')"></text>
+      </view>
+      <a class="px-3.5 py-2 bg-white/20 rounded-full" @click="refresh">
+        <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
       </a>
     </view>
-  @else
-    <view class="flex-row gap-3 mb-3">
-      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <text class="text-xs text-neutral-500 dark:text-neutral-400">Sent</text>
-        <text class="mt-1 font-bold text-2xl text-neutral-900 dark:text-white" :text="formatCount(summary().sent)"></text>
-      </view>
-      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <text class="text-xs text-neutral-500 dark:text-neutral-400">Delivery Rate</text>
-        <text class="mt-1 font-bold text-2xl text-teal-600 dark:text-teal-400" :text="summary().deliveryRate !== null ? (summary().deliveryRate + '%') : '--'"></text>
-      </view>
-    </view>
 
-    <view class="flex-row gap-3 mb-4">
-      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <text class="text-xs text-neutral-500 dark:text-neutral-400">Bounce Rate</text>
-        <text class="mt-1 font-bold text-2xl text-neutral-900 dark:text-white" :text="summary().bounceRate !== null ? (summary().bounceRate + '%') : '--'"></text>
-      </view>
-      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <text class="text-xs text-neutral-500 dark:text-neutral-400">Active Contacts</text>
-        <text class="mt-1 font-bold text-2xl text-neutral-900 dark:text-white" :text="formatCount(summary().activeContacts)"></text>
-      </view>
-    </view>
-
-    <text class="pb-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Recent Sends</text>
-    <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden mb-6">
-      @if(summary().recentSends.length === 0)
-        <view class="p-4">
-          <text class="text-sm text-neutral-500 dark:text-neutral-400">No recent sends yet.</text>
+    @if(profile())
+      <view class="flex-row gap-2.5 mt-4">
+        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
+          <text class="text-xs text-white/75">Sent</text>
+          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().sent)"></text>
         </view>
-      @else
-        @foreach(summary().recentSends as send)
-          <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-            <view class="flex-1 pr-3">
-              <text class="font-medium text-sm text-neutral-900 dark:text-white" :text="send.subject || '(No subject)'"></text>
-              <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="send.from"></text>
-            </view>
-            <text class="text-xs font-medium text-teal-600 dark:text-teal-400" :text="send.status"></text>
+        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
+          <text class="text-xs text-white/75">Delivered</text>
+          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().delivered)"></text>
+        </view>
+        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
+          <text class="text-xs text-white/75">Contacts</text>
+          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().activeContacts)"></text>
+        </view>
+      </view>
+    @endif
+  </view>
+
+  <view class="px-4 pt-4 pb-6">
+    @if(errorText())
+      <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
+        <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
+      </view>
+    @endif
+
+    @if(!profile())
+      <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
+        <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect CommsHQ</text>
+        <text class="text-sm text-neutral-500 dark:text-neutral-400">Open Settings to sign in via browser or paste a read key.</text>
+        <a class="mt-2 items-center py-3 bg-[#4f46e5] rounded-xl" @click="openExternalUrl(DEFAULT_COMMS_URL)">
+          <text class="font-semibold text-sm text-white">Open commshq.org</text>
+        </a>
+      </view>
+    @else
+      <text class="pb-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Recent Sends</text>
+      <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden">
+        @if(summary().recentSends.length === 0)
+          <view class="p-4">
+            <text class="text-sm text-neutral-500 dark:text-neutral-400">No recent sends yet.</text>
           </view>
-        @endforeach
-      @endif
-    </view>
-  @endif
+        @else
+          @foreach(summary().recentSends as send)
+            <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
+              <view class="flex-1 pr-3">
+                <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="send.subject || '(No subject)'"></text>
+                <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="send.from + ' · ' + send.recipientCount + ' recipients'"></text>
+              </view>
+              <text class="text-xs font-semibold text-[#4f46e5]" :text="send.status"></text>
+            </view>
+          @endforeach
+        @endif
+      </view>
+    @endif
+  </view>
 </scroll-view>

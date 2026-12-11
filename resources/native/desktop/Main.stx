@@ -1,5 +1,5 @@
 <script client>
-import type { CommsConnectSession, CommsProfile, CommsSummary, CommsUsageMeter } from '../comms-client'
+import type { CommsDomain, CommsProfile, CommsSend, CommsSummary, CommsUsageMeter } from '../comms-client'
 import {
   activeProfile,
   DEFAULT_COMMS_URL,
@@ -16,12 +16,15 @@ import {
   verifyAndSaveKey,
 } from '../comms-client'
 
-const activeSection = state<'overview' | 'domains' | 'quotas' | 'settings'>('overview')
+type Section = 'overview' | 'sends' | 'domains' | 'quotas' | 'settings'
+
+const activeSection = state<Section>('overview')
 const profile = state<CommsProfile | null>(activeProfile())
 const profiles = state<CommsProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
+const usage = state<CommsUsageMeter[]>([])
 const summary = state<CommsSummary>({
   sent: 0,
   delivered: 0,
@@ -34,44 +37,123 @@ const summary = state<CommsSummary>({
   domains: [],
   recentSends: [],
 })
-const usage = state<CommsUsageMeter[]>([])
+
+const sendFilter = state<'all' | 'delivered' | 'bounced'>('all')
+const sendSearch = state('')
+const selectedSend = state<CommsSend | null>(null)
+const domainFilter = state<'all' | 'verified' | 'pending'>('all')
+const selectedDomain = state<CommsDomain | null>(null)
 
 const formUrl = state(profile()?.url || DEFAULT_COMMS_URL)
 const formKey = state('')
 const formName = state('')
-const formBusy = state(false)
 const formNotice = state('')
-const connectSession = state<CommsConnectSession | null>(null)
+const showQuickKey = state(false)
+const connectCode = state('')
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
-const sidebarSections = derived(() => [
-  {
-    id: 'workspace',
-    title: 'CommsHQ',
-    items: [
-      { id: 'overview', title: 'Deliverability', symbol: 'paperplane.fill' },
-      { id: 'domains', title: 'Domains & Sends', symbol: 'checkmark.shield.fill' },
-      { id: 'quotas', title: 'Quotas', symbol: 'gauge.with.dots.needle.67percent' },
-      { id: 'settings', title: 'Connection', symbol: 'gearshape.fill' },
-    ],
-  },
-])
+const profileName = derived(() => profile()?.name || 'CommsHQ Workspace')
+const profileHost = derived(() => {
+  const p = profile()
+  return p ? p.url.replace(/^https?:\/\//, '') : 'Sign in to sync CommsHQ'
+})
+const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_COMMS_URL}/dashboard`)
+
+const deliveryScore = derived(() => {
+  const s = summary()
+  if (s.deliveryRate !== null)
+    return Math.round(s.deliveryRate)
+  if (s.sent > 0)
+    return Math.round((s.delivered / s.sent) * 100)
+  return 100
+})
+
+const deliveryLabel = derived(() => {
+  const score = deliveryScore()
+  if (score >= 97)
+    return 'EXCELLENT'
+  if (score >= 90)
+    return 'HEALTHY'
+  return 'CHECK BOUNCES'
+})
+
+const verifiedDomainCount = derived(() => summary().domains.filter(d => d.status === 'verified').length)
+const pendingDomainCount = derived(() => summary().domains.filter(d => d.status !== 'verified').length)
+
+const filteredSends = derived(() => {
+  const f = sendFilter()
+  const q = sendSearch().trim().toLowerCase()
+  return summary().recentSends.filter((item) => {
+    const st = String(item.status || '').toLowerCase()
+    if (f === 'delivered' && st !== 'delivered' && st !== 'sent')
+      return false
+    if (f === 'bounced' && st !== 'bounced' && st !== 'failed')
+      return false
+    if (q && !`${item.subject} ${item.from} ${item.status}`.toLowerCase().includes(q))
+      return false
+    return true
+  })
+})
+
+const filteredDomains = derived(() => {
+  const f = domainFilter()
+  return summary().domains.filter((d) => {
+    if (f === 'verified')
+      return d.status === 'verified'
+    if (f === 'pending')
+      return d.status !== 'verified'
+    return true
+  })
+})
+
+const primaryQuota = derived(() => {
+  const m = usage()[0]
+  if (!m)
+    return { label: 'Delivery rate', value: `${deliveryScore()}%`, pct: deliveryScore() }
+  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 25
+  const val = m.limit ? `${formatCount(m.used)} / ${formatCount(m.limit)}` : formatCount(m.used)
+  return { label: m.label, value: val, pct }
+})
+
+const selectedSendSubject = derived(() => selectedSend()?.subject || '')
+const selectedSendFrom = derived(() => selectedSend()?.from || '')
+const selectedSendStatus = derived(() => (selectedSend()?.status || 'sent').toUpperCase())
+const selectedSendRecipients = derived(() => formatCount(selectedSend()?.recipientCount || 0))
+const selectedSendDate = derived(() => selectedSend()?.createdAt || 'Recent')
+const selectedSendAuth = derived(() => selectedSend()?.authenticated ? 'DKIM + SPF Signed' : 'Standard')
+
+const selectedDomainName = derived(() => selectedDomain()?.domain || '')
+const selectedDomainStatus = derived(() => (selectedDomain()?.status || 'pending').toUpperCase())
+const selectedDomainVerified = derived(() => selectedDomain()?.verifiedAt || 'Not verified yet')
+const selectedDomainChecked = derived(() => selectedDomain()?.lastCheckedAt || 'Pending check')
+
+function sectionTitle(): string {
+  const s = activeSection()
+  if (s === 'overview')
+    return 'Overview'
+  if (s === 'sends')
+    return 'Recent Sends'
+  if (s === 'domains')
+    return 'Domains'
+  if (s === 'quotas')
+    return 'Quotas'
+  return 'Settings'
+}
 
 function stopPolling(): void {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  connectCode.set('')
 }
 
 async function refresh(): Promise<void> {
   const current = activeProfile()
   profile.set(current)
   profiles.set(loadProfiles().profiles)
-  if (!current) {
-    loading.set(false)
+  if (!current)
     return
-  }
   loading.set(true)
   errorText.set('')
   try {
@@ -89,75 +171,63 @@ async function refresh(): Promise<void> {
 }
 
 async function saveManualKey(): Promise<void> {
-  formBusy.set(true)
   formNotice.set('')
-  errorText.set('')
   try {
     const res = await verifyAndSaveKey(formUrl(), formKey(), formName())
     profile.set(res.profile)
     profiles.set(loadProfiles().profiles)
-    usage.set(res.usage)
     formKey.set('')
-    formNotice.set(`Connected to ${res.profile.url}`)
+    showQuickKey.set(false)
+    formNotice.set(`Connected to ${res.profile.name}`)
     activeSection.set('overview')
     await refresh()
   }
   catch (err) {
     formNotice.set(err instanceof Error ? err.message : 'Could not connect.')
   }
-  finally {
-    formBusy.set(false)
-  }
 }
 
 async function beginConnect(): Promise<void> {
-  formBusy.set(true)
   formNotice.set('')
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'CommsHQ macOS')
-    connectSession.set(session)
+    connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
-    formNotice.set(`Opened browser approval (code ${session.code}). Waiting for confirmation...`)
+    formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
     pollTimer = setInterval(async () => {
-      const result = await pollBrowserConnect(session)
-      if (result.status === 'approved' && result.profile) {
+      const res = await pollBrowserConnect(session)
+      if (res.status === 'approved' && res.profile) {
         stopPolling()
-        connectSession.set(null)
-        profile.set(result.profile)
+        profile.set(res.profile)
         profiles.set(loadProfiles().profiles)
-        formNotice.set(`Connected to ${result.profile.url}`)
+        formNotice.set(`Connected to ${res.profile.name}`)
         activeSection.set('overview')
         await refresh()
       }
-      else if (result.status === 'expired') {
+      else if (res.status === 'expired') {
         stopPolling()
-        connectSession.set(null)
-        formNotice.set('Browser sign-in code expired. Try again.')
+        formNotice.set('Browser sign-in expired. Click Sign In to try again.')
       }
-    }, 2500)
+    }, 2200)
   }
   catch (err) {
     formNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
   }
-  finally {
-    formBusy.set(false)
-  }
-}
-
-function pickSection(event: unknown): void {
-  const val = readEventText(event)
-  if (val === 'overview' || val === 'domains' || val === 'quotas' || val === 'settings')
-    activeSection.set(val)
 }
 
 function chooseProfile(id: string): void {
   selectProfile(id)
+  selectedSend.set(null)
+  selectedDomain.set(null)
+  activeSection.set('overview')
   void refresh()
 }
 
 function disconnectProfile(id: string): void {
   removeProfile(id)
+  selectedSend.set(null)
+  selectedDomain.set(null)
   profile.set(activeProfile())
   profiles.set(loadProfiles().profiles)
   if (profile())
@@ -171,130 +241,596 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex-row" testID="commshq-main">
-  <View class="flex-col shrink-0 w-[224px] border-r" style="border-color: separator" material="sidebar">
-    <View class="flex-row gap-[8px] items-center px-[16px] pt-[16px] pb-[8px]">
-      <Icon symbol="paperplane.fill" class="h-[18px] w-[18px]" style="color: #0d9488" />
-      <Text class="font-bold text-[15px]" :text="'CommsHQ'" />
+<View class="flex-1 flex-row bg-gradient-to-br from-[#4338ca] via-[#2a1f7a] to-[#130e3d]" testID="commshq-main">
+  <!-- SystemCleaner-style Single-Color Royal Indigo Sidebar -->
+  <View class="w-[220px] shrink-0 flex-col justify-between pt-[48px] pb-[14px] px-[12px]">
+    <View class="flex-col">
+      <Pressable
+        class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+        :style="activeSection() === 'overview' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        @click="activeSection.set('overview')"
+      >
+        <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-sm">
+          <Icon symbol="sparkles" class="w-[14px] h-[14px]" style="color: #ffffff" />
+        </View>
+        <Text class="flex-1 text-[13px] font-semibold" style="color: #ffffff" :text="'Overview'" />
+      </Pressable>
+
+      <View class="h-[1px] my-[10px] mx-[4px]" style="background-color: #ffffff22" />
+
+      <View class="flex-col gap-[3px]">
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'sends' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('sends')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-sm">
+            <Icon symbol="paperplane.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Sends'" />
+          <View :if="summary().recentSends.length > 0" class="px-[6px] h-[18px] rounded-full items-center justify-center" style="background-color: #ffffff">
+            <Text class="text-[10px] font-bold" style="color: #2a1f7a" :text="formatCount(summary().recentSends.length)" />
+          </View>
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'domains' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('domains')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-sm">
+            <Icon symbol="globe" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Domains'" />
+          <View :if="pendingDomainCount() > 0" class="px-[6px] h-[18px] rounded-full items-center justify-center" style="background-color: #ffffff">
+            <Text class="text-[10px] font-bold" style="color: #2a1f7a" :text="formatCount(pendingDomainCount())" />
+          </View>
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'quotas' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('quotas')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-sm">
+            <Icon symbol="gauge.with.dots.needle.67percent" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Quotas'" />
+        </Pressable>
+      </View>
     </View>
-    <NativeSidebar class="flex-1" rowHeight="28" labelFontSize="14" :sections="sidebarSections()" :selected="activeSection()" @change="pickSection($event)" />
-    <View class="flex-row items-center px-[12px] h-[40px] border-t" style="border-color: separator">
-      <Text class="flex-1 text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profile() ? profile()!.name : 'Not connected'" />
-      <Button title="Refresh" symbol="arrow.clockwise" variant="ghost" class="text-[12px]" @click="refresh()" />
+
+    <!-- Sidebar Footer -->
+    <View class="flex-col gap-[8px]">
+      <Pressable
+        class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[9px]"
+        :style="activeSection() === 'settings' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        @click="activeSection.set('settings')"
+      >
+        <View class="w-[28px] items-center justify-center">
+          <Icon symbol="gearshape.fill" class="w-[14px] h-[14px]" style="color: #ffffffc8" />
+        </View>
+        <Text class="flex-1 text-[13px] font-medium" style="color: #ffffffe0" :text="'Settings'" />
+      </Pressable>
+
+      <View class="h-[1px] mx-[4px]" style="background-color: #ffffff20" />
+
+      <Pressable class="flex-col gap-[6px] p-[10px] rounded-[12px]" style="background-color: #ffffff18" @click="activeSection.set('settings')">
+        <View class="flex-row items-center justify-between gap-[6px]">
+          <Text class="flex-1 text-[11px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="profileName()" />
+          <Text class="text-[10px]" style="color: #ffffffb8" :text="profile() ? primaryQuota().value : 'Offline'" />
+        </View>
+        <View class="h-[4px] rounded-full overflow-hidden" style="background-color: #ffffff26">
+          <View class="h-[4px] rounded-full" :style="'background-color: #ffffff; width: ' + (profile() ? Math.max(8, primaryQuota().pct) : 0) + '%'" />
+        </View>
+      </Pressable>
+
+      <View class="flex-row items-center gap-[6px] px-[8px] pt-[2px]">
+        <Icon symbol="lock.fill" class="w-[10px] h-[10px]" style="color: #ffffff99" />
+        <Text class="flex-1 text-[11px]" style="color: #ffffff99" :numberOfLines="1" :text="profileHost()" />
+      </View>
     </View>
   </View>
 
-  <ScrollView class="flex-1">
-    <View class="flex-col gap-[16px] p-[28px]">
-      <View class="flex-row items-center justify-between">
-        <View class="flex-col gap-[2px]">
-          <Text class="font-bold text-[22px]" :text="activeSection() === 'overview' ? 'Deliverability' : activeSection() === 'domains' ? 'Domains & Sends' : activeSection() === 'quotas' ? 'Workspace Quotas' : 'Connection'" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.url : 'Connect your CommsHQ workspace')" />
-        </View>
-        <View class="flex-row gap-[8px]">
-          <Button :if="profile()" title="Refresh" symbol="arrow.clockwise" @click="refresh()" />
-          <Button :if="!profile()" title="Connect" symbol="link" @click="activeSection.set('settings')" />
-        </View>
+  <!-- MODE A: Overview Hub -->
+  <View :if="activeSection() === 'overview'" class="flex-1 flex-col min-w-0">
+    <View class="h-[48px] px-[24px] flex-row items-center justify-between">
+      <Text class="text-[12px] font-medium" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'CommsHQ'" />
+      <Text class="text-[13px] font-semibold" style="color: #ffffffe8" :text="'Overview'" />
+      <View class="flex-row items-center gap-[8px]">
+        <Pressable :if="profile()" class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-full" style="background-color: #ffffff1c" @click="refresh()">
+          <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" style="color: #ffffff" />
+          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
+        </Pressable>
+        <Pressable class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-full" style="background-color: #ffffff1c" @click="activeSection.set('settings')">
+          <Icon symbol="person.crop.circle.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
+          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="profile() ? profileName() : 'Connect'" />
+        </Pressable>
       </View>
+    </View>
 
-      <View :if="errorText()" class="p-[12px] border rounded-[10px]" style="border-color: #ef4444">
-        <Text class="text-[13px]" style="color: #ef4444" :text="errorText()" />
-      </View>
-
-      <View :if="!profile() && activeSection() !== 'settings'" class="flex-col gap-[10px] p-[20px] border rounded-[12px]" style="border-color: separator">
-        <Text class="font-semibold text-[15px]" :text="'Connect your CommsHQ workspace'" />
-        <Text class="text-[13px]" style="color: secondaryLabel" :text="'Sign in with your browser or paste a chq_read_ key to monitor deliverability, verified sender domains, and audience quotas natively.'" />
-        <View class="flex-row gap-[8px] pt-[4px]">
-          <Button title="Sign In with Browser" symbol="safari" @click="beginConnect()" />
-          <Button title="Enter Read Key" symbol="key.fill" variant="ghost" @click="activeSection.set('settings')" />
-        </View>
-      </View>
-
-      <View :if="profile() && activeSection() === 'overview'" class="flex-col gap-[14px]">
-        <View class="flex-row gap-[12px]">
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Sent'" />
-            <Text class="font-bold text-[24px]" :text="formatCount(summary().sent)" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Delivery Rate'" />
-            <Text class="font-bold text-[24px]" :text="summary().deliveryRate !== null ? (summary().deliveryRate + '%') : '--'" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Bounce Rate'" />
-            <Text class="font-bold text-[24px]" :text="summary().bounceRate !== null ? (summary().bounceRate + '%') : '--'" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Active Contacts'" />
-            <Text class="font-bold text-[24px]" :text="formatCount(summary().activeContacts)" />
-          </View>
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[24px] px-[32px] pt-[12px] pb-[32px]">
+        <View :if="errorText()" class="flex-row items-center justify-between p-[12px] rounded-[12px] border" style="background-color: #00000033; border-color: #ffffff38">
+          <Text class="text-[12px] flex-1" style="color: #ffffff" :text="errorText()" />
+          <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff24" @click="activeSection.set('settings')">
+            <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Settings'" />
+          </Pressable>
         </View>
 
-        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Recent Sends'" />
-          <Text :if="summary().recentSends.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No recent sends recorded yet.'" />
-          <View :for="send in summary().recentSends" :key="send.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-            <View class="flex-col flex-1 min-w-0">
-              <Text class="font-medium text-[13px]" :numberOfLines="1" :text="send.subject || '(No subject)'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="send.from" />
+        <!-- Unconnected Onboarding -->
+        <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
+          <View class="flex-col items-center gap-[18px]">
+            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-lg border-[2px]" style="border-color: #ffffff44">
+              <Icon symbol="paperplane.fill" class="w-[46px] h-[46px]" style="color: #ffffff" />
             </View>
-            <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="send.status + ' · ' + send.recipientCount" />
-          </View>
-        </View>
-      </View>
-
-      <View :if="profile() && activeSection() === 'domains'" class="flex-col gap-[12px]">
-        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Sender Domains'" />
-          <Text :if="summary().domains.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No sender domains configured yet.'" />
-          <View :for="dom in summary().domains" :key="dom.domain" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-            <Text class="font-medium text-[13px]" :text="dom.domain" />
-            <Text class="text-[12px]" :style="{ color: dom.status === 'verified' ? '#10b981' : '#f59e0b' }" :text="dom.status" />
-          </View>
-        </View>
-      </View>
-
-      <View :if="profile() && activeSection() === 'quotas'" class="flex-col gap-[12px]">
-        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Usage & Quotas'" />
-          <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No usage meters reported yet.'" />
-          <View :for="m in usage()" :key="m.label" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-            <Text class="font-medium text-[13px]" :text="m.label" />
-            <Text class="text-[13px]" style="color: secondaryLabel" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
-          </View>
-        </View>
-      </View>
-
-      <View :if="activeSection() === 'settings'" class="flex-col gap-[14px]">
-        <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Connect CommsHQ Workspace'" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Host URL'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="https://commshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Workspace Name (optional)'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="Production" :value="formName()" @input="formName.set(readEventText($event))" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Read Key (chq_read_...)'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="chq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
-          <View class="flex-row gap-[8px] pt-[6px]">
-            <Button title="Save Read Key" symbol="checkmark.circle.fill" @click="saveManualKey()" />
-            <Button title="Browser Sign-In" symbol="safari" variant="ghost" @click="beginConnect()" />
-          </View>
-          <Text :if="formNotice()" class="text-[12px]" style="color: secondaryLabel" :text="formNotice()" />
-        </View>
-
-        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Saved Workspaces'" />
-          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-            <View class="flex-col">
-              <Text class="font-medium text-[13px]" :text="item.name" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.url + ' · ' + maskCommsKey(item.readKey)" />
+            <View class="flex-col items-center gap-[8px] max-w-[560px]">
+              <Text class="text-[30px] font-bold text-center" style="color: #ffffff" :text="'Welcome to CommsHQ'" />
+              <Text class="text-[14px] text-center" style="color: #ffffffcc" :text="'Monitor transactional email delivery, domain verification, and audience health natively.'" />
             </View>
+            <View class="flex-row items-center gap-[12px] pt-[4px]">
+              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full shadow-md" style="background-color: #ffffff" @click="beginConnect()">
+                <Icon symbol="safari.fill" class="w-[15px] h-[15px]" style="color: #2a1f7a" />
+                <Text class="text-[13px] font-bold" style="color: #2a1f7a" :text="'Sign In with Browser'" />
+              </Pressable>
+              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[18px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff38" @click="showQuickKey.set(!showQuickKey())">
+                <Icon symbol="key.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Enter Read Key'" />
+              </Pressable>
+            </View>
+
+            <View :if="connectCode() || formNotice()" class="px-[16px] py-[10px] rounded-[12px] border" style="background-color: #ffffff16; border-color: #ffffff2e">
+              <Text class="text-[12px] font-medium" style="color: #ffffff" :text="formNotice()" />
+            </View>
+
+            <View :if="showQuickKey()" class="w-[520px] flex-col gap-[10px] p-[20px] rounded-[18px] border" style="background-color: #ffffff16; border-color: #ffffff2c">
+              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Quick Connect with Read Key'" />
+              <View class="flex-col gap-[4px]">
+                <Text class="text-[11px]" style="color: #ffffffb8" :text="'Host URL'" />
+                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="https://commshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+              </View>
+              <View class="flex-col gap-[4px]">
+                <Text class="text-[11px]" style="color: #ffffffb8" :text="'Read Key'" />
+                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="chq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+              </View>
+              <View class="flex-row justify-end gap-[8px] pt-[4px]">
+                <Pressable class="h-[34px] px-[14px] rounded-full items-center justify-center" style="background-color: #ffffff1c" @click="showQuickKey.set(false)">
+                  <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Cancel'" />
+                </Pressable>
+                <Pressable class="h-[34px] px-[16px] rounded-full items-center justify-center" style="background-color: #ffffff" @click="saveManualKey()">
+                  <Text class="text-[12px] font-bold" style="color: #2a1f7a" :text="'Connect Workspace'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-row gap-[14px] pt-[8px]">
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('sends')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Delivery Activity'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                  <Icon symbol="paperplane.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Track sent, delivered, bounced, and suppressed messages with live inspection.'" />
+            </Pressable>
+
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('domains')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Sending Domains'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                  <Icon symbol="globe" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Verify SPF, DKIM, and sending authentication across every domain.'" />
+            </Pressable>
+
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('quotas')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Plan Quotas'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Keep an eye on monthly email volume, contacts, and workspace allowances.'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <!-- Connected Overview Hub -->
+        <View :if="profile()" class="flex-col gap-[24px]">
+          <View class="flex-row items-center gap-[28px] pt-[6px]">
+            <View class="w-[132px] h-[132px] rounded-full items-center justify-center border-[10px]" style="background-color: #00000028; border-color: #ffffff44">
+              <Text class="text-[32px] font-bold" style="color: #ffffff" :text="deliveryScore() + '%'" />
+              <Text class="text-[9px] font-bold" style="color: #ffffffc8" :text="deliveryLabel()" />
+            </View>
+            <View class="flex-1 flex-col gap-[10px]">
+              <Text class="text-[28px] font-bold" style="color: #ffffff" :text="formatCount(summary().delivered) + ' messages delivered cleanly'" />
+              <Text class="text-[13px]" style="color: #ffffffcc" :text="'Delivery telemetry, verified sending domains, and audience totals synced from ' + profileHost() + '.'" />
+              <View class="flex-row items-center gap-[8px] pt-[2px]">
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="paperplane.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="formatCount(summary().sent) + ' sent'" />
+                </View>
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="checkmark.shield.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="verifiedDomainCount() + ' verified domains'" />
+                </View>
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="person.2.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="formatCount(summary().activeContacts) + ' active contacts'" />
+                </View>
+              </View>
+              <View class="flex-row items-center gap-[10px] pt-[4px]">
+                <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('sends')">
+                  <Icon symbol="paperplane.fill" class="w-[13px] h-[13px]" style="color: #2a1f7a" />
+                  <Text class="text-[12px] font-bold" style="color: #2a1f7a" :text="'Inspect Sends'" />
+                </Pressable>
+                <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[14px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(profileDashboardUrl())">
+                  <Icon symbol="safari" class="w-[13px] h-[13px]" style="color: #ffffff" />
+                  <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Open Web Dashboard'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-col gap-[14px]">
+            <View class="flex-row gap-[14px]">
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('sends')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                      <Icon symbol="paperplane.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Sent & Delivered'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-md">
+                    <Icon symbol="envelope.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().sent)" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCount(summary().bounced) + ' bounced · ' + formatCount(summary().suppressed) + ' suppressed'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Review'" />
+                  </View>
+                </View>
+              </Pressable>
+
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('domains')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                      <Icon symbol="globe" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Sending Domains'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-md">
+                    <Icon symbol="checkmark.shield.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="verifiedDomainCount() + ' / ' + summary().domains.length" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="'verified DNS domains'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Manage'" />
+                  </View>
+                </View>
+              </Pressable>
+            </View>
+
+            <View class="flex-row gap-[14px]">
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('sends')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                      <Icon symbol="person.2.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Audience'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-md">
+                    <Icon symbol="person.3.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().contacts)" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCount(summary().activeContacts) + ' active subscribers'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Open'" />
+                  </View>
+                </View>
+              </Pressable>
+
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('quotas')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5]">
+                      <Icon symbol="gauge.with.dots.needle.67percent" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Usage & Quotas'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#818cf8] to-[#4f46e5] shadow-md">
+                    <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="primaryQuota().value" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="primaryQuota().label" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Meters'" />
+                  </View>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+
+          <View class="flex-col gap-[8px] p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22">
+            <View class="flex-row items-center justify-between pb-[4px]">
+              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Recent Sends'" />
+              <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff18" @click="activeSection.set('sends')">
+                <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'View All'" />
+              </Pressable>
+            </View>
+            <Text :if="summary().recentSends.length === 0" class="text-[13px] py-[12px]" style="color: #ffffffa8" :text="'No recent sends recorded yet.'" />
+            <Pressable
+              :for="send in summary().recentSends.slice(0, 5)"
+              :key="send.id"
+              class="flex-row items-center justify-between py-[10px] px-[10px] rounded-[10px]"
+              @click="selectedSend.set(send); activeSection.set('sends')"
+            >
+              <View class="flex-col flex-1 min-w-0 pr-[12px]">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="send.subject || '(No subject)'" />
+                <Text class="text-[11px]" style="color: #ffffffa8" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + ' recipients'" />
+              </View>
+              <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="send.status" />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  </View>
+
+  <!-- MODE B: Inset Rounded Sheet -->
+  <View :if="activeSection() !== 'overview'" class="flex-1 flex-col min-w-0 m-[8px] ml-0 rounded-[14px] overflow-hidden shadow-lg" style="background-color: windowBackground">
+    <View class="h-[52px] px-[20px] flex-row items-center justify-between border-b shrink-0" style="border-color: separator">
+      <View class="flex-row items-center gap-[8px]">
+        <Text class="text-[13px]" style="color: secondaryLabel" :text="'CommsHQ'" />
+        <Text class="text-[12px]" style="color: secondaryLabel" :text="'›'" />
+        <Text class="text-[13px] font-semibold" style="color: label" :text="sectionTitle()" />
+      </View>
+      <View class="flex-row items-center gap-[8px]">
+        <Text :if="fetchedAt()" class="text-[11px]" style="color: secondaryLabel" :text="'Synced ' + fetchedAt()" />
+        <Pressable :if="profile()" class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" style="border-color: separator" @click="refresh()">
+          <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" style="color: #4f46e5" />
+          <Text class="text-[12px] font-medium" style="color: label" :text="loading() ? 'Syncing...' : 'Refresh'" />
+        </Pressable>
+        <Pressable class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" style="border-color: separator" @click="openExternalUrl(profile()?.url || DEFAULT_COMMS_URL)">
+          <Icon symbol="safari" class="w-[12px] h-[12px]" style="color: secondaryLabel" />
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Web'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <!-- SENDS SECTION -->
+    <View :if="activeSection() === 'sends'" class="flex-1 flex-col min-h-0">
+      <View class="px-[20px] py-[12px] flex-row items-center justify-between gap-[12px] border-b shrink-0" style="border-color: separator">
+        <View class="flex-row items-center gap-[6px]">
+          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="sendFilter() === 'all' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="sendFilter.set('all')">
+            <Text class="text-[12px] font-semibold" :style="sendFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + summary().recentSends.length + ')'" />
+          </Pressable>
+          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="sendFilter() === 'delivered' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="sendFilter.set('delivered')">
+            <Text class="text-[12px] font-semibold" :style="sendFilter() === 'delivered' ? 'color: #ffffff' : 'color: label'" :text="'Delivered'" />
+          </Pressable>
+          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="sendFilter() === 'bounced' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="sendFilter.set('bounced')">
+            <Text class="text-[12px] font-semibold" :style="sendFilter() === 'bounced' ? 'color: #ffffff' : 'color: label'" :text="'Bounced'" />
+          </Pressable>
+        </View>
+        <TextInput class="w-[240px] h-[30px] px-[10px] rounded-[8px] text-[12px]" placeholder="Search subject or sender..." :value="sendSearch()" @input="sendSearch.set(readEventText($event))" />
+      </View>
+
+      <View class="flex-1 flex-row min-h-0">
+        <ScrollView class="flex-1">
+          <View class="flex-col p-[12px] gap-[4px]">
+            <View :if="filteredSends().length === 0" class="items-center justify-center py-[48px] gap-[6px]">
+              <Icon symbol="paperplane.fill" class="w-[28px] h-[28px]" style="color: #4f46e5" />
+              <Text class="text-[14px] font-semibold" style="color: label" :text="profile() ? 'No matching sends' : 'Connect CommsHQ in Settings'" />
+            </View>
+            <Pressable
+              :for="send in filteredSends()"
+              :key="send.id"
+              class="flex-row items-center justify-between px-[12px] py-[10px] rounded-[10px]"
+              :style="selectedSend()?.id === send.id ? 'background-color: #4f46e51c' : 'background-color: transparent'"
+              @click="selectedSend.set(send)"
+            >
+              <View class="flex-col flex-1 min-w-0 pr-[12px] gap-[2px]">
+                <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="send.subject || '(No subject)'" />
+                <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + ' recipients'" />
+              </View>
+              <View class="px-[8px] py-[3px] rounded-full" style="background-color: #4f46e518">
+                <Text class="text-[11px] font-semibold" style="color: #4f46e5" :text="send.status" />
+              </View>
+            </Pressable>
+          </View>
+        </ScrollView>
+
+        <View class="w-[360px] shrink-0 flex-col border-l p-[18px] gap-[12px]" style="border-color: separator; background-color: controlBackground">
+          <View :if="!selectedSend()" class="flex-1 items-center justify-center gap-[8px]">
+            <Icon symbol="envelope.open.fill" class="w-[26px] h-[26px]" style="color: secondaryLabel" />
+            <Text class="text-[13px] font-semibold" style="color: label" :text="'Select a send to inspect'" />
+          </View>
+          <View :if="selectedSend()" class="flex-col gap-[12px]">
+            <View class="flex-row items-center justify-between">
+              <View class="px-[8px] py-[3px] rounded-full" style="background-color: #4f46e51e">
+                <Text class="text-[11px] font-bold" style="color: #4f46e5" :text="selectedSendStatus()" />
+              </View>
+              <Pressable @click="selectedSend.set(null)">
+                <Icon symbol="xmark" class="w-[12px] h-[12px]" style="color: secondaryLabel" />
+              </Pressable>
+            </View>
+            <Text class="text-[15px] font-bold" style="color: label" :text="selectedSendSubject()" />
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'From: ' + selectedSendFrom()" />
             <View class="flex-row gap-[8px]">
-              <Button title="Use" variant="ghost" @click="chooseProfile(item.id)" />
-              <Button title="Remove" variant="ghost" @click="disconnectProfile(item.id)" />
+              <View class="flex-1 p-[10px] rounded-[10px] border" style="background-color: windowBackground; border-color: separator">
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="'RECIPIENTS'" />
+                <Text class="text-[16px] font-bold pt-[2px]" style="color: label" :text="selectedSendRecipients()" />
+              </View>
+              <View class="flex-1 p-[10px] rounded-[10px] border" style="background-color: windowBackground; border-color: separator">
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="'AUTH'" />
+                <Text class="text-[12px] font-semibold pt-[4px]" style="color: label" :text="selectedSendAuth()" />
+              </View>
+            </View>
+            <View class="p-[10px] rounded-[10px] border" style="background-color: windowBackground; border-color: separator">
+              <Text class="text-[10px]" style="color: secondaryLabel" :text="'TIMESTAMP'" />
+              <Text class="text-[12px] font-medium pt-[2px]" style="color: label" :text="selectedSendDate()" />
             </View>
           </View>
         </View>
       </View>
     </View>
-  </ScrollView>
+
+    <!-- DOMAINS SECTION -->
+    <View :if="activeSection() === 'domains'" class="flex-1 flex-col min-h-0">
+      <View class="px-[20px] py-[12px] flex-row items-center gap-[6px] border-b shrink-0" style="border-color: separator">
+        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="domainFilter() === 'all' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="domainFilter.set('all')">
+          <Text class="text-[12px] font-semibold" :style="domainFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + summary().domains.length + ')'" />
+        </Pressable>
+        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="domainFilter() === 'verified' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="domainFilter.set('verified')">
+          <Text class="text-[12px] font-semibold" :style="domainFilter() === 'verified' ? 'color: #ffffff' : 'color: label'" :text="'Verified (' + verifiedDomainCount() + ')'" />
+        </Pressable>
+        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center" :style="domainFilter() === 'pending' ? 'background-color: #4f46e5' : 'background-color: controlBackground'" @click="domainFilter.set('pending')">
+          <Text class="text-[12px] font-semibold" :style="domainFilter() === 'pending' ? 'color: #ffffff' : 'color: label'" :text="'Pending (' + pendingDomainCount() + ')'" />
+        </Pressable>
+      </View>
+      <View class="flex-1 flex-row min-h-0">
+        <ScrollView class="flex-1">
+          <View class="flex-col p-[12px] gap-[4px]">
+            <Text :if="filteredDomains().length === 0" class="p-[24px] text-[13px]" style="color: secondaryLabel" :text="'No domains configured yet.'" />
+            <Pressable
+              :for="d in filteredDomains()"
+              :key="d.domain"
+              class="flex-row items-center justify-between px-[12px] py-[12px] rounded-[10px]"
+              :style="selectedDomain()?.domain === d.domain ? 'background-color: #4f46e51c' : 'background-color: transparent'"
+              @click="selectedDomain.set(d)"
+            >
+              <View class="flex-row items-center gap-[10px]">
+                <View class="w-[8px] h-[8px] rounded-full" :style="d.status === 'verified' ? 'background-color: #059669' : 'background-color: #d97706'" />
+                <Text class="text-[13px] font-semibold" style="color: label" :text="d.domain" />
+              </View>
+              <Text class="text-[12px] font-semibold" style="color: #4f46e5" :text="d.status" />
+            </Pressable>
+          </View>
+        </ScrollView>
+        <View class="w-[340px] shrink-0 flex-col border-l p-[18px] gap-[12px]" style="border-color: separator; background-color: controlBackground">
+          <View :if="!selectedDomain()" class="flex-1 items-center justify-center gap-[8px]">
+            <Icon symbol="globe" class="w-[26px] h-[26px]" style="color: secondaryLabel" />
+            <Text class="text-[13px] font-semibold" style="color: label" :text="'Select a domain'" />
+          </View>
+          <View :if="selectedDomain()" class="flex-col gap-[12px]">
+            <Text class="text-[15px] font-bold" style="color: label" :text="selectedDomainName()" />
+            <View class="px-[8px] py-[3px] rounded-full self-start" style="background-color: #4f46e51e">
+              <Text class="text-[11px] font-bold" style="color: #4f46e5" :text="selectedDomainStatus()" />
+            </View>
+            <View class="p-[10px] rounded-[10px] border" style="background-color: windowBackground; border-color: separator">
+              <Text class="text-[10px]" style="color: secondaryLabel" :text="'VERIFIED AT'" />
+              <Text class="text-[12px] font-medium pt-[2px]" style="color: label" :text="selectedDomainVerified()" />
+            </View>
+            <View class="p-[10px] rounded-[10px] border" style="background-color: windowBackground; border-color: separator">
+              <Text class="text-[10px]" style="color: secondaryLabel" :text="'LAST CHECKED'" />
+              <Text class="text-[12px] font-medium pt-[2px]" style="color: label" :text="selectedDomainChecked()" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+
+    <!-- QUOTAS SECTION -->
+    <ScrollView :if="activeSection() === 'quotas'" class="flex-1">
+      <View class="flex-col gap-[14px] p-[24px]">
+        <View class="flex-col gap-[12px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[15px] font-semibold" style="color: label" :text="'Workspace Quotas'" />
+          <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'Connect a CommsHQ workspace to view usage meters.'" />
+          <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] py-[8px] border-t" style="border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-[13px] font-semibold" style="color: label" :text="m.label" />
+              <Text class="text-[12px] font-semibold" style="color: #4f46e5" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+            </View>
+            <View class="h-[7px] rounded-full overflow-hidden" style="background-color: windowBackground">
+              <View class="h-[7px] rounded-full" :style="'background-color: #4f46e5; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+
+    <!-- SETTINGS SECTION -->
+    <ScrollView :if="activeSection() === 'settings'" class="flex-1">
+      <View class="flex-col gap-[16px] p-[24px] max-w-[740px]">
+        <View class="flex-row items-center justify-between p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[3px] flex-1 pr-[16px]">
+            <Text class="text-[14px] font-semibold" style="color: label" :text="'Browser Sign-In'" />
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Approve CommsHQ Desktop in your browser with one click, no keys to copy.'" />
+          </View>
+          <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #4f46e5" @click="beginConnect()">
+            <Icon symbol="safari.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
+            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
+          </Pressable>
+        </View>
+
+        <View class="flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[14px] font-semibold" style="color: label" :text="'Manual Read Key Connection'" />
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Host URL'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="https://commshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+            </View>
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Display Label (optional)'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="Production Mail" :value="formName()" @input="formName.set(readEventText($event))" />
+            </View>
+          </View>
+          <View class="flex-col gap-[4px]">
+            <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Read Key'" />
+            <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="chq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+          </View>
+          <View class="flex-row items-center justify-between pt-[6px]">
+            <Text class="text-[12px]" style="color: #4f46e5" :text="formNotice()" />
+            <Pressable class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #4f46e5" @click="saveManualKey()">
+              <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Save & Connect'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[14px] font-semibold" style="color: label" :text="'Saved Workspaces'" />
+          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[10px] border-t" style="border-color: separator">
+            <View class="flex-col gap-[2px]">
+              <View class="flex-row items-center gap-[8px]">
+                <Text class="text-[13px] font-semibold" style="color: label" :text="item.name" />
+                <View :if="profile()?.id === item.id" class="px-[7px] py-[2px] rounded-full" style="background-color: #4f46e51e">
+                  <Text class="text-[10px] font-bold" style="color: #4f46e5" :text="'ACTIVE'" />
+                </View>
+              </View>
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.url + ' · ' + maskCommsKey(item.readKey)" />
+            </View>
+            <View class="flex-row gap-[8px]">
+              <Pressable :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" style="border-color: separator" @click="chooseProfile(item.id)">
+                <Text class="text-[12px] font-medium" style="color: label" :text="'Switch'" />
+              </Pressable>
+              <Pressable class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #4f46e518" @click="disconnectProfile(item.id)">
+                <Text class="text-[12px] font-medium" style="color: #4f46e5" :text="'Remove'" />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  </View>
 </View>
