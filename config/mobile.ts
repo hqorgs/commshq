@@ -1,25 +1,32 @@
 import type { MobileConfig } from '@stacksjs/types'
-import { env } from '@stacksjs/env'
 
 export default {
   ios: {
-    appName: env.APP_NAME ?? 'Stacks',
-    bundleId: 'com.stacksjs.app',
+    appName: 'CommsHQ',
+    bundleId: 'org.commshq.app',
     version: '1.0.0',
     buildNumber: '1',
     deploymentTarget: '16.0',
-    url: env.APP_URL,
-    darkMode: true,
-    backgroundColor: '#0b1712',
+    // Reuse the deployed application and its persistent, httpOnly session.
+    // Keep release builds independent of the local development APP_URL.
+    renderer: 'web',
+    url: 'https://commshq.org/login',
+    teamId: process.env.APPLE_TEAM_ID || '3JJRNQW6B7',
+    testFlightDelivery: 'upload',
+    testFlightGroups: ['Team'],
+    appIcon: 'resources/app-icons/commshq-ios.png',
+    appearance: 'system',
+    backgroundColor: '#faf8f5',
+    backgroundColorDark: '#171614',
+    tintColor: '#bd3e2e',
+    trustedOrigins: ['https://commshq.org'],
+    urlSchemes: ['commshq'],
+    swipeBack: 'router',
+    requestTimeoutSeconds: 15,
+    deviceFamilies: ['iphone'],
     orientations: ['portrait'],
     capabilities: {
-      haptics: true,
-      share: true,
-      secureStorage: true,
-      clipboard: true,
-      localDatabase: true,
-      screenCapture: true,
-      pdfViewer: true,
+      // Enable native services when the product actually calls them.
     },
   },
 } satisfies MobileConfig
