@@ -82,7 +82,7 @@
     "@stacksjs/stx": "0.2.1029",
     "bun-plugin-stx": "0.2.1029",
     "craft-native": "0.0.592",
-    "stacks": "^0.75.823"
+    "stacks": "^0.75.832"
   },
   "workspaces": [
     "storage/framework",
