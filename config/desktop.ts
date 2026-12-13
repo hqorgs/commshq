@@ -17,7 +17,7 @@ const config: DesktopConfig = {
     bundleId: 'org.commshq.app',
     teamId: envVars.APPLE_TEAM_ID || '3JJRNQW6B7',
     version: envVars.MACOS_APP_VERSION || '1.0.0',
-    buildNumber: envVars.APPLE_BUILD_NUMBER || '1',
+    buildNumber: envVars.APPLE_BUILD_NUMBER || '2',
     minimumSystemVersion: '13.0',
     category: 'public.app-category.developer-tools',
     url: envVars.COMMSHQ_URL || 'https://commshq.org',
@@ -34,6 +34,15 @@ const config: DesktopConfig = {
           },
         }),
     urlSchemes: ['commshq'],
+    updates: {
+      feedUrl: 'https://commshq.org/api/updates',
+      publicKeys: {
+        main: 'ed25519-public:MCowBQYDK2VwAyEA4fHKlPkqhRApiA9SzsyO3W3Y2nzvuq_rY4QoVTECTvc',
+      },
+      channel: 'stable',
+      disk: 'local',
+      checkEveryHours: 12,
+    },
     window: { width: 1220, height: 780, minWidth: 920, minHeight: 580, titlebarStyle: 'transparent', trafficLights: [16, 16] },
     icon: 'resources/desktop/icon.png',
     sandbox: true,
@@ -51,7 +60,7 @@ const config: DesktopConfig = {
   webview: {
     appName: 'CommsHQ',
     appId: 'org.commshq.desktop',
-    version: '1.0.2',
+    version: '1.0.0',
     description: 'Native email deliverability, sender domain trust, and audience quota dashboard for CommsHQ.',
     homepage: 'https://commshq.org',
     icon: 'resources/desktop/icon.png',
