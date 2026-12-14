@@ -1,4 +1,5 @@
 <script client>
+import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { CommsDomain, CommsProfile, CommsSend, CommsSummary, CommsUsageMeter } from '../comms-client'
 import {
   activeProfile,
@@ -82,7 +83,7 @@ const formName = state('')
 const formNotice = state('')
 const showQuickKey = state(false)
 const connectCode = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof useInterval> | null = null
 
 const profileName = derived(() => profile()?.name || 'CommsHQ Workspace')
 const switcherOpen = state(false)
@@ -195,7 +196,7 @@ function sectionTitle(): string {
 
 function stopPolling(): void {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.pause()
     pollTimer = null
   }
   connectCode.set('')
@@ -248,7 +249,7 @@ async function beginConnect(): Promise<void> {
     connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
     formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = setInterval(async () => {
+    pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
         stopPolling()
@@ -269,7 +270,7 @@ async function beginConnect(): Promise<void> {
   }
 }
 
-let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+let autoRefreshTimer: ReturnType<typeof useInterval> | null = null
 
 function openSettings(pane = 'workspaces'): void {
   if (!openCommsSettings(pane))
@@ -278,12 +279,12 @@ function openSettings(pane = 'workspaces'): void {
 
 function resetAutoRefreshTimer(): void {
   if (autoRefreshTimer) {
-    clearInterval(autoRefreshTimer)
+    autoRefreshTimer.pause()
     autoRefreshTimer = null
   }
   const sec = getRefreshIntervalSec()
   if (sec > 0) {
-    autoRefreshTimer = setInterval(() => {
+    autoRefreshTimer = useInterval(() => {
       if (profile() && !loading())
         void refresh()
     }, sec * 1000)
@@ -410,7 +411,7 @@ onMount(() => {
     stopCommands()
     stopMessages()
     if (autoRefreshTimer)
-      clearInterval(autoRefreshTimer)
+      autoRefreshTimer.pause()
   }
 })
 </script>
@@ -515,7 +516,7 @@ onMount(() => {
           <View :if="summary().recentSends.length > 0" class="min-w-[20px] h-[20px] px-[6px] rounded-full items-center justify-center" style="background-color: #ffffff">
             <Text class="text-[11px] font-bold text-center" :style="'color: ' + activeTheme().badgeText" :text="formatCount(summary().recentSends.length)" />
           </View>
-          <Text :if="summary().recentSends.length === 0" class="text-[10px] font-medium" style="color: #ffffff66" :text="\'⌘2\'" />
+          <Text :if="summary().recentSends.length === 0" class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘2'" />
         </Pressable>
 
         <Pressable
@@ -1021,7 +1022,7 @@ onMount(() => {
           <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
             <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'DELIVERY VOLUME'" />
             <Text class="text-[16px] font-bold" style="color: #ea580c" :text="formatCount(summary().sent) + (summary().sent === 1 ? ' send' : ' sends')" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="(summary().deliveryRate !== null ? Math.round(summary().deliveryRate) : 100) + '% delivery · ' + formatCount(summary().domains.filter(d => d.status === 'verified').length) + ' verified domains'" />
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="Math.round(summary().deliveryRate ?? 100) + '% delivery · ' + formatCount(summary().domains.filter(d => d.status === 'verified').length) + ' verified domains'" />
           </View>
           <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
             <View class="flex-row items-center justify-between">

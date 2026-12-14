@@ -1,5 +1,5 @@
 import type { ReadPrincipal } from '@stacksjs/hq/service'
-import { sqlRun } from '../Support/sqlRun'
+import { IS_POSTGRES, sqlRun } from '../Support/sqlRun'
 import { bearerKey } from './keys'
 import { commshqAdapter } from './service'
 
@@ -88,7 +88,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
     ),
     sqlRun(
       `SELECT
-        substr(CAST(created_at AS TEXT), 1, 10) AS day,
+        ${IS_POSTGRES ? 'to_char(created_at, \'YYYY-MM-DD\')' : 'date(created_at)'} AS day,
         COALESCE(SUM(CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END), 0) AS sent,
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('sent', 'delivered') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS delivered,
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('bounced', 'bounce', 'failed', 'rejected') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS bounced
@@ -145,7 +145,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
 export async function handleCommsSummaryRequest(
   headers: { get: (name: string) => string | null },
   deps: CommsSummaryDeps = {
-    authenticateReadKey: key => commshqAdapter.authenticateReadKey(key),
+    authenticateReadKey: key => commshqAdapter.authenticateReadKey?.(key) ?? Promise.resolve(null),
     loadSummary: queryCommsSummary,
   },
 ): Promise<Response> {
