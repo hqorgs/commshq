@@ -196,8 +196,8 @@ function parseEnvContent(text: string): Record<string, string> {
     const match = /^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line)
     if (!match)
       continue
-    const key = match[1]
-    let value = match[2].trim()
+    const key = match[1]!
+    let value = match[2]!.trim()
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith('\'') && value.endsWith('\''))) {
       value = value.slice(1, -1)
     }

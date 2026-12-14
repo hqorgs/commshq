@@ -33,7 +33,7 @@ const featureGroups = [
 <header class="sticky top-0 z-40 border-b border-tone paper">
   <nav class="flex gap-4 items-center justify-between mx-auto px-5 lg:px-8 max-w-7xl min-h-16" aria-label="Primary navigation">
     <StxLink to="/" class="inline-flex gap-2 items-center shrink-0 font-bold text-lg tracking-tight ink" aria-label="CommsHQ home">
-      <span class="h-3 w-3 bg-coral rounded-sm" aria-hidden="true"></span>
+      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       CommsHQ
     </StxLink>
 

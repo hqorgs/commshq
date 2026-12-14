@@ -63,10 +63,10 @@ export const rows = sections.map(section => ({
      edit away from silently collapsing the shell to one column. Fixed
      positioning plus `lg:pl-[17rem]` on the layout's content wrapper needs
      nothing of the parent at all. --}}
-<aside class="hidden lg:flex fixed left-0 top-0 z-30 flex-col h-screen w-[17rem] bg-panel border-line border-r">
+<aside class="hidden lg:flex fixed left-0 top-0 z-30 flex-col h-[100dvh] w-[17rem] bg-panel border-line border-r">
   <div class="flex gap-2 items-center px-5 min-h-16 border-b border-line">
     <StxLink to="/" class="inline-flex gap-2 items-center font-bold text-fg text-lg tracking-tight focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="CommsHQ home">
-      <span class="h-3 w-3 bg-accent rounded-sm" aria-hidden="true"></span>
+      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       CommsHQ
     </StxLink>
   </div>
@@ -94,6 +94,12 @@ export const rows = sections.map(section => ({
   </nav>
 
   <div class="px-3 py-3 border-line border-t">
+    <details class="group">
+      <summary class="flex gap-3 items-center px-3 min-h-11 font-semibold text-fg text-sm hover:bg-surface-hover rounded-control focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 list-none cursor-pointer" aria-label="Account menu">
+        <span class="inline-flex items-center justify-center h-8 w-8 bg-surface-raised border border-line rounded-full" aria-hidden="true"><i class="h-4 w-4 i-hugeicons-user"></i></span>
+        Account
+        <span class="ml-auto h-4 w-4 i-hugeicons-arrow-down-01 group-open:rotate-180" aria-hidden="true"></span>
+      </summary>
     {{-- A real POST, not a link: signing out is a state change, and
          routes/auth.ts registers /logout with skipCsrf() precisely so a
          server-rendered form can make it. --}}
@@ -103,6 +109,7 @@ export const rows = sections.map(section => ({
         Sign out
       </button>
     </form>
+    </details>
   </div>
 </aside>
 
@@ -110,7 +117,7 @@ export const rows = sections.map(section => ({
 <header class="lg:hidden sticky top-0 z-40 bg-panel border-b border-line">
   <div class="flex gap-3 items-center justify-between px-4 min-h-16">
     <StxLink to="/dashboard/commshq" class="inline-flex gap-2 items-center font-bold text-base text-fg tracking-tight focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" aria-label="Command center">
-      <span class="h-3 w-3 bg-accent rounded-sm" aria-hidden="true"></span>
+      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       CommsHQ
     </StxLink>
     <p class="flex-1 m-0 text-fg-muted text-sm truncate">{{ currentLabel }}</p>
@@ -139,12 +146,19 @@ export const rows = sections.map(section => ({
             </section>
           @endforeach
         </nav>
+        <details class="group">
+      <summary class="flex gap-3 items-center px-3 min-h-11 font-semibold text-fg text-sm hover:bg-surface-hover rounded-control focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 list-none cursor-pointer" aria-label="Account menu">
+        <span class="inline-flex items-center justify-center h-8 w-8 bg-surface-raised border border-line rounded-full" aria-hidden="true"><i class="h-4 w-4 i-hugeicons-user"></i></span>
+        Account
+        <span class="ml-auto h-4 w-4 i-hugeicons-arrow-down-01 group-open:rotate-180" aria-hidden="true"></span>
+      </summary>
         <form method="POST" action="/logout" class="mt-2 pt-3 border-line border-t">
           <button type="submit" class="flex gap-3 items-center px-3 min-h-11 w-full font-semibold text-fg-muted text-left text-sm hover:text-fg hover:bg-surface-hover rounded-control focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">
             <span class="h-4 w-4 text-fg-muted i-hugeicons-arrow-left-02" aria-hidden="true"></span>
             Sign out
           </button>
         </form>
+        </details>
       </div>
     </details>
   </div>
