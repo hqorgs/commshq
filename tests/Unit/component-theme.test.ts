@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import theme from '../../config/css'
+import ui from '../../config/ui'
 import stx from '../../stx.config'
 // STX exposes its selected CSS engine through these installed files.
 import { loadCssEngine } from '../../node_modules/@stacksjs/stx/dist/dev-server/ts-css.js'
@@ -13,6 +14,11 @@ const PUBLIC = join(ROOT, 'public')
 const colors: Record<string, string> = theme.theme.extend.colors
 
 describe('component palette contract', () => {
+  test('the active STX config forwards the generated stylesheet budget', () => {
+    expect(ui.inlineGeneratedCssBytes).toBeGreaterThan(0)
+    expect(stx.inlineGeneratedCssBytes).toBe(ui.inlineGeneratedCssBytes)
+  })
+
   test('the palette has exactly one declaration site, and it is the config', () => {
     /*
      * This used to assert the opposite -- that stx.app.head.link carried
