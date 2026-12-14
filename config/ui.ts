@@ -6,6 +6,9 @@ import type { StxOptions as UiOptions } from '@stacksjs/stx'
  */
 
 export default {
+  // Avoid a blocking stylesheet request for small pages.
+  inlineGeneratedCssBytes: 64 * 1024,
+
   // Pin template topology to the application resources directory. This keeps
   // component, layout and partial resolution stable for CLI, dev and build
   // processes instead of asking each process to infer the same root.
