@@ -6,6 +6,7 @@ const config: Partial<StxConfig> = {
   layoutsDir: 'views/layouts',
   // This root config takes precedence over config/ui.ts on the serve/build path.
   app: ui.app,
+  inlineGeneratedCssBytes: ui.inlineGeneratedCssBytes,
   /*
    * Forwarded for the same reason as `app`, and missing until now.
    *
