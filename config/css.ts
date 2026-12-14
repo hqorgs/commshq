@@ -119,7 +119,8 @@ const PREFLIGHT_RULES: string[] = [
   `html{background:var(--paper);scroll-behavior:smooth}`,
   `body{margin:0;background:var(--paper);color:var(--ink);font-family:${SANS}}`,
   `h1,h2,h3{font-family:${SERIF}}`,
-  `@keyframes reveal{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}`,
+  // Keep copy at full contrast even when scrolling stops mid-animation.
+  `@keyframes reveal{from{transform:translateY(18px)}to{transform:translateY(0)}}`,
   `@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`,
 
   /*
