@@ -63,7 +63,7 @@ const plans = [
           </div>
           <figure class="relative m-0 min-w-0">
             <div class="overflow-hidden border border-tone rounded-[2rem] shadow-2xl">
-              <img src="/images/commshq-editorial-hero.png" alt="A coral mailer, notebook, phone, and editorial cards arranged on a warm studio table" class="object-cover h-full min-h-[420px] w-full" width="1536" height="1024">
+              <img src="/images/commshq-editorial-hero.webp" fetchpriority="high" alt="A coral mailer, notebook, phone, and editorial cards arranged on a warm studio table" class="object-cover h-full min-h-[420px] w-full" width="1536" height="1024">
             </div>
             <figcaption class="absolute left-5 px-4 py-3 font-semibold text-sm border border-tone rounded-md shadow-lg -bottom-6 panel">One idea, every channel, one clear story.</figcaption>
           </figure>
