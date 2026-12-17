@@ -3,4 +3,6 @@
 @section('description', 'Connect CommsHQ to owned mail, Twilio, Stripe, Shopify, WooCommerce, Bedrock, and signed custom webhooks.')
 @section('content')
   <FeatureStory feature="integrations" />
+
+@include('ProductPreview')
 @endsection
