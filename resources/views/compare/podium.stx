@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Podium for local businesses weighing messaging-first review collection against owned-audience marketing.')
 @section('content')
   <CompetitorComparison competitor="podium" />
+
+@include('ProductPreview')
 @endsection
