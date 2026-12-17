@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Customer.io for teams weighing event-driven lifecycle messaging against owned-audience publishing.')
 @section('content')
   <CompetitorComparison competitor="customer-io" />
+
+@include('ProductPreview')
 @endsection

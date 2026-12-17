@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and HubSpot for teams weighing an all-in-one CRM suite against a focused publishing workspace.')
 @section('content')
   <CompetitorComparison competitor="hubspot" />
+
+@include('ProductPreview')
 @endsection

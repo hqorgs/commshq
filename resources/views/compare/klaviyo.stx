@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Klaviyo for teams weighing ecommerce marketing against owned-audience publishing.')
 @section('content')
   <CompetitorComparison competitor="klaviyo" />
+
+@include('ProductPreview')
 @endsection
