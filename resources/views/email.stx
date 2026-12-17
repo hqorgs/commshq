@@ -3,4 +3,6 @@
 @section('description', 'Create editorial email campaigns with reusable blocks, personalization, experiments, and transparent delivery reporting.')
 @section('content')
   <FeatureStory feature="email" />
+
+@include('ProductPreview')
 @endsection

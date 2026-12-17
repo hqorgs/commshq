@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Brevo across channel bundles, consent evidence, publishing, and monetization.')
 @section('content')
   <CompetitorComparison competitor="brevo" />
+
+@include('ProductPreview')
 @endsection

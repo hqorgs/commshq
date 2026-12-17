@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Kit, formerly ConvertKit, for creators weighing simplicity against channel breadth.')
 @section('content')
   <CompetitorComparison competitor="kit" />
+
+@include('ProductPreview')
 @endsection

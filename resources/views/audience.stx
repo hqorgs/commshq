@@ -3,4 +3,6 @@
 @section('description', 'Unify contacts, identities, segments, consent, preferences, imports, exports, and suppression in CommsHQ.')
 @section('content')
   <FeatureStory feature="audience" />
+
+@include('ProductPreview')
 @endsection

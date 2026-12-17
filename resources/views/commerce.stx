@@ -3,4 +3,6 @@
 @section('description', 'Connect store events to audience segments, automations, attribution, and lifecycle revenue reporting.')
 @section('content')
   <FeatureStory feature="commerce" />
+
+@include('ProductPreview')
 @endsection

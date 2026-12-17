@@ -33,6 +33,8 @@ const plans = [
     <meta name="description" content="CommsHQ brings email, SMS, publishing, automation, and commerce marketing into one creator-first workspace.">
     <meta name="theme-color" content="#f7f1ea">
     <link rel="canonical" href="https://commshq.org/">
+    <meta property="og:image" content="https://commshq.org/og.png">
+    <meta name="twitter:image" content="https://commshq.org/og.png">
     <title>CommsHQ - Grow an audience worth knowing</title>
     @appearanceBootstrap({
       storageKey: 'commshq-appearance',
@@ -69,6 +71,8 @@ const plans = [
           </figure>
         </div>
       </section>
+
+      @include('ProductPreview')
 
       <section aria-label="Customer results" class="border-b border-tone">
         <div class="grid md:grid-cols-3 mx-auto px-5 lg:px-8 max-w-7xl divide-tone divide-y md:divide-x md:divide-y-0">

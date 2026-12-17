@@ -3,4 +3,6 @@
 @section('description', 'Run paid publications, digital products, referrals, recommendations, sponsorships, commissions, and payouts in CommsHQ.')
 @section('content')
   <FeatureStory feature="monetization" />
+
+@include('ProductPreview')
 @endsection

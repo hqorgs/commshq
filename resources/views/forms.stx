@@ -3,4 +3,6 @@
 @section('description', 'Build accessible forms, landing pages, link pages, gated resources, and double opt-in journeys in CommsHQ.')
 @section('content')
   <FeatureStory feature="forms" />
+
+@include('ProductPreview')
 @endsection

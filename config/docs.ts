@@ -1,4 +1,5 @@
 import type { BunPressOptions } from '@stacksjs/bunpress'
+import { readFileSync } from 'node:fs'
 
 const config: BunPressOptions = {
   verbose: false,
@@ -14,8 +15,12 @@ const config: BunPressOptions = {
   ],
 
   markdown: {
-    title: 'CommsHQ Documentation',
+    css: readFileSync('config/docs-theme.css', 'utf8'),
+    title: 'CommsHQ Docs',
     meta: {
+      ogImage: 'https://commshq.org/og.png',
+      twitterImage: 'https://commshq.org/og.png',
+      twitterCard: 'summary_large_image',
       description: 'Audience, campaigns, publishing, automations, commerce, reputation, and developer documentation.',
       author: 'CommsHQ',
     },

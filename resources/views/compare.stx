@@ -54,4 +54,6 @@ const groups = [
       </div>
     @endforeach
   </section>
+
+@include('ProductPreview')
 @endsection
