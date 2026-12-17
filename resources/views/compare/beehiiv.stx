@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and beehiiv across newsletter monetization, channel breadth, and data ownership.')
 @section('content')
   <CompetitorComparison competitor="beehiiv" />
+
+@include('ProductPreview')
 @endsection

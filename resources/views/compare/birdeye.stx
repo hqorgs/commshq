@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and Birdeye for teams weighing dedicated reputation management against built-in monitoring.')
 @section('content')
   <CompetitorComparison competitor="birdeye" />
+
+@include('ProductPreview')
 @endsection

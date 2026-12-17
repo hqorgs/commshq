@@ -3,4 +3,6 @@
 @section('description', 'An honest comparison of CommsHQ and ActiveCampaign across automation depth, change control, publishing, and monetization.')
 @section('content')
   <CompetitorComparison competitor="activecampaign" />
+
+@include('ProductPreview')
 @endsection
