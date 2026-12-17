@@ -78,21 +78,23 @@ const featureGroups = [
           <span class="h-5 w-5 i-hugeicons-menu-01" aria-hidden="true"></span>
         </summary>
         <div class="absolute overflow-y-auto overscroll-contain right-0 top-[calc(100%+0.65rem)] p-4 max-h-[calc(100dvh-6rem)] w-[min(92vw,380px)] border border-tone rounded-xl shadow-[0_24px_70px_rgba(32,29,26,0.18)] panel">
-          <p class="pb-2 px-3 font-bold text-[11px] tracking-[0.18em] uppercase coral">Features</p>
-          @foreach(featureGroups as group)
-            <section class="py-3 border-t border-tone first:border-0">
-              <p class="pb-1 px-3 font-bold text-xs muted">{{ group.label }}</p>
-              @foreach(group.items as item)
-                <a href="{{ item.href }}" class="flex gap-3 items-center px-3 min-h-11 font-semibold text-sm hover:bg-black/5 rounded-md ink"><span class="coral {{ item.icon }} h-4 w-4" aria-hidden="true"></span>{{ item.title }}</a>
-              @endforeach
-            </section>
-          @endforeach
-          <div class="grid gap-2 grid-cols-2 pt-4 border-t border-tone">
+          <div class="grid gap-2 grid-cols-2 pb-4 mb-4 border-b border-tone">
+            <a href="/docs/" data-no-router class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Docs</a>
+            <StxLink to="/security" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Security</StxLink>
             <StxLink to="/solutions" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Solutions</StxLink>
             <StxLink to="/pricing" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Pricing</StxLink>
             <StxLink to="/login" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Sign in</StxLink>
             <StxLink to="/register" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm text-[var(--coral-ink)] bg-coral rounded-md">Start free</StxLink>
           </div>
+          <p class="pb-2 px-3 font-bold text-[11px] tracking-[0.18em] uppercase coral">Features</p>
+          @foreach(featureGroups as group)
+            <details class="border-t border-tone">
+              <summary class="py-3 px-3 font-semibold text-sm cursor-pointer ink">{{ group.label }}</summary>
+              @foreach(group.items as item)
+                <a href="{{ item.href }}" class="flex gap-3 items-center px-3 min-h-11 font-semibold text-sm hover:bg-black/5 rounded-md ink"><span class="coral {{ item.icon }} h-4 w-4" aria-hidden="true"></span>{{ item.title }}</a>
+              @endforeach
+            </details>
+          @endforeach
         </div>
       </details>
     </div>
