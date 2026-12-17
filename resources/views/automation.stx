@@ -3,4 +3,6 @@
 @section('description', 'Build versioned, auditable email, SMS, publishing, and commerce automations with human approval.')
 @section('content')
   <FeatureStory feature="automation" />
+
+@include('ProductPreview')
 @endsection
