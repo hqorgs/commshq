@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description')">
     <meta name="theme-color" content="#f7f1ea">
+    <meta property="og:image" content="https://commshq.org/og.png">
+    <meta name="twitter:image" content="https://commshq.org/og.png">
     <title>@yield('title')</title>
     @appearanceBootstrap({ storageKey: 'commshq-appearance', appearance: { key: 'theme', attribute: 'appearance', allowed: ['editorial'], default: 'editorial' }, colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' } })
     @stack('head')
