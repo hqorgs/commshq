@@ -4,6 +4,7 @@
 <script server>const plans = [{ name: 'Free', price: '$0', details: ['1 seat', '1,000 contacts', '10,000 emails', '1 publication', 'Basic forms and campaigns'] }, { name: 'Creator', price: '$29', details: ['3 seats', '5,000 contacts', '50,000 emails', 'Automations and paid content', '250 AI generations'] }, { name: 'Business', price: '$99', details: ['10 seats', '25,000 contacts', '250,000 emails', 'SMS and commerce automation', '5,000 AI generations'] }, { name: 'Enterprise', price: 'Custom', details: ['Custom limits', 'Security controls', 'Negotiated retention', 'Priority support', 'Negotiated usage'] }]</script>
 @section('content')
   <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl"><div class="text-center"><p class="font-bold text-xs tracking-[0.22em] uppercase coral">Clear from day one</p><h1 class="mt-5 mx-auto max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Pricing that grows with the audience you earn.</h1><p class="mt-7 mx-auto max-w-2xl leading-8 text-lg muted">Monthly plans in USD. No CommsHQ fee on ordinary connected-store sales.</p></div>
+    <p class="mt-4 text-center text-sm ink">Using Stacks? <a class="underline underline-offset-4" href="https://hqorgs.com/?commshq=creator#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
     <nav aria-label="Compare monthly prices" class="grid gap-2 grid-cols-2 mt-8 md:hidden">
       @foreach(plans as plan)
         <a href="#plan-{{ plan.name }}" class="flex flex-col p-3 border border-tone rounded-lg panel">
