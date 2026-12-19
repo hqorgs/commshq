@@ -80,6 +80,8 @@ if (signedIn && code) {
 // server script, so no server value crosses into client code.
 const error: StxSignal<string> = state('')
 const loading: StxSignal<boolean> = state(false)
+const bundle = state(useRoute().hash === '#bundle')
+const bundleMessage = state('')
 const connected: StxSignal<string> = state('')
 const confirm: StxSignal<string> = state('')
 
@@ -100,7 +102,7 @@ async function approve(e: Event): Promise<void> {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'accept': 'application/json' },
-      body: JSON.stringify({ confirm: typed }),
+      body: JSON.stringify({ ...(bundle() ? { bundle: true } : {}), confirm: typed }),
     })
     const data = await res.json().catch(() => ({}))
     if (res.status === 401) {
@@ -112,6 +114,8 @@ async function approve(e: Event): Promise<void> {
       loading.set(false)
       return
     }
+    if (bundle())
+      bundleMessage.set(data.bundleSent ? 'Check your inbox for a 15-minute confirmation link.' : 'Could not send the bundle link. Run Buddy again to retry.')
     connected.set(data.project?.name || 'your app')
   }
   catch {
@@ -156,6 +160,7 @@ async function approve(e: Event): Promise<void> {
     @if (signedIn && pending)
       <div :show="!!connected()" style="display:none" class="text-center" role="status">
         <h1 class="font-semibold text-xl tracking-tight ink">Connected</h1>
+        <p role="status" class="mt-2 text-sm">{{ bundleMessage() }}</p>
         <p class="mt-2 text-sm muted"><span :text="connected()"></span> is connected to CommsHQ. You can close this tab and return to your terminal, which sets up the sending domain next.</p>
       </div>
       <form :show="!connected()" action="/api/cli/connect" method="POST" @submit="approve" class="flex flex-col gap-4">
@@ -165,6 +170,7 @@ async function approve(e: Event): Promise<void> {
           @if(workspaceName)<p class="mt-2 text-sm muted">To connect another workspace, switch to it from the workspace menu in the dashboard, then come back to this page.</p>@endif
         </div>
         <div>
+          <label class="block mb-4 text-sm"><input type="checkbox" :model="bundle" /> Email me a private link to check all my HQ monthly subscriptions for the 20% Stacks bundle.</label>
           <label for="connect-confirm" class="block mb-1.5 font-medium text-xs ink">Confirmation code from your terminal</label>
           <input id="connect-confirm" name="confirm" type="text" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABC-DEF" :model="confirm" class="font-mono text-center tracking-[0.2em] uppercase field" :aria-invalid="error() ? 'true' : 'false'" aria-describedby="connect-confirm-help">
         </div>

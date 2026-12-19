@@ -1,3 +1,4 @@
+import { inviteBundle } from '../app/Hq/bundle'
 /**
  * commshq: the HQ connect and usage endpoints (`@stacksjs/hq/service`), and
  * the things a connected app may do with its send key.
@@ -140,7 +141,7 @@ route.post('/api/cli/connect/{code}/approve', async (request: RouterRequest) => 
         reason: result.reason,
       }, result.reason === 'already_approved' ? 409 : 410)
     }
-    return json({ ok: true, project: result.project })
+    return json({ ok: true, project: result.project, bundleSent: await inviteBundle(request.jsonBody?.bundle, Number(id), String(result.project.id)) })
   }
   catch (error) {
     if (error instanceof ConnectRefusedError)
