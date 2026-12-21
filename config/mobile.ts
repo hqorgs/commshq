@@ -18,6 +18,14 @@ const tabs = [
   { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
 ]
 
+// The system launches on the same backdrop as the native wordmark.
+const launchSplash = {
+  logo: 'public/brand-mark.svg',
+  accent: '#4338ca',
+  size: 82,
+  shape: 'none',
+} as const
+
 export default {
   ios: {
     appName: 'CommsHQ',
@@ -34,15 +42,11 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f5f5f4',
-    backgroundColorDark: '#0a0a0a',
+    backgroundColor: '#f8f7ff',
+    backgroundColorDark: '#110f26',
     tintColor: '#0d9488',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#0d9488',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
     urlSchemes: ['commshq'],
     privacy: {
@@ -77,14 +81,10 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f5f5f4',
-    backgroundColorDark: '#0a0a0a',
+    backgroundColor: '#f8f7ff',
+    backgroundColorDark: '#110f26',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#0d9488',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     urlSchemes: ['commshq'],
     capabilities: {
       haptics: true,
