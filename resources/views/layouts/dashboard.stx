@@ -20,6 +20,7 @@
     @stack('head')
   </head>
   <body class="text-fg bg-page">
+    <script type="module" src="/launch-intro.js" data-dashboard-launch async></script>
     <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-3 focus:text-white focus:bg-black focus:rounded-md sr-only focus:not-sr-only">Skip to content</a>
 
     <DashboardNavigation />
