@@ -624,7 +624,7 @@ onMount(() => {
         <!-- Unconnected Onboarding -->
         <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
           <View class="flex-col items-center gap-[18px]">
-            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] shadow-lg border-[2px]" :style="{ borderColor: theme().hairline }">
+            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] border-[2px]" :style="{ borderColor: theme().hairline }">
               <Icon symbol="paperplane.fill" class="w-[46px] h-[46px]" style="color: #ffffff" />
             </View>
             <View class="flex-col items-center gap-[8px] max-w-[560px]">
@@ -632,7 +632,7 @@ onMount(() => {
               <Text class="text-[14px] text-center" :style="theme().secondary" :text="'Monitor transactional email delivery, domain verification, and audience health natively.'" />
             </View>
             <View class="flex-row items-center gap-[12px] pt-[4px]">
-              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full shadow-md" :style="theme().primary" @click="beginConnect()">
+              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full" :style="theme().primary" @click="beginConnect()">
                 <Icon symbol="safari.fill" class="w-[15px] h-[15px]" :style="theme().onPrimary" />
                 <Text class="text-[13px] font-bold" :style="theme().onPrimary" :text="'Sign In with Browser'" />
               </Pressable>
@@ -747,7 +747,7 @@ onMount(() => {
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sent & Delivered'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                     <Icon symbol="envelope.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
                   </View>
                 </View>
@@ -770,7 +770,7 @@ onMount(() => {
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sending Domains'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#34d399] to-[#059669] shadow-md">
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#34d399] to-[#059669]">
                     <Icon symbol="checkmark.shield.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
                   </View>
                 </View>
@@ -795,7 +795,7 @@ onMount(() => {
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Audience'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777] shadow-md">
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777]">
                     <Icon symbol="person.3.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
                   </View>
                 </View>
@@ -818,7 +818,7 @@ onMount(() => {
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Usage & Quotas'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] shadow-md">
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
                     <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
                   </View>
                 </View>
