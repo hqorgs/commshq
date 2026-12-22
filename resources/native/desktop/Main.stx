@@ -25,6 +25,7 @@ import {
   getRefreshIntervalSec,
   onDesktopCommand,
   onDesktopMessage,
+  onDesktopCommandKey,
   onDesktopScheme,
   onDesktopUpdateChange,
   setNativeAppMenus,
@@ -53,6 +54,7 @@ const SECTION_THEMES: Record<Section, SectionTheme> = {
 const activeSection = state<Section>('overview')
 const scheme = state(desktopScheme())
 const themeId = state(selectedTheme(scheme()))
+const commandHeld = state(false)
 const theme = derived(() => desktopTheme(scheme(), themeId()))
 const activeTheme = derived(() => SECTION_THEMES[activeSection()])
 const rootCanvasStyle = derived(() => theme().canvas)
@@ -398,6 +400,7 @@ onMount(() => {
       activeSection.set('quotas')
     }
   })
+  const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
   const stopScheme = onDesktopScheme((next) => {
     scheme.set(next)
     themeId.set(selectedTheme(next))
@@ -423,6 +426,7 @@ onMount(() => {
   void syncAndRefresh(false)
   return () => {
     stopPolling()
+    stopModifiers()
     stopScheme()
     stopUpdates()
     stopCommands()
@@ -450,7 +454,7 @@ onMount(() => {
               <Icon symbol="folder.fill" class="w-[11px] h-[11px]" :style="theme().link" />
             </View>
             <Text class="flex-1 text-[12px] font-semibold" :style="theme().text" :numberOfLines="1" :text="profile() ? profileName() : 'Connect Project'" />
-            <Text class="text-[10px] font-medium" :style="theme().caption" :text="'⌘K'" />
+            <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘K'" />
             <Icon :symbol="switcherOpen() ? 'chevron.up' : 'chevron.up.chevron.down'" class="w-[10px] h-[10px]" :style="theme().caption" />
           </Pressable>
 
@@ -514,7 +518,7 @@ onMount(() => {
         >
           <Image testID="sidebar-icon-overview" source="bundle://sidebar/overview.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
-          <Text class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
+          <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
         </DesktopSidebarItem>
 
         <View class="h-[1px] my-[10px] mx-[4px]" :style="theme().track" />
@@ -531,7 +535,7 @@ onMount(() => {
             <View :if="summary().recentSends.length > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(summary().recentSends.length)" />
             </View>
-            <Text :if="summary().recentSends.length === 0" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘2'" />
+            <Text :if="commandHeld() && (summary().recentSends.length === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘2'" />
           </DesktopSidebarItem>
 
           <DesktopSidebarItem
@@ -545,7 +549,7 @@ onMount(() => {
             <View :if="pendingDomainCount() > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(pendingDomainCount())" />
             </View>
-            <Text :if="pendingDomainCount() === 0" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘3'" />
+            <Text :if="commandHeld() && (pendingDomainCount() === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘3'" />
           </DesktopSidebarItem>
 
           <DesktopSidebarItem
@@ -556,7 +560,7 @@ onMount(() => {
           >
             <Image testID="sidebar-icon-quotas" source="bundle://sidebar/quotas.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
             <DesktopSidebarLabel :style="activeSection() === 'quotas' ? theme().text : theme().sidebarText" :text="'Quotas'" />
-            <Text class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
+            <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
           </DesktopSidebarItem>
         </DesktopSidebarList>
       </View>
@@ -573,7 +577,7 @@ onMount(() => {
           </View>
           <DesktopSidebarLabel :style="theme().sidebarText" :text="'Settings'" />
           <View :if="hasPendingUpdate()" class="w-[7px] h-[7px] rounded-full" :style="theme().dotWarning" />
-          <Text class="text-[10px] font-medium" :style="theme().caption" :text="'⌘,'" />
+          <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘,'" />
         </DesktopSidebarItem>
 
         <View class="h-[1px] mx-[4px]" :style="theme().track" />
@@ -597,7 +601,7 @@ onMount(() => {
 
   <!-- MODE A: Rex Floating Overview Pane -->
   <DesktopPane :if="activeSection() === 'overview'" testID="workspace-overview" :style="theme().pane">
-    <View class="h-[48px] px-[24px] flex-row items-center justify-between border-b shrink-0" :style="{ borderColor: theme().hairline }">
+    <View class="h-[48px] px-[24px] flex-row items-center justify-between border-b shrink-0" :style="{ borderColor: theme().strokeSubtle }">
       <Text class="text-[12px] font-medium" :style="theme().secondary" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'CommsHQ'" />
       <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Overview'" />
       <View class="flex-row items-center gap-[8px]">
@@ -624,8 +628,8 @@ onMount(() => {
         <!-- Unconnected Onboarding -->
         <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
           <View class="flex-col items-center gap-[18px]">
-            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] border-[2px]" :style="{ borderColor: theme().hairline }">
-              <Icon symbol="paperplane.fill" class="w-[46px] h-[46px]" style="color: #ffffff" />
+            <View class="w-[108px] h-[108px] rounded-full items-center justify-center border-[2px]" :style="{ backgroundColor: theme().accentSolid, borderColor: theme().strokeSubtle }">
+              <Icon symbol="paperplane.fill" class="w-[46px] h-[46px]" :style="theme().onPrimary" />
             </View>
             <View class="flex-col items-center gap-[8px] max-w-[560px]">
               <Text class="text-[30px] font-bold text-center" :style="theme().text" :text="'Welcome to CommsHQ'" />
@@ -671,8 +675,8 @@ onMount(() => {
             <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Delivery Activity'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                  <Icon symbol="paperplane.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="paperplane.fill" class="w-[16px] h-[16px]" :style="theme().link" />
                 </View>
               </View>
               <Text class="text-[12px] pt-[12px]" :style="theme().secondary" :text="'Track sent, delivered, bounced, and suppressed messages with live inspection.'" />
@@ -681,8 +685,8 @@ onMount(() => {
             <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sending Domains'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#34d399] to-[#059669]">
-                  <Icon symbol="globe" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="globe" class="w-[16px] h-[16px]" :style="theme().link" />
                 </View>
               </View>
               <Text class="text-[12px] pt-[12px]" :style="theme().secondary" :text="'Verify SPF, DKIM, and sending authentication across every domain.'" />
@@ -691,8 +695,8 @@ onMount(() => {
             <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Plan Quotas'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
-                  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[16px] h-[16px]" :style="theme().link" />
                 </View>
               </View>
               <Text class="text-[12px] pt-[12px]" :style="theme().secondary" :text="'Keep an eye on monthly email volume, contacts, and workspace allowances.'" />
@@ -742,13 +746,13 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                      <Icon symbol="paperplane.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
+  <Icon symbol="paperplane.fill" class="w-[12px] h-[12px]" :style="theme().link" />
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sent & Delivered'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                    <Icon symbol="envelope.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="envelope.fill" class="w-[20px] h-[20px]" :style="theme().link" />
                   </View>
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
@@ -765,13 +769,13 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#34d399] to-[#059669]">
-                      <Icon symbol="globe" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
+  <Icon symbol="globe" class="w-[12px] h-[12px]" :style="theme().link" />
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sending Domains'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#34d399] to-[#059669]">
-                    <Icon symbol="checkmark.shield.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="checkmark.shield.fill" class="w-[20px] h-[20px]" :style="theme().link" />
                   </View>
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
@@ -790,13 +794,13 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777]">
-                      <Icon symbol="person.2.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
+  <Icon symbol="person.2.fill" class="w-[12px] h-[12px]" :style="theme().link" />
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Audience'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777]">
-                    <Icon symbol="person.3.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="person.3.fill" class="w-[20px] h-[20px]" :style="theme().link" />
                   </View>
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
@@ -813,13 +817,13 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
-                      <Icon symbol="gauge.with.dots.needle.67percent" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
+  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[12px] h-[12px]" :style="theme().link" />
                     </View>
                     <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Usage & Quotas'" />
                   </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
-                    <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center" :style="theme().tint">
+  <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" :style="theme().link" />
                   </View>
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
