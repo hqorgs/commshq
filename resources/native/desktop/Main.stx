@@ -31,7 +31,7 @@ import {
   setNativeAppMenus,
   sourceLabel,
 } from '../desktop-sync'
-import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIcon } from './appearance'
+import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconTile } from './appearance'
 
 type Section = 'overview' | 'sends' | 'domains' | 'quotas' | 'settings'
 
@@ -521,7 +521,12 @@ onMount(() => {
           :style="activeSection() === 'overview' ? theme().selection : theme().plain"
           @click="switcherOpen.set(false); activeSection.set('overview')"
         >
-          <Image testID="sidebar-icon-overview" :source="sidebarIcon(\'overview\', scheme(), themeId(), iconMode(), activeSection() === \'overview\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+          <svg testID="sidebar-icon-overview" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('overview')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'overview' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
           <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
         </DesktopSidebarItem>
@@ -535,7 +540,12 @@ onMount(() => {
             :style="activeSection() === 'sends' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('sends')"
           >
-            <Image testID="sidebar-icon-sends" :source="sidebarIcon(\'sends\', scheme(), themeId(), iconMode(), activeSection() === \'sends\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-sends" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('sends')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'sends' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'sends' ? theme().text : theme().sidebarText" :text="'Sends'" />
             <View :if="summary().recentSends.length > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(summary().recentSends.length)" />
@@ -549,7 +559,12 @@ onMount(() => {
             :style="activeSection() === 'domains' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('domains')"
           >
-            <Image testID="sidebar-icon-domains" :source="sidebarIcon(\'domains\', scheme(), themeId(), iconMode(), activeSection() === \'domains\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-domains" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('domains')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'domains' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'domains' ? theme().text : theme().sidebarText" :text="'Domains'" />
             <View :if="pendingDomainCount() > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(pendingDomainCount())" />
@@ -563,7 +578,12 @@ onMount(() => {
             :style="activeSection() === 'quotas' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('quotas')"
           >
-            <Image testID="sidebar-icon-quotas" :source="sidebarIcon(\'quotas\', scheme(), themeId(), iconMode(), activeSection() === \'quotas\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-quotas" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('quotas')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'quotas' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'quotas' ? theme().text : theme().sidebarText" :text="'Quotas'" />
             <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
           </DesktopSidebarItem>
