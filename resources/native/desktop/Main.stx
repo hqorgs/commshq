@@ -1,5 +1,6 @@
 <script client>
-import { playLaunch, takeLaunch } from '../launch-intro'
+import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
+import { computeLaunchSplashVisuals, playLaunchSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
 import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { CommsDomain, CommsProfile, CommsSend, CommsSummary, CommsUsageMeter } from '../comms-client'
 import {
@@ -347,12 +348,48 @@ function disconnectProfile(id: string): void {
     void refresh()
 }
 
-const launchPhase = state(takeLaunch() ? 'start' : 'done')
-onMount(() => {
-  if (launchPhase() !== 'done')
-    return playLaunch(phase => launchPhase.set(phase))
-})
 
+
+const _initialLaunchSplash = takeLaunchSplash()
+const _splashPhase = state<LaunchSplashPhase>(_initialLaunchSplash ? 'full' : 'done')
+const _splashCollapse = state(_initialLaunchSplash ? 0 : 1)
+const _splashOpacity = state(_initialLaunchSplash ? 1 : 0)
+const _splashExit = state(_initialLaunchSplash ? 0 : 1)
+const _splashGlyphs = [
+  { char: "C", base: [251, 251, 252] as const, muted: [119, 101, 92] as const, x: 0, cx: 14.18 },
+  { char: "o", base: [251, 251, 252] as const, muted: [119, 101, 92] as const, x: 28.4, cx: 39.5 },
+  { char: "m", base: [251, 251, 252] as const, muted: [119, 101, 92] as const, x: 50.6, cx: 67.59 },
+  { char: "m", base: [251, 251, 252] as const, muted: [119, 101, 92] as const, x: 84.5, cx: 101.49 },
+  { char: "s", base: [251, 251, 252] as const, muted: [119, 101, 92] as const, x: 118.4, cx: 128.42 },
+  { char: "H", base: [251, 146, 60] as const, muted: [119, 66, 28] as const, x: 138.4, cx: 152.68 },
+  { char: "Q", base: [251, 146, 60] as const, muted: [119, 66, 28] as const, x: 167, cx: 181.93 },
+] as const
+const splash = derived(() => computeLaunchSplashVisuals({
+  phase: _splashPhase(),
+  collapse: _splashCollapse(),
+  opacity: _splashOpacity(),
+  exit: _splashExit(),
+  scheme: scheme(),
+  backgroundHex: theme().backgroundHex || '#121214',
+  cursorHex: theme().cursorHex,
+  darkStartRgb: [54, 26, 12],
+  lightStartRgb: [54, 26, 12],
+  glyphs: _splashGlyphs,
+  stageWidth: 289,
+}))
+const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas))
+onMount(() => {
+  if (_splashPhase() === 'done')
+    return
+  return playLaunchSplash((frame: LaunchSplashFrame) => {
+    batch(() => {
+      _splashPhase.set(frame.phase)
+      _splashCollapse.set(frame.collapse)
+      _splashOpacity.set(frame.opacity)
+      _splashExit.set(frame.exit)
+    })
+  })
+})
 onMount(() => {
   setNativeAppMenus([
     {
@@ -443,7 +480,7 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="commshq-main">
-  <DesktopLayout :style="theme().canvas">
+  <DesktopLayout :style="dashboardShellStyle()">
     <!-- Rex-styled Translucent Sidebar -->
     <DesktopSidebar class="w-[220px] justify-between pt-[46px] pb-[14px] px-[12px]">
       <View class="flex-col">
@@ -1175,4 +1212,5 @@ onMount(() => {
     </View>
   </View>
   </DesktopLayout>
+  <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#361a0c]" :stageWidth="289" :wordmarkWidth="203" />
 </DesktopWindow>
