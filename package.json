@@ -79,9 +79,9 @@
     "bench:test": "bun --no-env-file --config=scripts/performance/bunfig.toml test ./tests/performance/compare.test.ts"
   },
   "dependencies": {
-    "@stacksjs/components": "0.2.1067",
-    "@stacksjs/stx": "0.2.1067",
-    "bun-plugin-stx": "0.2.1067",
+    "@stacksjs/components": "0.2.1071",
+    "@stacksjs/stx": "0.2.1071",
+    "bun-plugin-stx": "0.2.1071",
     "craft-native": "0.0.592",
     "stacks": "^0.75.886"
   },
