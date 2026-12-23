@@ -366,6 +366,7 @@ onMount(() => {
 
   <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
     <SettingsPaneHeader
+      appIcon="bundle://AppIcon"
       symbol="paperplane.fill"
       tone="indigo"
       title="CommsHQ Workspaces"
