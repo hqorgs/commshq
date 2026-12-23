@@ -1,4 +1,41 @@
 <script client>
+import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
+import type { CommsProfile } from '../comms-client'
+import {
+  activeProfile,
+  DEFAULT_COMMS_URL,
+  loadProfiles,
+  maskCommsKey,
+  openExternalUrl,
+  pollBrowserConnect,
+  readEventText,
+  removeProfile,
+  selectProfile,
+  startBrowserConnect,
+  syncLocalCommsProjects,
+  updateCommsDiscoverySettings,
+  verifyAndSaveKey,
+} from '../comms-client'
+import type { DesktopUpdateStatus } from '../desktop-sync'
+import {
+  checkDesktopUpdate,
+  copyToClipboard,
+  desktopScheme,
+  getAppVersionLabel,
+  getDesktopUpdateStatus,
+  getInitialWindowParam,
+  getLaunchAtLogin,
+  getRefreshIntervalSec,
+  installDesktopUpdate,
+  notifyOtherWindows,
+  onDesktopMessage,
+  onDesktopScheme,
+  onDesktopUpdateChange,
+  relaunchDesktopForUpdate,
+  setLaunchAtLogin,
+  setRefreshIntervalSec,
+  sourceLabel,
+} from '../desktop-sync'
 import {
   desktopTheme,
   interfaceOptions,
