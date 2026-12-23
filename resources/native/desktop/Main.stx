@@ -1196,21 +1196,6 @@ onMount(() => {
       </View>
     </ScrollView>
   </DesktopPane>
-  <View
-    :if="launchPhase() !== 'done'"
-    testID="launch-intro"
-    :accessibilityHidden="true"
-    class="absolute inset-0 items-center justify-center bg-[#f8f7ff] dark:bg-[#110f26]"
-    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
-  >
-    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
-      <View class="items-center justify-center mr-[14px] h-[52px] w-[52px] bg-[#4338ca] rounded-[14px]">
-        <Icon symbol="bubble.left.fill" class="h-[29px] w-[29px] text-white" />
-      </View>
-      <Text class="font-bold text-[#151921] text-[39px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Comms'"></Text>
-      <Text class="font-bold text-[#4338ca] text-[39px] tracking-[-1.3px] dark:text-[#a79aff]" :text="'HQ'"></Text>
-    </View>
-  </View>
   </DesktopLayout>
   <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#361a0c]" :stageWidth="289" :wordmarkWidth="203" />
 </DesktopWindow>
