@@ -1,6 +1,6 @@
 ---
 name: stacks-compliance
-description: Use for SOC 2/HIPAA readiness - buddy compliance:check, its checks and criteria mapping, the config/compliance.ts profile, and adding a check. Covers @stacksjs/compliance.
+description: Use for SOC 2/HIPAA readiness - buddy compliance:check, evidence bundles, config/compliance.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -8,100 +8,36 @@ allowed-tools: Read Edit Write Bash Grep Glob
 
 # Compliance
 
-`@stacksjs/compliance` answers "what would a SOC 2 or HIPAA auditor flag in
-this app?" from the app's own settings. Source:
-`storage/framework/core/compliance/src/`. The work is tracked in
-stacksjs/stacks#3595; each slice adds its check here.
+`@stacksjs/compliance` audits SOC 2, HIPAA, and GDPR readiness from the app's live enforcing settings (`storage/framework/core/compliance/src/`, tracked in `stacksjs/stacks#3595`). Keep guidance vendor-neutral: never name a specific audit firm or compliance platform unless asked (say "an auditor" or "a compliance platform").
 
-## Running the check
+## CLI Commands
 
 ```bash
-buddy compliance:check                    # against config/compliance.ts's profile
-buddy compliance:check --profile hipaa    # against a standard not adopted yet
-NODE_ENV=production buddy compliance:check --json
+buddy compliance:check                            # against config/compliance.ts profile (baseline: soc2)
+buddy compliance:check --profile hipaa --cloud    # audit HIPAA + synthesized AWS CloudFormation stack
+NODE_ENV=production buddy compliance:check --json # JSON report: { version, profile, configured, generatedAt, summary, checks }
+
+buddy compliance:evidence                         # writes storage/compliance/evidence/<UTC time> (0700/0600)
+buddy compliance:evidence --url https://app.example.com --out evidence-2030-q1
 ```
 
-- The standard is `--profile`, then `config/compliance.ts`'s `profile`, then
-  SOC 2 as the baseline when the profile is `false`.
-- Exit `1` when any check fails, `0` otherwise, `9` for an unknown
-  `--profile` or a misspelled configured profile. `manual` never fails.
-- It reads the process's own config and env. `NODE_ENV` picks the env file,
-  so check production with `NODE_ENV=production` and the production private
-  key. On a dev machine `hsts` fails because `APP_URL` is local.
-- `--json` prints only the report: `{ version: 1, profile, configured,
-  generatedAt, summary, checks: [{ id, title, status, soc2, hipaa, detail,
-  fix }] }`. Ids are stable; `fix` is null on a pass.
+- Exit codes: `0` pass (`manual` never fails), `1` any check failed or evidence file unavailable, `9` unknown/misspelled `--profile` or non-empty `--out`.
+- `NODE_ENV` selects the env file; check production with `NODE_ENV=production` and the production private key (local `APP_URL` fails `hsts`).
 
-## The library
+## What a Profile Enables
 
-```ts
-import { COMPLIANCE_CHECKS, complianceExitCode, formatComplianceReport, runComplianceChecks } from '@stacksjs/compliance'
+Setting `profile: 'soc2' | 'hipaa' | 'gdpr'` in `config/compliance.ts` activates defaults through `complianceDefault()` and `withComplianceDefaults()` (`@stacksjs/cloud`):
+- **App:** 15m idle / 12h session timeouts (no remember-me), MFA required, 12-char breached-password & history-5 policy, 90d API key max lifetime, hash-chained `security_events`, transactional `model_audits`, log redaction & retention, `EncryptedAttributeError` on decrypt failure, encrypted/offsite/scheduled backups + restore tests, remote DB TLS, report-only page CSP + strict JSON CSP, non-disableable security headers in deployed envs.
+- **Cloud (`--cloud`):** multi-region KMS CloudTrail + 14 CIS alarms, GuardDuty, AWS Config, VPC flow logs, private app subnets, restricted SSH, ALB WAFv2 + access logs + deletion protection, and HIPAA Multi-AZ RDS.
 
-const report = runComplianceChecks(inputs, { profile: 'soc2', configured: false })
-```
+## When to Read References
 
-Checks are pure functions of `ComplianceInputs` (`src/types.ts`), plain data
-with no secret values: `app.key` is read for its shape and never printed, and
-committed env files carry key names. Buddy gathers the inputs in
-`core/buddy/src/compliance-inputs.ts`, each from the code that acts on the
-setting: `resolveViewSecurityRules` (server headers), `resolveRetentionDays`
-(logging), `resolveAuditRetentionDays` (the daily audit prune),
-`resolveBackupDestination` and `resolveBackupKey` (db:backup), the newest
-manifest and restore-test receipt in the backups directory (`backupDir`),
-`plaintextSecrets` with
-`trackedEnvFiles` (env:check's rule), and the ORM model registry filtered by
-`frameworkModelFeature` (models a disabled feature never loads are skipped).
+- Open [references/controls-and-evidence.md](references/controls-and-evidence.md) for all 30 app + `--cloud` check IDs and TSC/HIPAA criteria, the 7 evidence bundle items (`compliance-check`, `authentication`, `transport`, `access-review`, `backups`, `audit-log`, `retention`), runtime resolvers, how to add a new check, and the `docs/compliance/*.md` map.
 
-## The checks
+## Gotchas
 
-| Id | Reads | SOC 2 | HIPAA |
-| --- | --- | --- | --- |
-| `app-key` | `config.app.key`, at least 32 characters | CC6.1 | 164.312(a)(2)(iv) |
-| `env-encrypted` | git-tracked env files, plaintext secret keys | CC6.1 | 164.312(a)(2)(iv) |
-| `security-headers` | COOP and Permissions-Policy not turned off; CSP state | CC6.6 | 164.312(c)(1) |
-| `hsts` | resolved HSTS header; `hsts: false` vs a local `APP_URL` | CC6.7 | 164.312(e)(1), (e)(2)(ii) |
-| `database-tls` | default connection: sqlite, same host, `DB_SSL`, URL scheme | CC6.7 | 164.312(e)(1), (e)(2)(ii) |
-| `idle-timeout` | `auth.idleTimeout` | CC6.1 | 164.312(a)(2)(iii) |
-| `mfa` | always `manual` until `auth.mfa.required` exists (#3601) | CC6.1 | 164.312(d) |
-| `access-review` | always `manual`: a person reviews `buddy access:review` each quarter | CC6.2, CC6.3 | 164.308(a)(4)(ii)(C) |
-| `audit-trail` | `useAudit`/`useActivityLog` on loaded `useAuth` models | CC6.2, CC7.2 | 164.312(b) |
-| `backups` | `DB_BACKUP_DESTINATION` or `database.backups.destination` | A1.2 | 164.308(a)(7)(ii)(A) |
-| `backup-encryption` | `DB_BACKUP_KEY` or `database.backups.key` parses; only its id is shown | CC6.1, CC6.7 | 164.312(a)(2)(iv), (e)(2)(ii) |
-| `backup-recent` | newest `<dump>.json` manifest under 26 hours old; `manual` when there is none | A1.2 | 164.308(a)(7)(ii)(A) |
-| `restore-test` | newest `receipts/*.json` passed and under 32 days old; `manual` when there is none | A1.3 | 164.308(a)(7)(ii)(D) |
-| `log-retention` | log retention vs `COMPLIANCE_PROFILES[profile].auditRetentionDays` | CC7.2 | 164.312(b), 164.316(b)(2)(i) |
-| `audit-retention` | audit prune retention (env, `logging.auditRetentionDays`, the app's profile) vs the same minimum; 0 passes | CC7.2 | 164.312(b), 164.316(b)(2)(i) |
-
-`DB_SSL` is read from the raw env as `'true'` or `'1'`, the way
-bun-query-builder reads it. The `@stacksjs/env` proxy coerces it to a boolean.
-
-`backup-recent` and `restore-test` read files, so they are evidence only on
-the server that keeps the backups; elsewhere they stay `manual` rather than
-fail. The profile's backup switches (`encryptedBackups`, `offsiteBackups`,
-`scheduledBackups`, `restoreTests`) resolve through `resolveBackupPolicy` in
-`core/buddy/src/database-backup.ts`; see `stacks-database` for the commands.
-
-## Adding a check
-
-1. Add the data it needs to `ComplianceInputs` and gather it in
-   `compliance-inputs.ts` from the code that enforces the setting, not a
-   second reading of config.
-2. Append a `ComplianceCheck` to `COMPLIANCE_CHECKS` with a stable id, a
-   statement title, its criteria, and a `run` that returns `pass`, `fail` or
-   `manual` with a detail and a fix. Never put a secret value in a detail.
-3. Pin the rule in `core/compliance/tests/checks.test.ts` (the id list there
-   is deliberate), and add the gathering to
-   `core/buddy/tests/compliance-check.test.ts` if it reads something new.
-4. Add its row to `docs/guide/buddy/compliance.md` and the table above.
-
-A setting a profile changes goes through `complianceDefault()` from
-`@stacksjs/config`; see `stacks-config`.
-
-## Limits
-
-The command reads the app. It cannot see the AWS account, GitHub settings,
-policies, training, vendor agreements or the risk analysis. Say so rather than
-implying a passing report means an app is compliant. `docs/compliance/`
-covers the profile, access reviews, audit logging (the hash-chained audit
-tables and `buddy audit-log:*`), backups (encrypted dumps, the offsite copy,
-the restore test and its receipts) and the secure development settings.
+- `complianceProfile()` throws on unknown profile names (valid: `'soc2'`, `'hipaa'`, `'gdpr'`).
+- Explicit app values (`false` or `0` included) override `complianceDefault(...)`: `scrub.enabled: false` fails `log-redaction`, and `0` (keep forever) fails `log-retention` / `audit-retention` under `gdpr` (Art. 5(1)(e)).
+- Passing `buddy compliance:check` does **not** certify an app as SOC 2 or HIPAA compliant: organization policies, vendor BAAs/DPAs, training, risk analysis, and AWS/GitHub account settings stay outside the app.
+- Database TLS under the current driver does not verify the server's certificate - document compensating controls where required by audit scope.
+- Never include secret values in check details or evidence JSON files (backup keys report ID only).

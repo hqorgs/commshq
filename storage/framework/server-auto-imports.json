@@ -69,6 +69,8 @@
     "CourierPing": true,
     "CustomField": true,
     "Customer": true,
+    "DashboardPreference": true,
+    "DashboardSetupToken": true,
     "DataRequest": true,
     "DataRetentionPolicy": true,
     "DateTime": true,

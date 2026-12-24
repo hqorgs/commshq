@@ -37,6 +37,8 @@ const loghq = {
   key: services.loghq.key,
   baseUrl: services.loghq.url,
   project: env.LOGHQ_PROJECT || env.APP_NAME,
+  // Optional: the channel of every entry that names none (a `struct` event names its own).
+  channel: 'checkout',
   level: 'info',
   environments: REMOTE_TELEMETRY_ENVIRONMENTS,
 } satisfies LogHqLoggingOptions
@@ -61,6 +63,12 @@ export default {
 ```
 
 `buddy hq:connect loghq` writes `LOGHQ_KEY`, `LOGHQ_READ_KEY`, and `LOGHQ_PROJECT_ID` to `.env`, ships a test log record, and verifies it via the read API.
+
+The transport only runs in production and staging, and a deploy reads `.env.production`, never `.env`. Connect with `--env production` so the keys are written there too (encrypted when that file encrypts its values):
+
+```bash
+./buddy hq:connect loghq --env production
+```
 
 ## Environment Variables
 
@@ -95,3 +103,9 @@ const usage = await hq.getUsage('loghq')
 - `GET /api/projects/{projectId}/logs`: Paginated log query.
 - `GET /api/projects/{projectId}/analytics/{volume,levels,facets}`: Log volume, severity breakdown, and facet aggregations.
 - `GET /api/projects/{projectId}/archive/{status,search}`: Long-term archive status and search.
+
+## Gotchas
+
+- Keep `LOGHQ_KEY` and `LOGHQ_READ_KEY` server-only; LogHQ transport is imported from `@stacksjs/logging/loghq`.
+- Always call `await log.flush()` (or `log.exit()`) before explicit `process.exit()` in CLI commands or short-lived workers so buffered LogHQ batches ship before termination.
+- Sensitive keys are scrubbed before reaching transports unless `scrub.enabled: false` (which violates compliance checks); do not disable scrubbing to debug payloads.

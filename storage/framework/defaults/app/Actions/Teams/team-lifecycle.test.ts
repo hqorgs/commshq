@@ -27,7 +27,11 @@ const { default: InviteTeamMemberAction } = await import('./InviteTeamMemberActi
 const { default: UpdateTeamMemberAction } = await import('./UpdateTeamMemberAction')
 const { default: RemoveTeamMemberAction } = await import('./RemoveTeamMemberAction')
 const { default: RevokeTeamInvitationAction } = await import('./RevokeTeamInvitationAction')
+const { default: ResendTeamInvitationAction } = await import('./ResendTeamInvitationAction')
+const { default: TeamPeopleAction } = await import('./TeamPeopleAction')
 const { teamManagerRoles } = await import('@stacksjs/auth/team-roles')
+
+const { createPersonalTeam } = await import('../../../../core/auth/src/personal-team')
 
 const TEAM = 1
 const OWNER = 1
@@ -70,16 +74,16 @@ beforeAll(async () => {
   }
   auth.teams = { roles: ['owner', 'admin', 'developer', 'billing', 'viewer'], seatLimit: () => seats }
   const hash = await makeHash('correct horse battery', { algorithm: 'bcrypt' })
-  await db.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT)').execute()
+  await db.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, password TEXT)').execute()
   await db.unsafe(`INSERT INTO users (id, email, password) VALUES (${OWNER}, 'owner@example.com', '${hash}'), (${DEV}, 'dev@example.com', '${hash}'), (${VIEWER}, 'viewer@example.com', '${hash}')`).execute()
   // The runtime-owned auth tables (passkey ceremonies among them), as `buddy migrate` creates them.
   const migrated = await migrateAuthTables()
   if (!migrated.success)
     throw new Error(`auth tables failed to migrate: ${migrated.error}`)
-  await db.unsafe('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, member_count INTEGER, updated_at TEXT)').execute()
+  await db.unsafe('CREATE TABLE teams (id INTEGER PRIMARY KEY, uuid TEXT, name TEXT, member_count INTEGER, status TEXT, created_at TEXT, updated_at TEXT)').execute()
   await db.unsafe(`INSERT INTO teams (id, name, member_count) VALUES (${TEAM}, 'Maps', 3)`).execute()
   await db.unsafe('CREATE TABLE team_members (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT, team_id INTEGER, user_id INTEGER, role TEXT, status TEXT, created_at TEXT, updated_at TEXT)').execute()
-  await db.unsafe('CREATE TABLE team_invitations (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT, team_id INTEGER, email TEXT, role TEXT, token_hash TEXT, pending_key TEXT, invited_by_user_id INTEGER, status TEXT, delivery_status TEXT, expires_at TEXT, created_at TEXT, updated_at TEXT)').execute()
+  await db.unsafe('CREATE TABLE team_invitations (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT, team_id INTEGER, email TEXT, role TEXT, token_hash TEXT, pending_key TEXT, invited_by_user_id INTEGER, status TEXT, delivery_status TEXT, delivery_error TEXT, delivered_at TEXT, expires_at TEXT, created_at TEXT, updated_at TEXT)').execute()
   // The Activity model's table, where each change to the team's people is filed.
   await db.unsafe('CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, description TEXT, subject_type TEXT, subject_id INTEGER, properties TEXT, causer TEXT, user_id INTEGER, ip_address TEXT, team_id INTEGER, request_id TEXT, changes TEXT, created_at TEXT, updated_at TEXT)').execute()
 })
@@ -107,6 +111,17 @@ afterAll(() => {
     catch {
       // best effort
     }
+  }
+})
+
+test('personal team creation rolls back if the owner membership is skipped', async () => {
+  await db.unsafe('CREATE TRIGGER skip_membership BEFORE INSERT ON team_members BEGIN SELECT RAISE(IGNORE); END').execute()
+  try {
+    await expect(db.transaction(async trx => createPersonalTeam(trx as unknown as typeof db, DEV, 'Dev', 'dev@example.com'))).rejects.toThrow('owner')
+    expect(await db.unsafe('SELECT name FROM teams').execute()).toEqual([{ name: 'Maps' }])
+  }
+  finally {
+    await db.unsafe('DROP TRIGGER skip_membership').execute()
   }
 })
 
@@ -163,6 +178,26 @@ describe('TransferTeamOwnershipAction', () => {
     expect(res.status).toBe(422)
   })
 
+  test('transfers without inventing an admin role in custom role sets', async () => {
+    const rolesBefore = auth.teams.roles
+    try {
+      auth.teams.roles = ['owner', 'developer', 'viewer']
+      const result = await TransferTeamOwnershipAction.handle(request(OWNER, TEAM, { user_id: DEV, password: 'correct horse battery' }))
+      expect(result).toMatchObject({ transferred: true, previousOwnerRole: 'developer' })
+      expect(await roles()).toEqual({ [OWNER]: 'developer', [DEV]: 'owner', [VIEWER]: 'viewer' })
+    }
+    finally {
+      auth.teams.roles = rolesBefore
+    }
+  })
+
+  test('transferring to an existing co-owner leaves both owners in place', async () => {
+    await db.unsafe(`UPDATE team_members SET role = 'owner' WHERE user_id = ${DEV}`).execute()
+    const result = await TransferTeamOwnershipAction.handle(request(OWNER, TEAM, { user_id: DEV, password: 'correct horse battery' })) as Response
+    expect(result.status).toBe(409)
+    expect(await roles()).toMatchObject({ [OWNER]: 'owner', [DEV]: 'owner' })
+  })
+
   test('hands the team over and leaves exactly one owner, the old one an admin', async () => {
     const result = await TransferTeamOwnershipAction.handle(request(OWNER, TEAM, { user_id: DEV, password: 'correct horse battery' }))
     expect(result).toMatchObject({ transferred: true, ownerId: DEV })
@@ -195,6 +230,12 @@ describe('LeaveTeamAction', () => {
 })
 
 describe('the seat limit', () => {
+  test('pending invitations without usable expiry dates cannot reserve seats', async () => {
+    seats = 4
+    await db.unsafe(`INSERT INTO team_invitations (team_id, status, expires_at) VALUES (${TEAM}, 'pending', NULL), (${TEAM}, 'pending', 'unknown')`).execute()
+    await expect(assertTeamSeatAvailable(TEAM)).resolves.toEqual({ members: 3, pending: 0, used: 3, limit: 4 })
+  })
+
   test('counts active members and pending, unexpired invitations', async () => {
     seats = 5
     await db.unsafe(`INSERT INTO team_invitations (team_id, email, role, status, expires_at) VALUES (${TEAM}, 'a@example.com', 'viewer', 'pending', '2999-01-01 00:00:00'), (${TEAM}, 'b@example.com', 'viewer', 'pending', '2000-01-01 00:00:00'), (${TEAM}, 'c@example.com', 'viewer', 'accepted', '2999-01-01 00:00:00')`).execute()
@@ -310,6 +351,38 @@ describe('managing the team\'s people', () => {
     expect(rows.map(row => `${row.properties} ${row.changes}`).join(' ')).not.toContain('hash')
   })
 
+  test('files a resent invitation, whose old link stops working, in the team\'s feed', async () => {
+    await db.unsafe(`INSERT INTO team_invitations (team_id, email, role, status, token_hash, expires_at) VALUES (${TEAM}, 'c@example.com', 'viewer', 'pending', 'hash-c', '2999-01-01 00:00:00')`).execute()
+    const [invitation] = await db.unsafe('SELECT id FROM team_invitations WHERE email = \'c@example.com\'').execute() as unknown as Array<{ id: number }>
+
+    const refused = await lastFeedId()
+    expect(((await ResendTeamInvitationAction.handle(on(VIEWER, { id: TEAM, invitationId: invitation!.id }))) as Response).status).toBe(403)
+    expect(await feed(refused)).toEqual([])
+
+    const start = await lastFeedId()
+    // Delivery may fail without a mail driver (502): the token rotated all the same.
+    await ResendTeamInvitationAction.handle(on(OWNER, { id: TEAM, invitationId: invitation!.id }))
+    const [rotated] = await db.unsafe(`SELECT token_hash FROM team_invitations WHERE id = ${invitation!.id}`).execute() as unknown as Array<{ token_hash: string }>
+    expect(rotated?.token_hash).not.toBe('hash-c')
+
+    const rows = await feed(start)
+    expect(rows.map(row => row.type)).toEqual(['team.invitation_resent'])
+    expect(JSON.parse(rows[0]!.properties!)).toEqual({ email: 'c@example.com', role: 'viewer' })
+    expect(rows.map(row => `${row.properties} ${row.changes}`).join(' ')).not.toContain('hash')
+  })
+
+  test('lists each member with when they last signed in', async () => {
+    await db.unsafe(`UPDATE users SET last_login_at = '2026-12-01T09:30:00.000' WHERE id = ${DEV}`).execute()
+    await db.unsafe(`UPDATE users SET last_login_at = NULL WHERE id <> ${DEV}`).execute()
+
+    const people = await TeamPeopleAction.handle(on(OWNER, { id: TEAM })) as { members: Array<{ userId: number, lastActiveAt: string | null }> }
+    const byUser = Object.fromEntries(people.members.map(member => [member.userId, member.lastActiveAt]))
+    // Stored without an offset, read as the UTC the framework wrote.
+    expect(byUser[DEV]).toBe('2026-12-01T09:30:00.000Z')
+    expect(byUser[OWNER]).toBeNull()
+    expect(byUser[VIEWER]).toBeNull()
+  })
+
   test('files an ownership transfer and a member leaving', async () => {
     const start = await lastFeedId()
     const transferred = await TransferTeamOwnershipAction.handle(request(OWNER, TEAM, { user_id: DEV, password: 'correct horse battery' }))
@@ -319,5 +392,64 @@ describe('managing the team\'s people', () => {
     const rows = await feed(start)
     expect(rows.map(row => row.type)).toEqual(['team.ownership_transferred', 'team.member_left'])
     expect(JSON.parse(rows[0]!.changes!)).toEqual({ owner: { from: OWNER, to: DEV } })
+  })
+})
+
+describe('membership events (stacksjs/stacks#3730)', () => {
+  function on(userId: number | undefined, params: Record<string, number>, body: Record<string, unknown> = {}): any {
+    return { ...request(userId, TEAM, body), getParam: (name: string) => (name in params ? String(params[name]) : undefined) }
+  }
+
+  async function memberId(userId: number): Promise<number> {
+    const [row] = await db.unsafe(`SELECT id FROM team_members WHERE team_id = ${TEAM} AND user_id = ${userId}`).execute() as unknown as Array<{ id: number }>
+    return row!.id
+  }
+
+  /** Run `act` and answer what each team event carried, in order. */
+  async function heard(act: () => Promise<unknown>): Promise<Array<[string, unknown]>> {
+    const { listen, off } = await import('@stacksjs/events')
+    const names = ['team:invitation-accepted', 'team:member-updated', 'team:member-removed', 'team:ownership-transferred'] as const
+    const got: Array<[string, unknown]> = []
+    const hears = names.map(name => [name, (event: unknown) => { got.push([name, event]) }] as const)
+    for (const [name, hear] of hears)
+      listen(name, hear as never)
+
+    try {
+      await act()
+    }
+    finally {
+      for (const [name, hear] of hears)
+        off(name, hear as never)
+    }
+
+    return got
+  }
+
+  test('a role change names the member, both roles and the manager', async () => {
+    const member = await memberId(DEV)
+    expect(await heard(() => UpdateTeamMemberAction.handle(on(OWNER, { id: TEAM, memberId: member }, { role: 'admin' })))).toEqual([
+      ['team:member-updated', { teamId: TEAM, memberId: member, userId: DEV, role: { from: 'developer', to: 'admin' }, status: null, by: OWNER }],
+    ])
+  })
+
+  test('saving a member unchanged, or a refused change, announces nothing', async () => {
+    const member = await memberId(DEV)
+    expect(await heard(() => UpdateTeamMemberAction.handle(on(OWNER, { id: TEAM, memberId: member }, { role: 'developer' })))).toEqual([])
+    expect(await heard(() => UpdateTeamMemberAction.handle(on(VIEWER, { id: TEAM, memberId: member }, { role: 'admin' })))).toEqual([])
+  })
+
+  test('a removal and a departure each say who went and how', async () => {
+    expect(await heard(async () => RemoveTeamMemberAction.handle(on(OWNER, { id: TEAM, memberId: await memberId(VIEWER) })))).toEqual([
+      ['team:member-removed', { teamId: TEAM, userId: VIEWER, role: 'viewer', removedBy: OWNER, left: false, by: OWNER }],
+    ])
+    expect(await heard(() => LeaveTeamAction.handle(request(DEV, TEAM)))).toEqual([
+      ['team:member-removed', { teamId: TEAM, userId: DEV, role: 'developer', removedBy: DEV, left: true, by: DEV }],
+    ])
+  })
+
+  test('a transfer names the old owner, the new one and the role the old one keeps', async () => {
+    expect(await heard(() => TransferTeamOwnershipAction.handle(request(OWNER, TEAM, { user_id: DEV, password: 'correct horse battery' })))).toEqual([
+      ['team:ownership-transferred', { teamId: TEAM, from: OWNER, to: DEV, previousOwnerRole: 'admin' }],
+    ])
   })
 })

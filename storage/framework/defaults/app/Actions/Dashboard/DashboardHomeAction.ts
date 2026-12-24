@@ -1,8 +1,11 @@
 import { Action } from '@stacksjs/actions/runtime'
+import { formatCurrency } from '@stacksjs/commerce/money'
 import { feature } from '@stacksjs/config'
+import { db, getDatabaseDialect } from '@stacksjs/database/runtime'
 import { Order, Product, User } from '@stacksjs/orm'
 import { checkApplicationHealth, type ApplicationHealthCheck } from '@stacksjs/router'
 import { formatRelative, loadModel, safeGet } from '../../../resources/functions/dashboard/data'
+import { asText } from './Commerce/commerce-sql'
 import { dashboardOperationalIssue } from './dashboard-response'
 
 /** Totals over every captured request, counted by the database. */
@@ -72,11 +75,36 @@ function issue(source: string, result: PromiseSettledResult<unknown>) {
  * `count` is undefined - is a rejected entry rather than a 500 for the page.
  * `Promise.allSettled([Product.count(), ...])` evaluated every call first.
  */
+// eslint-disable-next-line pickier/no-unused-vars
 export function settleEach<T extends readonly (() => unknown)[]>(queries: T): Promise<{ [K in keyof T]: PromiseSettledResult<Awaited<ReturnType<T[K]>>> }> {
   return Promise.allSettled(queries.map(query => Promise.resolve().then(query))) as never
 }
 
 type Settled = PromiseSettledResult<unknown>
+
+export function formatHomeMoney(minorUnits: unknown, currency = 'USD'): string {
+  const numeric = Number(minorUnits || 0)
+  const code = String(currency || 'USD').trim().toUpperCase() || 'USD'
+  try {
+    return formatCurrency(Number.isFinite(numeric) ? numeric : 0, code, 'en-US')
+  }
+  catch {
+    return formatCurrency(Number.isFinite(numeric) ? numeric : 0, 'USD', 'en-US')
+  }
+}
+
+export function formatHomeRevenueSummary(totalsByCurrency: ReadonlyMap<string, number>): string {
+  if (totalsByCurrency.size === 0)
+    return formatHomeMoney(0, 'USD')
+  if (totalsByCurrency.size === 1) {
+    const [only] = totalsByCurrency.entries()
+    return formatHomeMoney(only![1], only![0])
+  }
+  return [...totalsByCurrency.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([code, amount]) => formatHomeMoney(amount, code))
+    .join(' / ')
+}
 
 /**
  * The headline numbers. Products, revenue and orders are commerce's, so with
@@ -94,11 +122,49 @@ export function homeStats(
   if (commerce) {
     stats.push(
       { label: 'Products', value: value(results.products, String), color: 'green' },
-      { label: 'Revenue', value: value(results.revenue, raw => `$${Number(raw || 0).toLocaleString()}`), color: 'orange' },
+      {
+        label: 'Revenue',
+        value: value(results.revenue, raw => typeof raw === 'string' ? raw : formatHomeMoney(raw)),
+        color: 'orange',
+      },
       { label: 'Orders', value: value(results.orders, String), color: 'red' },
     )
   }
   return stats
+}
+
+/** An order and a new account can have the same primary key. */
+export function homeActivities(orders: readonly unknown[], users: readonly unknown[]) {
+  return [
+    ...orders.map(order => ({
+      id: `order:${safeGet(order, 'id')}`,
+      type: 'order',
+      message: `Order #${safeGet(order, 'id')} - ${formatHomeMoney(safeGet(order, 'total_amount', 0), String(safeGet(order, 'currency', 'USD') || 'USD'))} (${safeGet(order, 'status')})`,
+      time: formatRelative(safeGet(order, 'created_at')),
+      timestamp: String(safeGet(order, 'created_at', '')),
+      user: 'Commerce',
+      status: orderActivityStatus(safeGet(order, 'status')),
+    })),
+    ...users.map(user => ({
+      id: `user:${safeGet(user, 'id')}`,
+      type: 'user',
+      message: `User ${safeGet(user, 'name') || `#${safeGet(user, 'id')}`} registered`,
+      time: formatRelative(safeGet(user, 'created_at')),
+      timestamp: String(safeGet(user, 'created_at', '')),
+      user: 'System',
+      status: 'success',
+    })),
+  ]
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    .slice(0, 5)
+    .map(activity => ({
+      id: activity.id,
+      type: activity.type,
+      message: activity.message,
+      time: activity.time,
+      user: activity.user,
+      status: activity.status,
+    }))
 }
 
 export default new Action({
@@ -122,7 +188,20 @@ export default new Action({
       () => User.count(),
       commerce ? () => Product.count() : none,
       commerce ? () => Order.count() : none,
-      commerce ? () => Order.sum('totalAmount') : none,
+      commerce
+        ? async () => {
+            const statusText = asText('status', getDatabaseDialect())
+            const rows = await (db as any)
+              .unsafe(`SELECT currency, SUM(total_amount) AS total FROM orders WHERE LOWER(COALESCE(${statusText}, '')) NOT IN ('cancelled', 'canceled', 'refunded') GROUP BY currency`)
+              .execute()
+            const totals = new Map<string, number>()
+            for (const row of Array.isArray(rows) ? rows : []) {
+              const code = String(row?.currency || 'USD').trim().toUpperCase() || 'USD'
+              totals.set(code, (totals.get(code) ?? 0) + Number(row?.total || 0))
+            }
+            return formatHomeRevenueSummary(totals)
+          }
+        : none,
       commerce ? () => Order.orderBy('created_at', 'desc').limit(5).get() : async () => [],
       () => User.orderBy('created_at', 'desc').limit(5).get(),
       async () => {
@@ -157,33 +236,10 @@ export default new Action({
         })
       : []
 
-    const activities = [
-      ...(recentOrders.status === 'fulfilled' ? recentOrders.value : []).map((order: any) => ({
-        type: 'order',
-        message: `Order #${order.get('id')} - $${order.get('total_amount')} (${order.get('status')})`,
-        time: formatRelative(safeGet(order, 'created_at')),
-        timestamp: String(safeGet(order, 'created_at', '')),
-        user: 'Commerce',
-        status: orderActivityStatus(order.get('status')),
-      })),
-      ...(recentUsers.status === 'fulfilled' ? recentUsers.value : []).map((user: any) => ({
-        type: 'user',
-        message: `User ${user.get('name') || `#${user.get('id')}`} registered`,
-        time: formatRelative(safeGet(user, 'created_at')),
-        timestamp: String(safeGet(user, 'created_at', '')),
-        user: 'System',
-        status: 'success',
-      })),
-    ]
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, 5)
-      .map(activity => ({
-        type: activity.type,
-        message: activity.message,
-        time: activity.time,
-        user: activity.user,
-        status: activity.status,
-      }))
+    const activities = homeActivities(
+      recentOrders.status === 'fulfilled' ? recentOrders.value : [],
+      recentUsers.status === 'fulfilled' ? recentUsers.value : [],
+    )
 
     const sources: Array<[string, PromiseSettledResult<unknown>]> = [
       ['Users', userCount],

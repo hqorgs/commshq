@@ -9,27 +9,55 @@ export const useProjectConfigInventory = defineStore('dashboard-project-config-i
   const loading = state(true)
   const error = state('')
   let request: Promise<void> | undefined
+  let loadGeneration = 0
+  let abortController: AbortController | undefined
 
-  function load(): Promise<void> {
+  function load(force = false): Promise<void> {
+    if (force) {
+      abortController?.abort()
+      abortController = undefined
+      request = undefined
+    }
     request ??= (async () => {
+      const gen = ++loadGeneration
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined
+      abortController = controller
       loading.set(true)
       error.set('')
       try {
-        const body = await dashboardApi<{ files: ProjectConfigFile[] }>('/api/config/list', { projectConfig: true })
+        const body = await dashboardApi<{ files: ProjectConfigFile[] }>('/api/config/list', {
+          projectConfig: true,
+          signal: controller?.signal,
+        })
+        if (gen !== loadGeneration)
+          return
         files.set(body.files.map(file => ({ ...file, title: configFileLabel(file.name) })))
       }
       catch (cause) {
+        if (gen !== loadGeneration || (cause instanceof Error && cause.name === 'AbortError'))
+          return
         error.set(cause instanceof Error ? cause.message : 'Unable to load configuration')
         request = undefined
       }
       finally {
-        loading.set(false)
+        if (gen === loadGeneration)
+          loading.set(false)
       }
     })()
     return request
   }
 
-  return { files, loading, error, load }
+  function reset(): void {
+    loadGeneration++
+    abortController?.abort()
+    abortController = undefined
+    request = undefined
+    files.set([])
+    error.set('')
+    loading.set(false)
+  }
+
+  return { files, loading, error, load, refresh: () => load(true), reset }
 })
 
 export interface ConfigField {
@@ -54,7 +82,13 @@ function createProjectConfigEditor(section: ProjectConfigSection) {
     const inventory = useProjectConfigInventory
     const order: readonly string[] = projectConfigSection(section)?.files ?? []
     const files = derived(() => inventory.files().filter(file => sectionForConfig(file.name) === section)
-      .sort((left, right) => order.indexOf(left.name) - order.indexOf(right.name)))
+      .sort((left, right) => {
+        const leftIdx = order.indexOf(left.name)
+        const rightIdx = order.indexOf(right.name)
+        const leftRank = leftIdx === -1 ? Number.MAX_SAFE_INTEGER : leftIdx
+        const rightRank = rightIdx === -1 ? Number.MAX_SAFE_INTEGER : rightIdx
+        return leftRank - rightRank || left.name.localeCompare(right.name)
+      }))
     const current = state<ConfigDocument | null>(null)
     const drafts = reactive<Record<string, ConfigField['value']>>(Object.create(null))
     const sourceDraft = state('')
@@ -212,11 +246,69 @@ function createProjectConfigEditor(section: ProjectConfigSection) {
       return pending.size > 0 || Boolean(current() && isDirty())
     }
 
-    return { files, current, drafts, sourceDraft, selected, mode, setMode, loading, saving, message, error, isDirty, setDocument, selectFile, save, initialize, hasUnsavedChanges }
+    function reset(): void {
+      generation++
+      pending.clear()
+      for (const key of Object.keys(drafts))
+        delete drafts[key]
+      current.set(null)
+      sourceDraft.set('')
+      selected.set('')
+      mode.set('fields')
+      loading.set(false)
+      saving.set(false)
+      message.set('')
+      error.set('')
+      selection.set({ file: '', mode: 'fields' })
+      saved.set(null)
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(`stacks-dashboard-config-selection:${section}`)
+          sessionStorage.removeItem(`stacks-dashboard-config-saved:${section}`)
+        }
+      }
+      catch {
+        // Ignore restricted storage contexts
+      }
+    }
+
+    return { files, current, drafts, sourceDraft, selected, mode, setMode, loading, saving, message, error, isDirty, setDocument, selectFile, save, initialize, hasUnsavedChanges, reset }
   })
 }
 
-const editors = new Map<ProjectConfigSection, ReturnType<typeof createProjectConfigEditor>>()
+const projectConfigGlobal = globalThis as typeof globalThis & {
+  __stacksProjectConfigEditors?: Map<ProjectConfigSection, ReturnType<typeof createProjectConfigEditor>>
+  __stacksUnsavedSettingsPanes?: Set<string>
+  __stacksProjectConfigAuthListener?: () => void
+}
+
+const editors = projectConfigGlobal.__stacksProjectConfigEditors
+  ??= new Map<ProjectConfigSection, ReturnType<typeof createProjectConfigEditor>>()
+
+const unsavedPanes = projectConfigGlobal.__stacksUnsavedSettingsPanes
+  ??= new Set<string>()
+
+export function resetProjectConfigState(): void {
+  useProjectConfigInventory.reset()
+  for (const editor of editors.values())
+    editor.reset()
+  editors.clear()
+  unsavedPanes.clear()
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  if (projectConfigGlobal.__stacksProjectConfigAuthListener && typeof globalThis.removeEventListener === 'function')
+    globalThis.removeEventListener('stacks:auth-changed', projectConfigGlobal.__stacksProjectConfigAuthListener)
+  projectConfigGlobal.__stacksProjectConfigAuthListener = resetProjectConfigState
+  globalThis.addEventListener('stacks:auth-changed', resetProjectConfigState)
+}
+
+export function setUnsavedSettingsPane(key: string, dirty: boolean): void {
+  if (dirty)
+    unsavedPanes.add(key)
+  else
+    unsavedPanes.delete(key)
+}
 
 export function projectConfigEditor(section: ProjectConfigSection): ReturnType<typeof createProjectConfigEditor> {
   let editor = editors.get(section)
@@ -228,7 +320,7 @@ export function projectConfigEditor(section: ProjectConfigSection): ReturnType<t
 }
 
 export function hasUnsavedProjectConfig(): boolean {
-  return [...editors.values()].some(editor => editor.hasUnsavedChanges())
+  return unsavedPanes.size > 0 || [...editors.values()].some(editor => editor.hasUnsavedChanges())
 }
 
 export function requestedProjectConfigFile(): string | undefined {

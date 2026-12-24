@@ -32,6 +32,12 @@ commshq: {
 
 When `COMMSHQ_KEY` is present in `production` or `staging` (and `MAIL_MAILER` is not explicitly overridden), `resolveDefaultMailDriver()` automatically routes `mail.send()` through `CommsHqDriver`. In local development, mail stays on the local/log driver so a developer machine never sends real emails by accident.
 
+`hq:connect` writes the keys to `.env`, which a deploy never reads. Add `--env production` so they are also written to `.env.production` (encrypted when that file encrypts its values), or the deployed app has no `COMMSHQ_KEY` and keeps its previous mail driver:
+
+```bash
+./buddy hq:connect commshq --env production
+```
+
 3. Automatic Domain Verification:
 `buddy hq:connect commshq` and `buddy deploy` invoke `commshq-domain.ts`, which registers the domain of `MAIL_FROM_ADDRESS` (or `APP_URL`) with CommsHQ, additively publishes ownership and DKIM TXT records through the project's DNS provider, and triggers verification. Until verified, CommsHQ sends under its verified fallback address with `Reply-To` pointing to the app.
 
@@ -66,3 +72,9 @@ STACKS_MAIL_TENANT=tipami
 - `POST /api/v1/app/contacts`: Add or update an audience contact.
 - `POST /api/v1/app/signup-form`: Provision or read the app's hosted signup form.
 - `POST /api/v1/sending-domain` and `POST /api/v1/sending-domain/verify`: Register and verify sending domain DKIM records.
+
+## Gotchas
+
+- `COMMSHQ_KEY`, `COMMSHQ_READ_KEY`, and `STACKS_MAIL_API_KEY` are server-only secrets; never pass them to browser code.
+- Sending domain DNS/DKIM verification must pass before live transactional delivery succeeds; verify with `buddy mail:status` / `POST /api/v1/sending-domain/verify`.
+- Self-hosted `github.com/stacksjs/mail` uses the exact same `/api/v1/send` JSON contract via the `stacks-mail` (`mail`) driver in `@stacksjs/email`.

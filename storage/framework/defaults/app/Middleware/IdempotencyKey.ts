@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { HttpError } from '@stacksjs/error-handling'
 import { Middleware } from '@stacksjs/router'
@@ -6,7 +7,9 @@ export interface StoredIdempotentResponse {
   status: number
   statusText: string
   headers: Array<[string, string]>
-  body: string
+  body?: string
+  /** The router stores the bytes it sent, which need not be text. */
+  bodyBase64?: string
   fingerprint: string
   createdAt: number
 }
@@ -21,6 +24,12 @@ export interface IdempotencyRecord {
 export interface IdempotencyStore {
   get: (key: string) => Promise<IdempotencyRecord | null> | IdempotencyRecord | null
   set: (key: string, record: IdempotencyRecord, ttlSeconds: number) => Promise<void> | void
+  /**
+   * Store the record only when the key has none, and say whether it did. In a
+   * store that several server processes share this has to be atomic: it is what
+   * keeps two of them from running the same request at once.
+   */
+  setIfAbsent?: (key: string, record: IdempotencyRecord, ttlSeconds: number) => Promise<boolean> | boolean
   delete: (key: string) => Promise<void> | void
   clear?: () => Promise<void> | void
 }
@@ -84,6 +93,13 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
     this.entries.set(key, record)
   }
 
+  setIfAbsent(key: string, record: IdempotencyRecord): boolean {
+    if (this.get(key))
+      return false
+    this.set(key, record)
+    return true
+  }
+
   delete(key: string): void {
     this.entries.delete(key)
   }
@@ -98,37 +114,125 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
 }
 
 let defaultStore: IdempotencyStore = new MemoryIdempotencyStore()
+let applicationStore: IdempotencyStore | undefined
 
+/**
+ * Keep idempotent responses in a store of your own, such as a cache shared by
+ * every server process. Used by the `idempotent` route middleware, the router
+ * that saves its responses, and `createIdempotencyMiddleware()`.
+ */
 export function setIdempotencyStore(store: IdempotencyStore): void {
-  defaultStore = store
+  applicationStore = store
 }
 
 export function resetIdempotencyStore(): void {
+  applicationStore = undefined
   defaultStore = new MemoryIdempotencyStore()
 }
 
-async function computeRequestFingerprint(request: Request): Promise<string> {
-  const url = new URL(request.url)
-  let bodyText = ''
-  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null) {
-    try {
-      bodyText = await request.clone().text()
-    }
-    catch {
-      bodyText = ''
+/** Name, type, size and content of each uploaded file, in a stable order. */
+async function describeFiles(files: Record<string, unknown> | undefined): Promise<string> {
+  const described: unknown[] = []
+  for (const field of Object.keys(files ?? {}).sort()) {
+    for (const file of [files![field]].flat()) {
+      const digest = typeof (file as Blob | null)?.arrayBuffer === 'function'
+        ? createHash('sha256').update(new Uint8Array(await (file as Blob).arrayBuffer())).digest('hex')
+        : null
+      const { name, type, size } = (file ?? {}) as Partial<File>
+      described.push([field, name, type, size, digest])
     }
   }
-  const authScope = request.headers.get('authorization') ?? ''
+  return described.length > 0 ? JSON.stringify(described) : ''
+}
+
+async function resolvePrincipalScope(request: Request): Promise<string> {
+  const req = request as unknown as {
+    _user?: { id?: string | number } | null
+    user?: { id?: string | number } | (() => Promise<{ id?: string | number } | null | undefined> | { id?: string | number } | null | undefined)
+  }
+
+  let userId = req._user?.id
+  if (userId === undefined && req.user) {
+    if (typeof req.user === 'function') {
+      try {
+        const resolved = await req.user()
+        userId = resolved?.id
+      }
+      catch {
+        userId = undefined
+      }
+    }
+    else if (typeof req.user === 'object') {
+      userId = req.user.id
+    }
+  }
+
+  if (userId !== undefined && userId !== null && String(userId).length > 0)
+    return `user:${String(userId)}`
+
+  const authHeader = request.headers.get('authorization')
+  if (authHeader) {
+    const digest = createHash('sha256').update(authHeader).digest('hex').slice(0, 32)
+    return `auth:${digest}`
+  }
+
+  const cookieHeader = request.headers.get('cookie')
+  if (cookieHeader) {
+    const digest = createHash('sha256').update(cookieHeader).digest('hex').slice(0, 32)
+    return `cookie:${digest}`
+  }
+
+  return 'anon'
+}
+
+async function computeRequestFingerprint(request: Request, principalScope: string): Promise<string> {
+  const url = new URL(request.url)
+  const reqAny = request as unknown as {
+    _rawBody?: string | Uint8Array
+    jsonBody?: unknown
+    formBody?: unknown
+    files?: Record<string, unknown>
+  }
+  let bodyText = ''
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    if (typeof reqAny._rawBody === 'string') {
+      bodyText = reqAny._rawBody
+    }
+    else if (reqAny._rawBody instanceof Uint8Array) {
+      bodyText = new TextDecoder().decode(reqAny._rawBody)
+    }
+    else if (reqAny.jsonBody !== undefined) {
+      bodyText = JSON.stringify(reqAny.jsonBody)
+    }
+    else if (reqAny.formBody !== undefined) {
+      bodyText = JSON.stringify(reqAny.formBody) + await describeFiles(reqAny.files)
+    }
+    else if (request.body !== null) {
+      try {
+        bodyText = await request.clone().text()
+      }
+      catch {
+        throw new HttpError(400, 'Unable to read request body for Idempotency-Key verification.')
+      }
+    }
+  }
   return createHash('sha256')
-    .update(`${request.method.toUpperCase()}:${url.pathname}${url.search}:${authScope}:${bodyText}`)
+    .update(`${principalScope}:${request.method.toUpperCase()}:${url.pathname}${url.search}:${bodyText}`)
     .digest('hex')
 }
 
 function replayStoredResponse(stored: StoredIdempotentResponse, idempotencyKey: string): Response {
-  const headers = new Headers(stored.headers)
+  const headers = new Headers()
+  for (const [name, value] of stored.headers) {
+    if (name.toLowerCase() === 'set-cookie')
+      continue
+    headers.append(name, value)
+  }
   headers.set('Idempotency-Key', idempotencyKey)
   headers.set('Idempotency-Replayed', 'true')
-  return new Response(stored.body, {
+  const bodyless = stored.status === 204 || stored.status === 205 || stored.status === 304
+  const body = stored.bodyBase64 !== undefined ? Buffer.from(stored.bodyBase64, 'base64') : (stored.body ?? '')
+  return new Response(bodyless ? null : body, {
     status: stored.status,
     statusText: stored.statusText,
     headers,
@@ -177,9 +281,10 @@ export function createIdempotencyMiddleware(options: IdempotencyMiddlewareOption
       )
     }
 
-    const store = options.store ?? defaultStore
-    const fingerprint = await computeRequestFingerprint(request)
-    const storageKey = `${method}:${new URL(request.url).pathname}:${key}`
+    const store = options.store ?? applicationStore ?? defaultStore
+    const principalScope = await resolvePrincipalScope(request)
+    const fingerprint = await computeRequestFingerprint(request, principalScope)
+    const storageKey = `${principalScope}:${method}:${new URL(request.url).pathname}:${key}`
     const existing = await store.get(storageKey)
 
     if (existing) {
@@ -212,10 +317,25 @@ export function createIdempotencyMiddleware(options: IdempotencyMiddlewareOption
 
     try {
       const response = await next(request)
+      // Do not cache transient server failures (5xx) or rate-limit responses (429)
+      // for 24h; release the pending lock so the client can safely retry.
+      if (response.status >= 500 || response.status === 429) {
+        await store.delete(storageKey)
+        const outHeaders = new Headers(response.headers)
+        outHeaders.set('Idempotency-Key', key)
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: outHeaders,
+        })
+      }
+
       const cloned = response.clone()
       const bodyText = await cloned.text()
       const headersArray: Array<[string, string]> = []
       response.headers.forEach((value, name) => {
+        if (name.toLowerCase() === 'set-cookie')
+          return
         headersArray.push([name, value])
       })
 
@@ -295,9 +415,10 @@ export default new Middleware({
     if (!key || key.length > MAX_KEY_LENGTH)
       throw new HttpError(400, `Invalid Idempotency-Key header: must be 1-${MAX_KEY_LENGTH} non-empty characters.`)
 
-    const fingerprint = await computeRequestFingerprint(request as unknown as Request)
-    const storageKey = `${method}:${new URL(request.url).pathname}:${key}`
-    const existing = await defaultStore.get(storageKey)
+    const principalScope = await resolvePrincipalScope(request as unknown as Request)
+    const fingerprint = await computeRequestFingerprint(request as unknown as Request, principalScope)
+    const storageKey = `${principalScope}:${method}:${new URL(request.url).pathname}:${key}`
+    const existing = await applicationStore?.get(storageKey)
 
     if (existing) {
       if (existing.fingerprint !== fingerprint)
@@ -313,6 +434,8 @@ export default new Middleware({
       storageKey,
       fingerprint,
       ttlSeconds: opts.ttlSeconds ?? DEFAULT_TTL_SECONDS,
+      // Without one the router keeps the response in its own memory.
+      ...(applicationStore ? { store: applicationStore } : {}),
     }
   },
 })

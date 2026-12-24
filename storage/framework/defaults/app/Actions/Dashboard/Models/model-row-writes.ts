@@ -13,7 +13,7 @@ import type { ResponseStatus } from '@stacksjs/bun-router'
 import type { RequestInstance } from '@stacksjs/types'
 import { eraseSubject, GDPR_SUBJECT_MODEL, isUniqueViolation, ModelValidationError, toSnakeCaseKeys } from '@stacksjs/orm'
 import { response } from '@stacksjs/router'
-import { dashboardOperationalError } from '../dashboard-response'
+import { dashboardOperationalError, requireDashboardAdmin } from '../dashboard-response'
 import { destroyModelRecord } from './model-destroy'
 import { missingRelationErrors } from './model-relations'
 import { planSwitches, requestedSwitches, storedSwitches } from './model-switches'
@@ -63,6 +63,22 @@ function fieldRefusal(resolved: ResolvedModel, error: unknown, columns: string[]
   const missing = missingRelationErrors(resolved.Model, error, columns, humanizeIdentifier)
   if (Object.keys(missing).length > 0)
     return refused(422, 'Validation failed.', missing)
+  return null
+}
+
+/**
+ * Account (`User`) and team-membership (`TeamMember`) mutations through the
+ * generic `/api/dashboard/models` surface can overwrite admin emails, turn off
+ * two-factor authentication, erase accounts, or elevate a user to team `owner`.
+ * Keep those writes restricted to dashboard administrators even when `/models`
+ * is delegated to a narrower operator role.
+ */
+export async function requirePrivilegedModelWriteAccess(
+  resolved: ResolvedModel,
+  request: RequestInstance,
+): Promise<Response | null> {
+  if (isAccountModel(resolved.Model) || resolved.modelName === 'User' || resolved.modelName === 'TeamMember')
+    return await requireDashboardAdmin(request)
   return null
 }
 
@@ -122,8 +138,12 @@ export async function updateModelRow(resolved: ResolvedModel, id: RowKey, body: 
     const { turning, errors } = planSwitches(resolved.Model, asked, asked.length > 0 && typeof id === 'number' ? await storedSwitches(resolved.Model, id) : {})
     if (Object.keys(errors).length > 0)
       return refused(422, 'Validation failed.', errors)
-    if (Object.keys(changes).length > 0)
+    if (Object.keys(changes).length > 0) {
+      const rowKey = modelRowKey(resolved.Model)
+      if (Object.prototype.hasOwnProperty.call(changes, rowKey) && String(changes[rowKey]) !== String(id))
+        return refused(422, 'Validation failed.', { [rowKey]: ['Primary key cannot be changed.'] })
       await resolved.Model.update(id, changes)
+    }
     for (const request of turning)
       await request.switch.set(id as number, request.on)
     return { ok: true, id, changed: [...Object.keys(changes), ...turning.map(request => request.switch.column)] }

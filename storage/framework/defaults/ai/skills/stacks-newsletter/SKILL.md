@@ -1,6 +1,6 @@
 ---
 name: stacks-newsletter
-description: Use for subscriber lists, opt-in/unsubscribe, campaigns, scheduled delivery, variants, and idempotency. Covers @stacksjs/newsletter.
+description: Use for subscriber lists, opt-in/unsubscribe, campaigns, scheduled delivery, variants, and idempotency.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -33,7 +33,8 @@ framework defaults (`resources/components/Marketing/SubscribeForm.stx`) and
 needs no setup. It is an stx component: it submits in place with a spinner and
 shows the answer under the field, and without JavaScript it still posts as a
 plain form. Props are all optional: `list` (a public list's slug, else the
-default list), `source`, `label`, `placeholder`, `intro`, `fine`,
+default list), `source`, `label` (the button text, and the form's accessible
+name), `placeholder`, `intro`, `fine`,
 `successText`, `alreadyText`, `tone` (`primary` or `outline`), `buttonClass`,
 `returnTo`, and `outcome`. A plain post comes back with `?subscribe=<outcome>`;
 pass it to `outcome` so the page shows the answer on load. Restyle it with the
@@ -100,6 +101,13 @@ Enable/install the marketing bundle and migrate its models before persistence.
 Prepare a draft or analysis within the request. Sending or scheduling a campaign
 requires authorization for its recipients and scope. Reuse existing authorization
 without asking again for each already-approved step.
+
+## Gotchas
+
+- Public forms must pass `publicOnly: true` (as `SubscriberEmailAction` does) so clients cannot subscribe to private/internal lists.
+- Never return a distinct `already` outcome on public signups; returning the same `subscribed` / `pending` response prevents email enumeration.
+- `subscribe()` normalizes emails to trimmed lowercase; never bypass it with raw SQL inserts that skip opt-out suppression or double opt-in state transitions.
+- Queuing a campaign is not proof of delivery; track provider outcomes and webhooks, and require explicit authorization before sending or scheduling to real recipients.
 
 Source: core/newsletter/src/{newsletter,lists,subscriptions,campaigns,delivery,
 headers,sync,usage}.ts. Tests cover subscriptions, transition races, idempotency,

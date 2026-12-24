@@ -10,12 +10,15 @@ interface LandingDefinition {
 
 const landings: Record<string, LandingDefinition> = {
   library: {
-    introduction: 'Browse the pieces of your project, from interface components to functions and installed packages.',
-    primary: '/library/components',
+    introduction: 'Browse the pieces of your project, from visual STX pages and interface components to functions and installed packages.',
+    primary: '/library/page-builder',
     featured: {
+      '/library/media': 'Organize, tag, optimize, and transform images, videos, audio, and files in MediaHQ.',
+      '/library/components': 'Explore and scaffold reusable STX interface components.',
       '/functions': 'Find the shared functions available in your application.',
       '/packages': 'See the packages your project installs and depends on.',
       '/releases': 'Look through released versions of the project.',
+      '/dependencies': 'Inspect direct and transitive project dependencies.',
     },
   },
   content: {
@@ -44,7 +47,7 @@ const landings: Record<string, LandingDefinition> = {
     groups: {
       'Background work': ['/actions', '/commands', '/queue', '/jobs'],
       'Diagnostics': ['/queries', '/realtime', '/search-engine'],
-      'Messages': ['/inbox', '/notifications'],
+      'Messages': ['/inbox', '/notifications', '/webhooks'],
     },
   },
   data: {
@@ -124,20 +127,15 @@ const landings: Record<string, LandingDefinition> = {
     },
     groups: {
       'Infrastructure': ['/serverless', '/dns', '/remote', '/mailboxes'],
-      'Team operations': ['/insights', '/kanban', '/ci'],
+      'Team operations': ['/insights', '/kanban', '/ci', '/security/compliance', '/security/quarantine'],
     },
   },
   utilities: {
     introduction: 'Configure your project and find the tools it uses to run.',
     primary: '/settings',
     featured: {
-      '/settings/appearance': 'Choose a dashboard theme and color mode.',
-      '/settings/environment': 'Review the environment your application runs in.',
       '/access-tokens': 'Manage tokens used to connect to the application.',
       '/buddy': 'Browse commands for building and operating the project.',
-    },
-    groups: {
-      'Email': ['/settings/mail'],
     },
   },
 }

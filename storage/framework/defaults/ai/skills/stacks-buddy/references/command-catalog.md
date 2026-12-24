@@ -26,13 +26,13 @@ buddy dev                    # start ALL dev servers (frontend, API, docs, dashb
 buddy dev frontend           # frontend only (positional arg)
 buddy dev api                # API only
 buddy dev docs               # documentation only
-buddy dev dashboard          # dashboard only
+buddy dev admin              # admin panel only (alias: dashboard)
 buddy dev desktop            # desktop only
 buddy dev system-tray        # system tray only
 buddy dev -f/--frontend      # frontend only (flag)
 buddy dev -a/--api           # API only
 buddy dev -c/--components    # components dev server
-buddy dev -d/--dashboard     # dashboard only
+buddy dev --admin            # admin panel only (alias: -d/--dashboard)
 buddy dev -k/--desktop       # desktop only
 buddy dev -o/--docs          # docs only
 buddy dev -s/--system-tray   # system tray only
@@ -61,7 +61,7 @@ buddy dev:desktop            # desktop app dev server
 buddy dev:native             # equivalent native desktop app flow
 buddy dev:api                # API dev server
 buddy dev:frontend           # frontend dev server (aliases: dev:pages, dev:views)
-buddy dev:dashboard          # dashboard dev server (alias: dev:admin)
+buddy dev:admin              # admin panel dev server (alias: dev:dashboard)
 buddy dev:system-tray        # system tray dev server (alias: dev:tray)
 ```
 
@@ -356,7 +356,21 @@ buddy cloud:cleanup            # clean up retained resources after stack deletio
 buddy cloud:invalidate-cache   # invalidate CloudFront cache
   --paths [paths]              # paths to invalidate
 buddy cloud:diff               # show deployed vs local template diff
+buddy cloud:harden             # set the AWS account's IAM password policy and an alarm on use of the root user
+  --dry-run                    # show what would change and change nothing
+  --email <address>            # address to tell when the root user is used
+  --env <environment>          # use the AWS credentials and Region a deploy to this environment uses
+  --region <region>            # where to look for the account's CloudTrail trail from (default: the project's)
+  --yes                        # make the displayed changes without prompting (needed in CI)
+  -J, --json                   # one JSON document: the plan, and the outcome with --yes
 ```
+
+`cloud:harden` acts on the account its AWS credentials belong to, names it, shows every change and
+asks first. With `--env production` those are the credentials in `.env.production`, loaded as a
+deploy loads them; without `--env`, the ones already in the shell or a profile. It never creates,
+changes or deletes a credential and never creates a trail. Exit 0: the account has both. Exit 1:
+AWS refused a change, or something is left for a person. Exit 9: flags that cannot run as given.
+Reference: `docs/compliance/infrastructure.md`.
 
 `cloud:remove` uses `undeployStack()` from `storage/framework/core/actions/src/deploy` and handles stuck stacks by creating temporary IAM roles.
 
@@ -590,7 +604,7 @@ buddy telemetry              # telemetry management
 buddy list                   # list all available commands
 buddy version                # display version (flags: --version, -v)
 buddy saas                   # SaaS management
-buddy hq:connect [services]  # connect to HQ services, write keys to .env (--no-open, --no-verify)
+buddy hq:connect [services]  # connect to HQ services, write keys to .env (--env production also writes .env.production, --no-open, --no-verify)
 buddy hq:status              # usage against each connected HQ service's allowance
 buddy sms                    # SMS commands
 buddy phone                  # phone commands

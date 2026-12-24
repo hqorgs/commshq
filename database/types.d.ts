@@ -1028,6 +1028,22 @@ declare module '@stacksjs/database' {
       avatar: string
       user_id: number
     }
+    dashboard_preferences: {
+      // columns
+      id: number
+      created_at: string
+      updated_at: string | null
+      user_id: number
+      appearance: unknown
+      themes: unknown
+      onboarding: unknown
+    }
+    dashboard_setup_tokens: {
+      // columns
+      id: number
+      token: string
+      expires_at: string
+    }
     data_requests: {
       // columns
       id: number
@@ -1245,7 +1261,7 @@ declare module '@stacksjs/database' {
       updated_at: string | null
       email_list_id: number
       subscriber_id: number
-      status: "subscribed" | "unsubscribed" | "pending" | "bounced"
+      status: "subscribed" | "unsubscribed" | "pending" | "bounced" | "complained"
       source: string
       subscribed_at: string
       unsubscribed_at: string
@@ -2780,7 +2796,7 @@ declare module '@stacksjs/database' {
       created_at: string
       updated_at: string | null
       email: string
-      status: "subscribed" | "unsubscribed" | "pending" | "bounced"
+      status: "subscribed" | "unsubscribed" | "pending" | "bounced" | "complained"
       source: string
       unsubscribed_at: string
       user_id: number
@@ -2963,6 +2979,8 @@ declare module '@stacksjs/database' {
       email_verified_at: string | null
       password_changed_at: string | null
       last_login_at: string | null
+      disabled_at: string | null
+      password_change_required_at: string | null
       two_factor_secret: string | null
       two_factor_enabled: number | null
       two_factor_last_used_step: number | null

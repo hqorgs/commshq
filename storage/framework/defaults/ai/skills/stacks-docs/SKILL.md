@@ -1,6 +1,6 @@
 ---
 name: stacks-docs
-description: Use for authoring, auditing, building, or configuring BunPress docs - source accuracy, generated refs, links, nav, and SEO. Covers @stacksjs/docs and config/docs.ts.
+description: Use for BunPress docs - authoring, auditing, building, generated refs, links, SEO. Covers config/docs.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -85,8 +85,11 @@ buddy docs:native-skills --check
 ```
 
 The corresponding command without `:check` regenerates an inventory where
-supported. `docs:links` reports links. `docs:snippets` writes an exception
-baseline, so fix broken examples instead of using it to accept regressions.
+supported. `docs:links` reports links to missing pages, `#anchors` their page
+does not render, and sidebar or nav entries in `config/docs.ts` that lead
+nowhere, so there is no need to script those checks. `docs:snippets` writes an
+exception baseline, so fix broken examples instead of using it to accept
+regressions.
 
 In a fresh contributor checkout, install the frozen dependency graph and build
 the packages listed by `.github/scripts/subpath-packages.ts`, as CI does, before
@@ -127,5 +130,12 @@ saved output against source, config and file hashes. Failed or excluded
 screens remain visible in the manifest. `buddy docs:stories` is the separate
 tool for recorded journeys. Read `docs/guide/screenshots.md` for rules, the CI
 workflow that commits the output, troubleshooting and the reference.
+## Gotchas
+
+- `buddy dev` only starts the docs dev server when the app actually has a `docs/` directory.
+- Every bundled skill in `storage/framework/defaults/ai/skills/` must have a matching `docs/skills/<section>/<slug>.md` page and sidebar entry in `config/docs.ts` (`skills-docs-contract.test.ts`).
+- Always quote YAML frontmatter values containing `: ` (a colon plus space); unquoted colons silently blank out the rendered page title and description.
+- Screenshot captures (`config/screenshots.ts`) must use seeded accounts, keep real credentials out of committed artifacts, and never substitute phone-width web captures for native mobile app verification.
+
 Use seeded accounts, keep credentials out of artifacts, review every image, and
 verify native apps separately from phone-width web captures.

@@ -1,8 +1,8 @@
-import { clientAddress, Middleware, peerAddress, trustedProxies } from '@stacksjs/router'
+import { addressInRanges, clientAddress, Middleware, peerAddress, PRIVATE_NETWORK_RANGES, trustedProxies } from '@stacksjs/router'
 
 export interface TrustProxiesOptions {
   /**
-   * Trusted proxy IPs, CIDRs (IPv4), or `'*'` to trust all proxies.
+   * Trusted proxy IPs, CIDRs (IPv4 or IPv6), or `'*'` to trust all proxies.
    * Defaults to `config.security.trustedProxies` or loopback/private networks.
    */
   proxies?: readonly string[]
@@ -19,59 +19,6 @@ export interface NormalizedProxyInfo {
   port: string | null
 }
 
-const DEFAULT_PRIVATE_PROXIES: readonly string[] = [
-  '127.0.0.0/8',
-  '10.0.0.0/8',
-  '172.16.0.0/12',
-  '192.168.0.0/16',
-  '169.254.0.0/16',
-  '::1',
-]
-
-function normalizeIp(ip: string): string {
-  const trimmed = ip.trim().toLowerCase().replace(/^\[|\]$/g, '')
-  if (trimmed.startsWith('::ffff:'))
-    return trimmed.slice('::ffff:'.length)
-  return trimmed
-}
-
-function ipv4ToUint32(ip: string): number | null {
-  const parts = ip.split('.')
-  if (parts.length !== 4)
-    return null
-  let acc = 0
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part))
-      return null
-    const octet = Number(part)
-    if (octet < 0 || octet > 255)
-      return null
-    acc = (acc << 8) | octet
-  }
-  return acc >>> 0
-}
-
-function matchesCidr(ip: string, cidr: string): boolean {
-  const slashIdx = cidr.indexOf('/')
-  if (slashIdx === -1)
-    return normalizeIp(ip) === normalizeIp(cidr)
-
-  const base = cidr.slice(0, slashIdx)
-  const bits = Number(cidr.slice(slashIdx + 1))
-  if (!Number.isInteger(bits) || bits < 0 || bits > 32)
-    return false
-
-  const ipNum = ipv4ToUint32(normalizeIp(ip))
-  const baseNum = ipv4ToUint32(normalizeIp(base))
-  if (ipNum === null || baseNum === null)
-    return false
-
-  if (bits === 0)
-    return true
-  const mask = (~0 << (32 - bits)) >>> 0
-  return (ipNum & mask) === (baseNum & mask)
-}
-
 /**
  * Determine whether `ip` is in the list of trusted proxy IPs/CIDRs.
  */
@@ -79,27 +26,27 @@ export function isTrustedProxyIp(ip: string | null | undefined, proxies?: readon
   if (!ip)
     return false
 
-  const list = proxies && proxies.length > 0 ? proxies : DEFAULT_PRIVATE_PROXIES
-  const normalized = normalizeIp(ip)
-
-  for (const entry of list) {
-    const trimmed = entry.trim()
-    if (!trimmed)
-      continue
-    if (trimmed === '*' || trimmed === '**')
-      return true
-    if (matchesCidr(normalized, trimmed))
-      return true
-  }
-
-  return false
+  const list = proxies && proxies.length > 0 ? proxies : PRIVATE_NETWORK_RANGES
+  return list.some(entry => ['*', '**'].includes(entry.trim())) || addressInRanges(ip, list)
 }
 
-function firstForwardedValue(header: string | null): string | null {
+function rightmostForwardedValue(header: string | null): string | null {
   if (!header)
     return null
-  const first = header.split(',')[0]?.trim()
-  return first || null
+  const parts = header.split(',').map(p => p.trim()).filter(Boolean)
+  return parts.length > 0 ? parts[parts.length - 1]! : null
+}
+
+function rightmostUntrustedXff(header: string | null, proxies: readonly string[]): string | null {
+  if (!header)
+    return null
+  const hops = header.split(',').map(p => p.trim()).filter(Boolean)
+  for (let i = hops.length - 1; i >= 0; i--) {
+    const hop = hops[i]!
+    if (!isTrustedProxyIp(hop, proxies))
+      return hop
+  }
+  return hops[0] ?? null
 }
 
 /**
@@ -115,7 +62,7 @@ export function normalizeTrustedProxyHeaders(
   request: Request,
   options: TrustProxiesOptions = {},
 ): NormalizedProxyInfo {
-  const proxies = options.proxies ?? trustedProxies() ?? DEFAULT_PRIVATE_PROXIES
+  const proxies = options.proxies ?? trustedProxies() ?? PRIVATE_NETWORK_RANGES
   const peerIp = options.peerIp !== undefined ? options.peerIp : peerAddress(request)
   const trusted = isTrustedProxyIp(peerIp, proxies)
 
@@ -138,6 +85,11 @@ export function normalizeTrustedProxyHeaders(
       request.headers.delete('x-forwarded-host')
       request.headers.delete('x-forwarded-proto')
       request.headers.delete('x-forwarded-port')
+      request.headers.delete('forwarded')
+      request.headers.delete('x-real-ip')
+      request.headers.delete('cf-connecting-ip')
+      request.headers.delete('true-client-ip')
+      request.headers.delete('x-client-ip')
     }
     catch {
       // Immutable headers
@@ -154,15 +106,15 @@ export function normalizeTrustedProxyHeaders(
   }
 
   const resolvedClientIp = clientAddress(request, { trustedProxies: proxies })
-    ?? firstForwardedValue(request.headers.get('x-forwarded-for'))
+    ?? rightmostUntrustedXff(request.headers.get('x-forwarded-for'), proxies)
     ?? peerIp
     ?? null
-  const resolvedHost = firstForwardedValue(request.headers.get('x-forwarded-host'))
+  const resolvedHost = rightmostForwardedValue(request.headers.get('x-forwarded-host'))
     ?? request.headers.get('host')
     ?? urlHost
-  const rawProto = firstForwardedValue(request.headers.get('x-forwarded-proto'))?.toLowerCase()
+  const rawProto = rightmostForwardedValue(request.headers.get('x-forwarded-proto'))?.toLowerCase()
   const resolvedProto = rawProto === 'http' || rawProto === 'https' ? rawProto : urlProto
-  const rawPort = firstForwardedValue(request.headers.get('x-forwarded-port'))
+  const rawPort = rightmostForwardedValue(request.headers.get('x-forwarded-port'))
   const resolvedPort = rawPort && /^\d{1,5}$/.test(rawPort)
     ? rawPort
     : (resolvedProto === 'https' ? '443' : urlPort)

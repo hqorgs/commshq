@@ -46,7 +46,7 @@ export const homeQuickLinks = [
 import { useDashboard } from '../../../../functions/dashboard'
 
 const dashboard = useDashboard()
-const loadingCards = [1, 2, 3, 4]
+const loadingCards = derived(() => dashboard.isLoading.value && stats().length === 0 ? [1, 2, 3, 4] : [])
 
 /** Orders are part of the feed only with commerce on, so they are named only then. */
 function activityDescription(): string {
@@ -123,7 +123,7 @@ onMount(() => {
   }
   .overview-metrics {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
     gap: .75rem;
     min-width: 0;
   }
@@ -140,6 +140,9 @@ onMount(() => {
   @media (max-width: 639px) {
     .overview-metrics {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .overview-metrics > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
     .overview-metrics [data-dashboard-card] {
       position: relative;
@@ -171,7 +174,7 @@ onMount(() => {
 <div class="mx-auto px-4 py-6 sm:px-8 sm:py-8 max-w-6xl dashboard-overview" data-dashboard-overview-page>
   <div data-dashboard-hero class="flex flex-wrap gap-3 items-start justify-between mb-6">
     <PageHeader title="Dashboard" description="Application activity and service health" />
-    <Button variant="secondary" size="sm" :loading="dashboard.isLoading.value" @click="loadDashboard">
+    <Button type="button" variant="secondary" size="sm" :loading="dashboard.isLoading.value" @click="loadDashboard">
       Refresh
     </Button>
   </div>
@@ -183,10 +186,14 @@ onMount(() => {
   </section>
   @endif
 
-  <details :if="issues().length > 0" class="mb-4 px-4 py-3 text-amber-800 text-sm dark:text-amber-200 overview-panel">
+  <div :if="dashboard.error.value" class="mb-4">
+    <ErrorBanner :message="dashboard.error.value || ''" :loading="dashboard.isLoading.value" @retry="loadDashboard" />
+  </div>
+
+  <details :if="!dashboard.error.value && issues().length > 0" class="mb-4 px-4 py-3 text-amber-800 text-sm dark:text-amber-200 overview-panel">
     <summary class="font-medium cursor-pointer">Some dashboard data is unavailable</summary>
     <ul class="mt-2 pl-5 list-disc">
-      <li :for="issue in issues()">{{ issue.source }}: {{ issue.message }}</li>
+      <li :for="issue in issues()" :key="issue.source">{{ issue.source }}: {{ issue.message }}</li>
     </ul>
   </details>
 
@@ -198,9 +205,10 @@ onMount(() => {
       @endif
     </div>
     <div class="overview-metrics">
-      <StatsCard :for="item in loadingCards" :if="dashboard.isLoading.value && stats().length === 0" loading />
+      <StatsCard :for="item in loadingCards()" :key="item" loading />
       <StatsCard
         :for="stat in stats()"
+        :key="stat.title"
         :title="stat.title"
         :value="stat.value"
         :trend="stat.trend"
@@ -210,6 +218,7 @@ onMount(() => {
       />
       <StatsCard
         :for="metric in httpMetrics()"
+        :key="metric.title"
         :title="metric.title"
         :value="metric.value"
         :subtitle="metric.detail"
@@ -220,8 +229,8 @@ onMount(() => {
   </section>
 
   <div class="overview-details">
-    <ServiceHealth :services="services()" :loading="dashboard.isLoading.value" />
-    <ActivityTable :activities="activities()" :description="activityDescription()" :loading="dashboard.isLoading.value">
+    <ServiceHealth :services="services()" :loading="dashboard.isLoading.value && services().length === 0" />
+    <ActivityTable :activities="activities()" :description="activityDescription()" :loading="dashboard.isLoading.value && activities().length === 0">
       <template #actions>
         @if(showActivityLink)
         <StxLink data-dashboard-muted to="/data/activity" class="text-neutral-500 text-sm hover:text-neutral-700 dark:hover:text-neutral-300">View all</StxLink>

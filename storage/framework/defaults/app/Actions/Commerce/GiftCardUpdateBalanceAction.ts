@@ -10,19 +10,16 @@ export default new Action({
 
   async handle(request) {
     const idResult = commerceIdentifier(request, 'Gift card')
-    const id = 'error' in idResult ? Number(request.get('id')) : Number(idResult.id)
-    const rawAmount = request.get('amount')
-    const amount = Number(rawAmount)
+    if (idResult.error)
+      return idResult.error
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return response.json({
-        error: 'A valid gift card id is required',
-      }, 422)
-    }
+    const { id } = idResult
+    const rawAmount = request.get<unknown>('amount')
+    const amount = typeof rawAmount === 'string' && /^[+-]?\d+$/.test(rawAmount.trim()) ? Number(rawAmount) : rawAmount
 
-    if (rawAmount === undefined || rawAmount === null || rawAmount === '' || !Number.isFinite(amount)) {
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount === 0) {
       return response.json({
-        error: 'A finite numeric amount is required',
+        error: 'A non-zero whole number of minor units is required',
       }, 422)
     }
 
@@ -35,12 +32,14 @@ export default new Action({
     }
     catch (error) {
       if (error instanceof Error) {
-        return response.json({
-          error: error.message,
-        }, 400)
+        const message = error.message
+        if (/not found/i.test(message))
+          return response.json({ error: `Gift card ${id} was not found.` }, 404)
+        if (/not active|not reloadable|expired|insufficient/i.test(message))
+          return response.json({ error: message }, 422)
       }
-
-      throw error
+      console.error('[commerce] GiftCardUpdateBalanceAction failed:', error)
+      return response.json({ error: 'Gift card balance could not be updated.' }, 500)
     }
   },
 })

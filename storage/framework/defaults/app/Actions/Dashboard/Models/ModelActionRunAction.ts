@@ -1,10 +1,11 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions/runtime'
+import { hasAnyRole } from '@stacksjs/auth'
 import { anonymizedRows } from '@stacksjs/orm'
 import { resolveActionHandler, response } from '@stacksjs/router'
 import { safeGet } from '../../../../resources/functions/dashboard/data'
 import { resolveDashboardModel } from '../../../../resources/functions/dashboard/model-access'
-import { dashboardOperationalError } from '../dashboard-response'
+import { DASHBOARD_ADMIN_ROLES, dashboardOperationalError, requireDashboardAdmin } from '../dashboard-response'
 import { modelActionApplies, modelActionOutcome, modelActions } from './model-actions'
 import { humanizeIdentifier, isErasureSubject, isValidModelSlug, modelSchemaColumns, parseRowKey, slugToPascal } from './model-write'
 
@@ -60,6 +61,22 @@ export default new Action({
       return response.json({ message: `${modelName} ${id} not found.` }, 404)
 
     const record = humanizeIdentifier(modelName).toLowerCase()
+    // Delegated /models roles must never invoke actions on administrator accounts.
+    // Fail closed if role verification cannot complete.
+    if (modelName === 'User') {
+      let targetIsAdmin = false
+      try {
+        targetIsAdmin = await hasAnyRole(row as { id: number }, [...DASHBOARD_ADMIN_ROLES])
+      }
+      catch (error) {
+        return dashboardOperationalError(error, 'Account permissions could not be verified.', 'ModelActionRunAction.roles', 503)
+      }
+      if (targetIsAdmin) {
+        const denied = await requireDashboardAdmin(request)
+        if (denied)
+          return denied
+      }
+    }
     // An erased account is placeholders: there is nobody left to act on.
     if (isErasureSubject(Model)) {
       const stored = Object.fromEntries(modelSchemaColumns(Model).map(column => [column, safeGet(row, column, null)]))
