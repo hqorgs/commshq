@@ -226,12 +226,12 @@ declare module '@stacksjs/database' {
       updated_at: string | null
       status: "pending" | "processing" | "completed" | "expired" | "failed"
       filters: unknown
-      storage_key: string
       row_count: number
-      expires_at: string
       completed_at: string
       team_id: number
       audience_id: number
+      storage_key: string | null
+      expires_at: string | null
     }
     audience_imports: {
       // columns
@@ -240,16 +240,16 @@ declare module '@stacksjs/database' {
       created_at: string
       updated_at: string | null
       filename: string
-      storage_key: string
       status: "pending" | "validating" | "processing" | "completed" | "failed"
       mapping: unknown
       total_rows: number
       imported_rows: number
       rejected_rows: number
-      error_report_key: string
       completed_at: string
       team_id: number
       audience_id: number
+      storage_key: string
+      error_report_key: string | null
     }
     audience_memberships: {
       // columns

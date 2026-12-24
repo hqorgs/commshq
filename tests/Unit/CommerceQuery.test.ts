@@ -180,7 +180,8 @@ describe('the page agrees with the server', () => {
         readers.push(file)
     }
     // automationRunner reads buyers to enroll in a purchase automation.
-    expect(readers.sort()).toEqual(['app/Actions/Api/V1/Commerce/ListStoresAction.ts', 'app/Jobs/ProcessWebhookEvent.ts', 'app/Support/automationRunner.ts', 'app/Support/commerceAttribution.ts', 'app/Support/workspaceAnalytics.ts'])
+    // contacts hands over and erases one person's events when they ask.
+    expect(readers.sort()).toEqual(['app/Actions/Api/V1/Commerce/ListStoresAction.ts', 'app/Jobs/ProcessWebhookEvent.ts', 'app/Support/automationRunner.ts', 'app/Support/commerceAttribution.ts', 'app/Support/contacts.ts', 'app/Support/workspaceAnalytics.ts'])
     expect(NOT_USED_YET).toContain('credited to the last email they were sent')
     expect(NOT_USED_YET).toContain('A Shopify cart left for an hour without an order counts as abandoned')
     expect(NOT_USED_YET).toContain('Products are not read')

@@ -86,7 +86,8 @@ describe('the server', () => {
   test('still true: nothing records an open or a click', async () => {
     // The page says these are not measured. The day application code starts
     // writing them, this fails and the page gets the numbers instead.
-    const code = (await sourcesUnder('app/{Actions,Jobs,Support,Listeners}/**/*.ts')).join('\n')
+    // `contacts.ts` only names the table to hand over and erase a person's rows.
+    const code = (await sourcesUnder('app/{Actions,Jobs,Support,Listeners}/**/*.ts')).filter(text => !text.includes('export async function eraseContact')).join('\n')
     expect(code).not.toMatch(/DeliveryEvent\b|delivery_events|opened_at|clicked_at/)
     expect(NOT_MEASURED).toContain('Opens, clicks')
     expect(await source('resources/components/CommsHQ/AnalyticsWorkspace.stx')).toContain('{{ notMeasured }}')

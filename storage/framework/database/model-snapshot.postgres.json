@@ -1627,15 +1627,6 @@
             "hasDefault": false
           },
           {
-            "name": "storage_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false,
-            "maxLength": 500
-          },
-          {
             "name": "row_count",
             "type": "integer",
             "isPrimaryKey": false,
@@ -1643,14 +1634,6 @@
             "isNullable": false,
             "hasDefault": true,
             "defaultValue": 0
-          },
-          {
-            "name": "expires_at",
-            "type": "datetime",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false
           },
           {
             "name": "completed_at",
@@ -1749,15 +1732,6 @@
             "maxLength": 255
           },
           {
-            "name": "storage_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": false,
-            "hasDefault": false,
-            "maxLength": 500
-          },
-          {
             "name": "status",
             "type": "enum",
             "isPrimaryKey": false,
@@ -1808,15 +1782,6 @@
             "isNullable": false,
             "hasDefault": true,
             "defaultValue": 0
-          },
-          {
-            "name": "error_report_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false,
-            "maxLength": 500
           },
           {
             "name": "completed_at",
@@ -25713,7 +25678,7 @@
       }
     ]
   },
-  "hash": "3200d44b389fa3933c4fe7c58f25ce43d5bfbe5a4d2f80b7ed2ac74bd4414191",
+  "hash": "6cd5d1ee5bd8c63b908d2957b7a6023d56f12592f11124c1cbd01d01b91647de",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T04:52:40.411Z"
+  "updatedAt": "2026-12-24T04:58:53.832Z"
 }

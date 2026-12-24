@@ -38,6 +38,20 @@ route.post('/v1/campaigns/{id}/dispatch', 'Actions/Api/V1/DispatchCampaignAction
 route.post('/v1/campaigns/{id}/pause', 'Actions/Api/V1/Campaigns/PauseCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/campaigns/{id}/cancel', 'Actions/Api/V1/Campaigns/CancelCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/campaigns/{id}/retry', 'Actions/Api/V1/Campaigns/RetryCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+
+// Contacts. Not the generated writes: an address is stored in one form, a
+// plan holds so many, nobody can be typed back onto a list they left, and
+// deleting a person has to reach everything held about them.
+route.get('/v1/contacts', 'Actions/Api/V1/Contacts/ListContactsAction').middleware('auth').middleware('team')
+route.post('/v1/contacts', 'Actions/Api/V1/Contacts/CreateContactAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.post('/v1/contacts/import', 'Actions/Api/V1/Contacts/ImportContactsAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+route.post('/v1/contacts/export', 'Actions/Api/V1/Contacts/ExportContactsAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+route.patch('/v1/contacts/{id}', 'Actions/Api/V1/Contacts/UpdateContactAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.delete('/v1/contacts/{id}', 'Actions/Api/V1/Contacts/EraseContactAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.post('/v1/contacts/{id}/data', 'Actions/Api/V1/Contacts/ContactDataAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.post('/v1/audiences/{id}/members', 'Actions/Api/V1/Audiences/UpdateAudienceMembersAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.delete('/v1/audiences/{id}', 'Actions/Api/V1/Audiences/DeleteAudienceAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+
 route.post('/v1/ai/generate', 'Actions/Api/V1/GenerateAiDraftAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
 route.post('/v1/ai-generations/{id}/decision', 'Actions/Api/V1/DecideAiDraftAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 

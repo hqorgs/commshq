@@ -31,7 +31,7 @@ export async function verifyDomain(teamId: number, domain: string): Promise<numb
   return insert('sender_domains', { team_id: teamId, domain, status: 'verified', selector: 'commshq', verified_at: now() })
 }
 
-export async function setAllowance(teamId: number, key: 'emails' | 'sms_segments' | 'ai_generations', included: number | null, quantity = 0): Promise<void> {
+export async function setAllowance(teamId: number, key: 'emails' | 'sms_segments' | 'ai_generations' | 'contacts', included: number | null, quantity = 0): Promise<void> {
   const at = new Date()
   const start = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString()
   const end = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString()
@@ -39,7 +39,7 @@ export async function setAllowance(teamId: number, key: 'emails' | 'sms_segments
   await insert('usage_meters', { team_id: teamId, key, quantity, included_quantity: included, period_start: start, period_end: end })
 }
 
-export async function used(teamId: number, key: 'emails' | 'sms_segments' | 'ai_generations'): Promise<number> {
+export async function used(teamId: number, key: 'emails' | 'sms_segments' | 'ai_generations' | 'contacts'): Promise<number> {
   return Number((await one('SELECT quantity FROM usage_meters WHERE team_id = ? AND key = ?', [teamId, key])).quantity)
 }
 

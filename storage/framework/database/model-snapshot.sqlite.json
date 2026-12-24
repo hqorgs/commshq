@@ -1627,15 +1627,6 @@
             "hasDefault": false
           },
           {
-            "name": "storage_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false,
-            "maxLength": 500
-          },
-          {
             "name": "row_count",
             "type": "integer",
             "isPrimaryKey": false,
@@ -1643,14 +1634,6 @@
             "isNullable": false,
             "hasDefault": true,
             "defaultValue": 0
-          },
-          {
-            "name": "expires_at",
-            "type": "datetime",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false
           },
           {
             "name": "completed_at",
@@ -1749,15 +1732,6 @@
             "maxLength": 255
           },
           {
-            "name": "storage_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": false,
-            "hasDefault": false,
-            "maxLength": 500
-          },
-          {
             "name": "status",
             "type": "enum",
             "isPrimaryKey": false,
@@ -1808,15 +1782,6 @@
             "isNullable": false,
             "hasDefault": true,
             "defaultValue": 0
-          },
-          {
-            "name": "error_report_key",
-            "type": "string",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false,
-            "maxLength": 500
           },
           {
             "name": "completed_at",
@@ -25698,7 +25663,7 @@
       }
     ]
   },
-  "hash": "f3695397ef5d7e9a4b061ed63ef18e4c5fed4a89d8520c4ac20fc89c603fad36",
+  "hash": "4eb3ab6915f915811f31b103a5ca3ed776bb12d5b8f729de16cf0a75747133eb",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:52:40.099Z"
+  "updatedAt": "2026-12-24T04:58:53.382Z"
 }

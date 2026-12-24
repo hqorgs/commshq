@@ -5,7 +5,7 @@ import { route } from '@stacksjs/router'
 import { refreshDatabase } from '@stacksjs/testing/database'
 import { withUnsubscribe } from '../../app/Mail/unsubscribe'
 import { person } from '../support/people'
-import { addContact, insert, makeTeam, one, SETUP_TIMEOUT, verifyDomain } from '../support/workspace'
+import { addContact, insert, makeTeam, one, setAllowance, SETUP_TIMEOUT, verifyDomain } from '../support/workspace'
 
 let teamId: number
 let viewer: Person
@@ -43,6 +43,7 @@ describe('a viewer', () => {
   }, SETUP_TIMEOUT)
 
   it('does not hold back anybody who may write', async () => {
+    await setAllowance(teamId, 'contacts', 10)
     const made = await member.as.post('/api/v1/contacts', { email: 'made@example.com', status: 'active' })
     expect(made.status).toBeLessThan(300)
     expect((await one('SELECT team_id FROM contacts WHERE email = ?', ['made@example.com'])).team_id).toBe(teamId)

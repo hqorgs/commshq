@@ -1,10 +1,11 @@
 import { defineModel } from '@stacksjs/orm'
 import { schema } from '@stacksjs/validation'
 
+/** What was done when somebody asked for their data, or asked to be forgotten. Written by the actions that do it. */
 export default defineModel({
   name: 'DataRequest', table: 'data_requests', belongsTo: ['Team', 'Contact'],
   indexes: [{ name: 'data_requests_team_status_index', columns: ['team_id', 'status', 'requested_at'] }],
-  traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'data-requests', routes: ['index', 'store', 'show', 'update'], middleware: ['auth', 'team'] } },
+  traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'data-requests', routes: ['index', 'show'], middleware: ['auth', 'team'] } },
   attributes: {
     type: { required: true, fillable: true, validation: { rule: schema.enum(['access', 'export', 'erasure', 'restriction', 'correction']) }, factory: () => 'export' },
     status: { required: true, fillable: false, default: 'pending', validation: { rule: schema.enum(['pending', 'verifying', 'processing', 'completed', 'rejected']) }, factory: () => 'pending' },

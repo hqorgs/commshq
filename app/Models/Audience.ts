@@ -15,7 +15,7 @@ let nameRow = 0
 export default defineModel({
   name: 'Audience', table: 'audiences', belongsTo: ['Team'], hasMany: ['AudienceMembership'],
   indexes: [{ name: 'audiences_team_name_unique', columns: ['team_id', 'name'], unique: true }],
-  traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'audiences', routes: ['index', 'store', 'show', 'update', 'destroy'], middleware: ['auth', 'team'] }, useSeeder: { count: 4 } },
+  traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'audiences', routes: ['index', 'store', 'show', 'update'], middleware: ['auth', 'team'] }, useSeeder: { count: 4 } },
   attributes: {
     name: { required: true, fillable: true, validation: { rule: schema.string().max(120) }, factory: () => cycleName(AUDIENCE_NAMES, nameRow++) },
     description: { required: false, fillable: true, validation: { rule: schema.string().max(500) }, factory: faker => faker.company.catchPhrase() },

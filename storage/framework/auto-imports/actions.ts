@@ -5,6 +5,8 @@
 // resolves. Values are paths rather than import thunks on purpose: thunks
 // would make every compilation that touches a name resolve every module.
 export const actions = {
+  'Actions/Api/V1/Audiences/DeleteAudienceAction': '../../../app/Actions/Api/V1/Audiences/DeleteAudienceAction.ts',
+  'Actions/Api/V1/Audiences/UpdateAudienceMembersAction': '../../../app/Actions/Api/V1/Audiences/UpdateAudienceMembersAction.ts',
   'Actions/Api/V1/Automations/AutomationActivityAction': '../../../app/Actions/Api/V1/Automations/AutomationActivityAction.ts',
   'Actions/Api/V1/Automations/PublishAutomationAction': '../../../app/Actions/Api/V1/Automations/PublishAutomationAction.ts',
   'Actions/Api/V1/Automations/QualifyingContactsAction': '../../../app/Actions/Api/V1/Automations/QualifyingContactsAction.ts',
@@ -15,6 +17,13 @@ export const actions = {
   'Actions/Api/V1/Commerce/ConnectStoreAction': '../../../app/Actions/Api/V1/Commerce/ConnectStoreAction.ts',
   'Actions/Api/V1/Commerce/ListStoresAction': '../../../app/Actions/Api/V1/Commerce/ListStoresAction.ts',
   'Actions/Api/V1/Commerce/UpdateStoreAction': '../../../app/Actions/Api/V1/Commerce/UpdateStoreAction.ts',
+  'Actions/Api/V1/Contacts/ContactDataAction': '../../../app/Actions/Api/V1/Contacts/ContactDataAction.ts',
+  'Actions/Api/V1/Contacts/CreateContactAction': '../../../app/Actions/Api/V1/Contacts/CreateContactAction.ts',
+  'Actions/Api/V1/Contacts/EraseContactAction': '../../../app/Actions/Api/V1/Contacts/EraseContactAction.ts',
+  'Actions/Api/V1/Contacts/ExportContactsAction': '../../../app/Actions/Api/V1/Contacts/ExportContactsAction.ts',
+  'Actions/Api/V1/Contacts/ImportContactsAction': '../../../app/Actions/Api/V1/Contacts/ImportContactsAction.ts',
+  'Actions/Api/V1/Contacts/ListContactsAction': '../../../app/Actions/Api/V1/Contacts/ListContactsAction.ts',
+  'Actions/Api/V1/Contacts/UpdateContactAction': '../../../app/Actions/Api/V1/Contacts/UpdateContactAction.ts',
   'Actions/Api/V1/DecideAiDraftAction': '../../../app/Actions/Api/V1/DecideAiDraftAction.ts',
   'Actions/Api/V1/DispatchCampaignAction': '../../../app/Actions/Api/V1/DispatchCampaignAction.ts',
   'Actions/Api/V1/GenerateAiDraftAction': '../../../app/Actions/Api/V1/GenerateAiDraftAction.ts',

@@ -75,7 +75,7 @@ export default defineModel({
   traits: {
     useUuid: true, useTimestamps: true, observe: true,
     useSearch: { searchable: ['email', 'firstName', 'lastName'], filterable: ['teamId', 'status'], sortable: ['createdAt'] },
-    useApi: { prefix: 'v1', uri: 'contacts', routes: ['index', 'store', 'show', 'update', 'destroy'], middleware: ['auth', 'team'] },
+    useApi: { prefix: 'v1', uri: 'contacts', routes: ['show'], middleware: ['auth', 'team'] },
     useSeeder: { count: 36 },
   },
   attributes: {

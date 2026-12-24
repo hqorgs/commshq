@@ -1,6 +1,7 @@
 import { defineModel } from '@stacksjs/orm'
 import { schema } from '@stacksjs/validation'
 
+/** That contacts were downloaded, by which filter and how many. The file is not kept. */
 export default defineModel({
   name: 'AudienceExport',
   table: 'audience_exports',
@@ -9,14 +10,12 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useApi: { prefix: 'v1', uri: 'audience-exports', routes: ['index', 'store', 'show'], middleware: ['auth', 'team'] },
+    useApi: { prefix: 'v1', uri: 'audience-exports', routes: ['index', 'show'], middleware: ['auth', 'team'] },
   },
   attributes: {
     status: { required: true, fillable: false, default: 'pending', validation: { rule: schema.enum(['pending', 'processing', 'completed', 'expired', 'failed']) }, factory: () => 'completed' },
     filters: { required: true, fillable: true, validation: { rule: schema.json() }, factory: () => JSON.stringify({}) },
-    storageKey: { required: false, fillable: false, hidden: true, validation: { rule: schema.string().max(500) }, factory: () => null },
     rowCount: { required: true, fillable: false, default: 0, validation: { rule: schema.number().min(0) }, factory: () => 0 },
-    expiresAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     completedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
   },
 } as const)
