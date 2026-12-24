@@ -91,5 +91,6 @@ onMount(() => {
     </div>
   </details>
 
+  <p :if="menu().readOnlyNote" class="m-0 mt-1 px-3 text-fg-muted text-xs">{{ menu().readOnlyNote }}</p>
   <p role="alert" class="m-0 mt-2 px-3 text-sm coral" :show="errorText()" style="display:none">{{ errorText() }}</p>
 </div>

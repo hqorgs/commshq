@@ -33,6 +33,7 @@ import {
   toSenderViews,
 } from '../../data/sending-query'
 import type { SenderView } from '../../data/sending-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const senders = state<SenderView[]>([])
 const loading = state(true)
@@ -51,6 +52,8 @@ const saving = state(false)
 const addError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const showEmpty = derived(() => !loading() && !errorText() && senders().length === 0)
 const showList = derived(() => !loading() && !errorText() && senders().length > 0)
@@ -174,6 +177,7 @@ async function addOne() {
 }
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -191,7 +195,7 @@ onMount(() => {
           <span :show="!loading()">Refresh</span>
           <span :show="loading()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Add sender</button>
+        <button :if="access().manage" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Add sender</button>
       </div>
     </header>
 
@@ -260,7 +264,7 @@ onMount(() => {
               <p class="mt-0.5 break-all text-fg-muted text-xs">{{ sender.address }}. {{ sender.replyLabel }}.</p>
               <p class="mt-0.5 text-xs">{{ sender.standing }}</p>
             </div>
-            <div :if="confirmId() !== sender.id" class="flex gap-2 shrink-0">
+            <div :if="access().manage && confirmId() !== sender.id" class="flex gap-2 shrink-0">
               <button type="button" @click="askRemove(sender.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === sender.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === sender.id)">Remove</span>
                 <span :show="busyId() === sender.id" style="display:none">Removing...</span>

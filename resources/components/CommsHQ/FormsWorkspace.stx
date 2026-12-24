@@ -50,6 +50,7 @@ import { embedCode, FORM_LIST_NAME_MAX, settingsChanged, settingsError, settings
 import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
 import type { AudienceOption, SenderOption } from '../../data/campaigns-query'
 import type { FormView } from '../../data/forms-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const forms = state<FormView[]>([])
 const hasMore = state(false)
@@ -102,6 +103,8 @@ const actionNotice = state('')
 /* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
 const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
@@ -146,7 +149,11 @@ async function loadChoices() {
   catch {}
 }
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
@@ -155,7 +162,8 @@ async function load(source = 'refresh') {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
-
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       forms.set([])
@@ -163,17 +171,28 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     origin.set(new URL(response.url).origin)
     forms.set(toFormViews(body))
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Forms could not be loaded. Check your connection and try again.')
     forms.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
@@ -365,6 +384,8 @@ async function addForm() {
       addKind.set('inline')
       addOptIn.set('double')
       addOpen.set(false)
+      /* A draft would be hidden behind a filter for live forms. */
+      status.set('')
       page.set(1)
       await load()
       return
@@ -384,6 +405,7 @@ useEventListener('beforeunload', event => holdUnload(event, isDirty()))
 useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
   void loadChoices()
 })
@@ -402,7 +424,7 @@ onMount(() => {
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Build form</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Build form</button>
       </div>
     </header>
 
@@ -592,12 +614,12 @@ onMount(() => {
             </div>
             <div class="flex flex-wrap gap-2 shrink-0">
               <button :if="form.submitPath" type="button" @click="openCode(form.id)" :aria-label="'Get the code for ' + form.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Get code</button>
-              <button type="button" @click="openSettings(form.id)" :aria-label="'Settings for ' + form.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Settings</button>
-              <button :if="form.status !== 'active'" type="button" @click="setStatus(form.id, 'active')" :disabled="busyId() !== 0" :aria-busy="busyId() === form.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+              <button :if="access().write" type="button" @click="openSettings(form.id)" :aria-label="'Settings for ' + form.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Settings</button>
+              <button :if="access().write && form.status !== 'active'" type="button" @click="setStatus(form.id, 'active')" :disabled="busyId() !== 0" :aria-busy="busyId() === form.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === form.id)">Activate</span>
                 <span :show="busyId() === form.id" style="display:none">Activating...</span>
               </button>
-              <button :if="form.status === 'active' && confirmId() !== form.id" type="button" @click="askArchive(form.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Archive</button>
+              <button :if="access().write && form.status === 'active' && confirmId() !== form.id" type="button" @click="askArchive(form.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Archive</button>
               <div :if="confirmId() === form.id" class="flex flex-col gap-2" role="group" aria-label="Confirm archiving">
                 <p class="text-xs">Pages that use this form stop taking signups at once.</p>
                 <div class="flex gap-2">

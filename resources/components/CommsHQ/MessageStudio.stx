@@ -34,6 +34,7 @@ import {
 } from '../../data/templates-query'
 import { holdNavigation, holdUnload } from '../../data/unsaved-work'
 import type { TemplateView } from '../../data/templates-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const templates = state<TemplateView[]>([])
 const total = state(null)
@@ -64,6 +65,8 @@ const addError = state('')
 /* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
 const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const isEmail = derived(() => addChannel() === 'email')
 const isDirty = derived(() => addOpen() && draftChanged({ name: addName(), channel: addChannel(), subject: addSubject(), text: addText() }, saved()))
@@ -81,7 +84,11 @@ const countLabel = derived(() => {
   return String(shown)
 })
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
@@ -90,7 +97,8 @@ async function load(source = 'refresh') {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
-
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       templates.set([])
@@ -98,17 +106,28 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     templates.set(toTemplateViews(body))
     total.set(typeof body?.total === 'number' ? body.total : null)
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Templates could not be loaded. Check your connection and try again.')
     templates.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
@@ -244,6 +263,7 @@ useEventListener('beforeunload', event => holdUnload(event, isDirty()))
 useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -261,7 +281,7 @@ onMount(() => {
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="startNew()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New template</button>
+        <button :if="access().write" type="button" @click="startNew()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New template</button>
       </div>
     </header>
 
@@ -354,7 +374,7 @@ onMount(() => {
               <p :if="template.draft.subject" class="mt-1 font-medium text-xs">{{ template.subject }}</p>
               <p class="mt-0.5 text-fg-muted text-xs">{{ template.contentLabel }}</p>
             </div>
-            <div :if="confirmId() !== template.id" class="flex gap-2 shrink-0">
+            <div :if="access().write && confirmId() !== template.id" class="flex gap-2 shrink-0">
               <button type="button" @click="edit(template.id)" :aria-label="`Edit ${template.name}`" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Edit</button>
               <button type="button" @click="askDelete(template.id)" :aria-label="`Delete ${template.name}`" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Delete</button>
             </div>

@@ -22,6 +22,8 @@ export interface WorkspaceMenu {
   /** The workspaces the person can switch to: every one but the open one. */
   others: WorkspaceOption[]
   canSwitch: boolean
+  /** Said under the name when the person may look and not change. */
+  readOnlyNote: string
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -51,6 +53,7 @@ export function toWorkspaceMenu(body: unknown): WorkspaceMenu {
     activeRoleLabel: roleLabel(active?.role),
     others,
     canSwitch: others.length > 0,
+    readOnlyNote: active?.role === 'viewer' ? 'You can look, but not make changes. An owner or admin can give you another role.' : '',
   }
 }
 

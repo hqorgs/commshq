@@ -55,6 +55,7 @@ import {
   triageUrl,
 } from '../../data/reputation-query'
 import type { AlertView, MentionView, ProfileView, RuleView } from '../../data/reputation-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const profiles = state<ProfileView[]>([])
 const mentions = state<MentionView[]>([])
@@ -96,6 +97,8 @@ const ruleSaving = state(false)
 const ruleError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const prevBusy = derived(() => loading() && pagerSource() === 'prev')
 const nextBusy = derived(() => loading() && pagerSource() === 'next')
@@ -109,7 +112,11 @@ const showRules = derived(() => ready() && rules().length > 0)
 const showNoMentions = derived(() => ready() && mentions().length === 0)
 const showMentions = derived(() => ready() && mentions().length > 0)
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = '') {
+  const mine = ++latest
   pagerSource.set(source)
   loading.set(true)
   errorText.set('')
@@ -122,6 +129,8 @@ async function load(source = '') {
       fetch(rulesUrl(), options),
     ])
 
+    if (mine !== latest)
+      return
     const failed = responses.find(response => !response.ok)
     if (failed) {
       errorText.set(listErrorMessage(failed.status))
@@ -133,6 +142,14 @@ async function load(source = '') {
     }
 
     const [profileBody, alertBody, mentionBody, ruleBody] = await Promise.all(responses.map(response => response.json()))
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((mentionBody?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     profiles.set(toProfileViews(profileBody))
     alerts.set(toAlertViews(alertBody))
     mentions.set(toMentionViews(mentionBody))
@@ -140,6 +157,8 @@ async function load(source = '') {
     hasMore.set(mentionBody?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Reputation monitoring could not be loaded. Check your connection and try again.')
     profiles.set([])
@@ -148,7 +167,8 @@ async function load(source = '') {
     rules.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
@@ -308,6 +328,7 @@ async function addProfile() {
 }
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -325,7 +346,7 @@ onMount(() => {
           <span :show="!loading()">Refresh</span>
           <span :show="loading()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Monitor a profile</button>
+        <button :if="access().manage" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Monitor a profile</button>
       </div>
     </header>
 
@@ -388,7 +409,7 @@ onMount(() => {
               <p class="mt-0.5 text-fg-muted text-xs">{{ alert.detail }}</p>
               <p class="mt-1 text-fg-muted text-xs">{{ alert.severityLabel }}, {{ alert.statusLabel }}, raised {{ alert.raisedLabel }}</p>
             </div>
-            <div class="flex gap-2 shrink-0">
+            <div :if="access().write" class="flex gap-2 shrink-0">
               <button :if="alert.status === 'open'" type="button" @click="decide(alert.id, 'acknowledged')" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'alert:' + alert.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyKey() === 'alert:' + alert.id && busyAction() === 'acknowledged')">Acknowledge</span>
                 <span :show="busyKey() === 'alert:' + alert.id && busyAction() === 'acknowledged'" style="display:none">Saving...</span>
@@ -406,7 +427,7 @@ onMount(() => {
     <section :if="ready()" class="overflow-hidden mb-5 bg-panel border border-line rounded-panel" aria-labelledby="rules-title">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
         <h2 id="rules-title" class="font-bold">Alert rules</h2>
-        <button type="button" @click="toggleRuleForm()" :aria-expanded="ruleOpen()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Add a rule</button>
+        <button :if="access().manage" type="button" @click="toggleRuleForm()" :aria-expanded="ruleOpen()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Add a rule</button>
       </div>
       <form :if="ruleOpen()" @submit.prevent="addRule()" class="p-5 border-b border-line">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -465,7 +486,7 @@ onMount(() => {
               <h3 class="font-bold text-sm">{{ rule.name }}<span :if="rule.paused" class="font-normal text-fg-muted">, paused</span></h3>
               <p class="mt-0.5 text-fg-muted text-xs">{{ rule.detail }}</p>
             </div>
-            <button type="button" @click="toggleRule(rule)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'rule:' + rule.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+            <button :if="access().manage" type="button" @click="toggleRule(rule)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'rule:' + rule.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
               <span :show="busyKey() !== 'rule:' + rule.id">{{ rule.paused ? 'Resume' : 'Pause' }}</span>
               <span :show="busyKey() === 'rule:' + rule.id" style="display:none">Saving...</span>
             </button>
@@ -497,7 +518,7 @@ onMount(() => {
             </div>
             <p class="mt-2 max-w-3xl text-sm">{{ mention.body }}</p>
             <p class="mt-2 text-fg-muted text-xs"><span :if="mention.ratingLabel">Rated {{ mention.ratingLabel }}. </span>{{ mention.sentimentLabel }}. {{ mention.statusLabel }}.</p>
-            <div class="flex flex-wrap gap-2 mt-3">
+            <div :if="access().write" class="flex flex-wrap gap-2 mt-3">
               <button :if="mention.status !== 'triaged'" type="button" @click="triage(mention.id, 'triaged')" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'mention:' + mention.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyKey() === 'mention:' + mention.id && busyAction() === 'triaged')">Mark triaged</span>
                 <span :show="busyKey() === 'mention:' + mention.id && busyAction() === 'triaged'" style="display:none">Saving...</span>
@@ -544,7 +565,7 @@ onMount(() => {
             </div>
             <div class="flex flex-col gap-2 sm:items-end shrink-0">
               <p class="m-0 text-fg-muted text-xs">{{ profile.statusLabel }}. Last synced {{ profile.lastPolledLabel }}.</p>
-              <div :if="confirmId() !== profile.id" class="flex flex-wrap gap-2">
+              <div :if="access().manage && confirmId() !== profile.id" class="flex flex-wrap gap-2">
                 <button type="button" @click="setProfile(profile)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'profile:' + profile.id" :aria-label="profile.nextLabel + ' ' + profile.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                   <span :show="busyKey() !== 'profile:' + profile.id">{{ profile.nextLabel }}</span>
                   <span :show="busyKey() === 'profile:' + profile.id" style="display:none">Saving...</span>

@@ -42,6 +42,7 @@ import {
   toConnectorViews,
 } from '../../data/integrations-query'
 import type { ConnectorView } from '../../data/integrations-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const connectors = state<ConnectorView[]>([])
 const loading = state(true)
@@ -61,6 +62,8 @@ const saving = state(false)
 const addError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const showList = derived(() => !loading() && !errorText())
 
@@ -203,6 +206,7 @@ async function remove(id: ConnectorView['credentialId']) {
 }
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   const result = googleResultMessage(useSearchParams().get('google'))
   if (result)
     (result.ok ? actionNotice : actionError).set(result.text)
@@ -287,7 +291,7 @@ onMount(() => {
               <p class="mt-0.5 text-fg-muted text-xs">{{ connector.purpose }}</p>
               <p class="mt-0.5 text-fg-muted text-xs">{{ connector.hint }}</p>
             </div>
-            <div :if="confirmId() === 0 || confirmId() !== connector.credentialId" class="flex flex-wrap gap-2 shrink-0">
+            <div :if="access().manage && (confirmId() === 0 || confirmId() !== connector.credentialId)" class="flex flex-wrap gap-2 shrink-0">
               <button :if="!connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in with Google' : 'Connect' }}</button>
               <button :if="connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in again' : 'Replace credential' }}</button>
               <button :if="connector.connected" type="button" @click="askRemove(connector.credentialId)" :disabled="busyId() !== 0" :aria-busy="busyId() === connector.credentialId" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">

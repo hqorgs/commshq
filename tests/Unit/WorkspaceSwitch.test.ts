@@ -9,6 +9,7 @@
 import { describe, expect, test } from 'bun:test'
 import { teamRequest } from '../../app/Support/activeTeam'
 import { requestedWorkspaceId, secureCookies } from '../../app/Support/workspaceSwitch'
+import { toWorkspaceAccess } from '../../resources/data/workspace-access'
 import { roleLabel, switchErrorMessage, toWorkspaceMenu } from '../../resources/data/workspace-switch'
 
 async function source(path: string): Promise<string> {
@@ -79,12 +80,27 @@ describe('the menu', () => {
       activeRoleLabel: 'Owner',
       others: [{ id: 1, name: 'Acme', roleLabel: 'Member' }, { id: 3, name: 'Beta', roleLabel: 'Viewer' }],
       canSwitch: true,
+      readOnlyNote: '',
     })
   })
 
   test('with one workspace there is nothing to switch to', () => {
     expect(toWorkspaceMenu({ data: { activeId: 2, workspaces: [{ id: 2, name: 'Solo', role: 'owner' }] } })).toMatchObject({ activeName: 'Solo', canSwitch: false, others: [] })
     expect(toWorkspaceMenu(null)).toMatchObject({ activeName: '', canSwitch: false })
+  })
+
+  test('says so when the person may only look', () => {
+    expect(toWorkspaceMenu({ data: { activeId: 3, workspaces: body.data.workspaces } }).readOnlyNote).toStartWith('You can look')
+  })
+
+  test('offers each role the controls the server allows it', () => {
+    const as = (role: unknown) => toWorkspaceAccess({ data: { activeId: 1, workspaces: [{ id: 1, name: 'Acme', role }, { id: 2, name: 'Other', role: 'owner' }] } })
+    expect(as('viewer')).toEqual({ write: false, manage: false })
+    expect(as('member')).toEqual({ write: true, manage: false })
+    expect(as('admin')).toEqual({ write: true, manage: true })
+    expect(as('owner')).toEqual({ write: true, manage: true })
+    // Not knowing hides nothing: the server still refuses what it must.
+    expect(toWorkspaceAccess(null)).toEqual({ write: true, manage: true })
   })
 
   test('roles and failures read as words', () => {

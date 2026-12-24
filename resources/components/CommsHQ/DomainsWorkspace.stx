@@ -30,6 +30,7 @@ import {
   verifyUrl,
 } from '../../data/sending-query'
 import type { DomainView } from '../../data/sending-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const domains = state<DomainView[]>([])
 const loading = state(true)
@@ -49,6 +50,8 @@ const saving = state(false)
 const addError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const showEmpty = derived(() => !loading() && !errorText() && domains().length === 0)
 const showList = derived(() => !loading() && !errorText() && domains().length > 0)
@@ -180,6 +183,7 @@ async function addOne() {
 }
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -197,7 +201,7 @@ onMount(() => {
           <span :show="!loading()">Refresh</span>
           <span :show="loading()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Add domain</button>
+        <button :if="access().manage" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Add domain</button>
       </div>
     </header>
 
@@ -270,7 +274,7 @@ onMount(() => {
               </template>
               <p :if="domain.records.length > 0" class="mt-2 text-fg-muted text-xs">Publish these where the domain's DNS is managed, then check it.</p>
             </div>
-            <div :if="confirmId() !== domain.id" class="flex flex-wrap gap-2 shrink-0">
+            <div :if="access().manage && confirmId() !== domain.id" class="flex flex-wrap gap-2 shrink-0">
               <button :if="!domain.signed" type="button" @click="check(domain.id, domain.domain)" :disabled="busyId() !== 0" :aria-busy="busyId() === domain.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === domain.id && busyAction() === 'check')">Check DNS</span>
                 <span :show="busyId() === domain.id && busyAction() === 'check'" style="display:none">Checking...</span>
