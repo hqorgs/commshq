@@ -4,6 +4,7 @@ import type { CommsProfile } from '../comms-client'
 import {
   activeProfile,
   DEFAULT_COMMS_URL,
+  isSavedProfile,
   loadProfiles,
   maskCommsKey,
   openExternalUrl,
@@ -32,6 +33,7 @@ import {
   onDesktopScheme,
   onDesktopUpdateChange,
   relaunchDesktopForUpdate,
+  setNativeAppearance,
   setLaunchAtLogin,
   setRefreshIntervalSec,
   sourceLabel,
@@ -41,18 +43,14 @@ import {
   interfaceOptions,
   selectedAppearanceMode,
   selectedCompactSidebar,
-  selectedExtendedPalette,
   selectedShortcutHintMode,
   selectedSidebarIconMode,
-  selectedSidebarPosition,
   selectedTheme,
   selectedTintWindow,
   selectAppearanceMode,
   selectCompactSidebar,
-  selectExtendedPalette,
   selectShortcutHintMode,
   selectSidebarIconMode,
-  selectSidebarPosition,
   selectTheme,
   selectTintWindow,
   sidebarIconModeOptions,
@@ -69,12 +67,14 @@ const iconModeOptions = sidebarIconModeOptions
 const lightSwatches = themeSwatches('light')
 const darkSwatches = themeSwatches('dark')
 const appearanceMode = state(selectedAppearanceMode())
-const extendedPalette = state(selectedExtendedPalette())
 const shortcutHintMode = state(selectedShortcutHintMode())
 const tintWindow = state(selectedTintWindow())
 const compactSidebar = state(selectedCompactSidebar())
-const sidebarPosition = state(selectedSidebarPosition())
-const scheme = state(desktopScheme())
+const systemScheme = state(desktopScheme())
+const scheme = derived(() => {
+  const mode = appearanceMode()
+  return mode === 'system' ? systemScheme() : mode
+})
 const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
 
 const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
@@ -120,6 +120,8 @@ const activeWorkspaceDesc = derived(() => {
   const p = profile()
   if (!p)
     return 'Select a discovered local project below or connect manually.'
+  if (!p.readKey)
+    return 'Its read key is not on this Mac. Connect it again.'
   const parts = [p.url.replace(/^https?:\/\//, '')]
   if (p.localPath)
     parts.push(p.localPath)
@@ -134,7 +136,13 @@ const stacksRegistryDesc = derived(() => {
     ? `Detected at ${stacksRegistryPath()}`
     : `Not found at ${stacksRegistryPath()}`
 })
-const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_COMMS_URL}/dashboard`)
+const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_COMMS_URL}/dashboard/commshq`)
+
+function chooseAppearance(value: string): void {
+  const mode = selectAppearanceMode(value)
+  appearanceMode.set(mode)
+  void setNativeAppearance(mode)
+}
 
 function stopPolling(): void {
   if (pollTimer) {
@@ -164,10 +172,6 @@ async function copyActiveKey(): Promise<void> {
 
 function isProfileActive(item: CommsProfile): boolean {
   return profile()?.id === item.id
-}
-
-function isManualProfile(item: CommsProfile): boolean {
-  return !item.source || item.source === 'saved'
 }
 
 async function refreshDiscovery(forceRescan = false): Promise<void> {
@@ -298,9 +302,9 @@ async function beginBrowserSignIn(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'CommsHQ macOS')
-    connectCode.set(session.code)
+    connectCode.set(session.confirmCode)
     openExternalUrl(session.approveUrl)
-    connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
+    connectNotice.set(`Enter ${session.confirmCode} on the page that opened in your browser to finish signing in.`)
     pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
@@ -327,7 +331,7 @@ onMount(() => {
   void refreshDiscovery(false)
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
-  const stopScheme = onDesktopScheme(next => scheme.set(next))
+  const stopScheme = onDesktopScheme(next => systemScheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
@@ -359,7 +363,7 @@ onMount(() => {
     </SettingsSidebarGroup>
     <SettingsSidebarGroup>
       <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="refresh interval login startup about update software" />
-      <SettingsSidebarItem id="interface" label="Interface" symbol="sidebar.left" tone="blue" keywords="appearance mode sidebar icons tint compact hints position rex" />
+      <SettingsSidebarItem id="interface" label="Interface" symbol="sidebar.left" tone="blue" keywords="appearance mode sidebar icons tint compact hints rex" />
       <SettingsSidebarItem id="themes" label="Themes" symbol="paintpalette.fill" tone="pink" keywords="theme palette colors light dark swatch rex" />
     </SettingsSidebarGroup>
   </template>
@@ -392,10 +396,10 @@ onMount(() => {
         keywords="read key token"
       >
         <View class="flex-row items-center gap-[6px]">
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] border items-center justify-center" :style="theme().line" @click="copyActiveKey()">
+          <Pressable :accessibilityLabel="copiedKey() ? 'Copied' : 'Copy Key'" class="h-[26px] px-[10px] rounded-[6px] border items-center justify-center" :style="theme().line" @click="copyActiveKey()">
             <Text class="text-[12px] font-medium text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
           </Pressable>
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="refreshDiscovery(true)">
+          <Pressable :accessibilityLabel="scanning() ? 'Scanning...' : 'Rescan'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="refreshDiscovery(true)">
             <Text class="text-[12px] font-medium" :style="theme().onPrimary" :text="scanning() ? 'Scanning...' : 'Rescan'" />
           </Pressable>
         </View>
@@ -410,7 +414,7 @@ onMount(() => {
         setting="empty-workspaces"
         multiline
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="currentPane.set('connect')">
+        <Pressable :accessibilityLabel="'Connect'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="currentPane.set('connect')">
           <Text class="text-[12px] font-medium" :style="theme().onPrimary" :text="'Connect'" />
         </Pressable>
       </SettingsRow>
@@ -428,6 +432,7 @@ onMount(() => {
             :if="!isProfileActive(item)"
             class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border"
             :style="theme().line"
+            :accessibilityLabel="'Use ' + item.name"
             @click="chooseWorkspace(item.id)"
           >
             <Text class="text-[12px] font-medium" :style="theme().text" :text="'Use'" />
@@ -436,8 +441,9 @@ onMount(() => {
             <Text class="text-[11px] font-semibold" :style="theme().link" :text="'Active'" />
           </View>
           <Pressable
-            :if="isManualProfile(item)"
+            :if="isSavedProfile(item)"
             class="h-[26px] px-[8px] rounded-[6px] items-center justify-center"
+            :accessibilityLabel="'Remove ' + item.name"
             @click="removeWorkspace(item.id)"
           >
             <Text class="text-[12px]" :style="theme().alert" :text="'Remove'" />
@@ -451,14 +457,14 @@ onMount(() => {
     <SettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
       <SettingsRow
         label="Browser Sign-In"
-        :description="connectCode() ? ('Waiting for browser approval of code ' + connectCode()) : 'Approve CommsHQ access from your signed-in browser session.'"
+        :description="connectCode() ? ('Enter ' + connectCode() + ' on the page that opened in your browser.') : (connectNotice() || 'Approve CommsHQ access from your signed-in browser session.')"
         symbol="safari.fill"
         tone="indigo"
         setting="browser-connect"
         keywords="oauth browser login"
       >
-        <Pressable class="h-[28px] px-[12px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="beginBrowserSignIn()">
-          <Text class="text-[12px] font-semibold" :style="theme().onPrimary" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
+        <Pressable :accessibilityLabel="connectCode() ? 'Start Again' : 'Sign In with Browser'" class="h-[28px] px-[12px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="beginBrowserSignIn()">
+          <Text class="text-[12px] font-semibold" :style="theme().onPrimary" :text="connectCode() ? 'Start Again' : 'Sign In with Browser'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -469,6 +475,7 @@ onMount(() => {
           class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
           :style="theme().line"
           placeholder="https://commshq.org"
+          accessibilityLabel="Host URL"
           :value="formUrl()"
           @input="formUrl.set(readEventText($event))"
         />
@@ -479,6 +486,7 @@ onMount(() => {
           :style="theme().line"
           placeholder="chq_read_..."
           :secure="true"
+          accessibilityLabel="Read key"
           :value="formKey()"
           @input="formKey.set(readEventText($event))"
         />
@@ -488,12 +496,13 @@ onMount(() => {
           class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
           :style="theme().line"
           placeholder="My App"
+          accessibilityLabel="Display name"
           :value="formName()"
           @input="formName.set(readEventText($event))"
         />
       </SettingsRow>
       <SettingsRow label="Verify & Save" setting="manual-save">
-        <Pressable class="h-[28px] px-[14px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="saveManualKey()">
+        <Pressable :accessibilityLabel="connectBusy() ? 'Verifying...' : 'Connect Workspace'" class="h-[28px] px-[14px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="saveManualKey()">
           <Text class="text-[12px] font-semibold" :style="theme().onPrimary" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
         </Pressable>
       </SettingsRow>
@@ -510,7 +519,7 @@ onMount(() => {
         setting="auto-scan"
         keywords="auto scan launch dotenv"
       >
-        <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
+        <Switch variant="mac" accessibilityLabel="Auto-discover local Stacks projects" :checked="autoScan()" @change="toggleAutoScan($event)" />
       </SettingsRow>
       <SettingsRow
         label="Stacks HQ Registry"
@@ -518,7 +527,7 @@ onMount(() => {
         setting="stacks-registry"
         keywords="hq-desktop.json registry"
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="refreshDiscovery(true)">
+        <Pressable :accessibilityLabel="scanning() ? 'Scanning...' : 'Rescan Now'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="refreshDiscovery(true)">
           <Text class="text-[12px] font-medium" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
         </Pressable>
       </SettingsRow>
@@ -533,7 +542,7 @@ onMount(() => {
         tone="grey"
         :setting="'root-' + root"
       >
-        <Pressable class="h-[24px] px-[8px] rounded-[6px] items-center justify-center" @click="removeScanRoot(root)">
+        <Pressable class="h-[24px] px-[8px] rounded-[6px] items-center justify-center" :accessibilityLabel="'Stop watching ' + root" @click="removeScanRoot(root)">
           <Text class="text-[12px]" :style="theme().alert" :text="'Remove'" />
         </Pressable>
       </SettingsRow>
@@ -543,16 +552,17 @@ onMount(() => {
             class="w-[180px] h-[26px] px-[8px] rounded-[6px] border text-[12px]"
             :style="theme().line"
             placeholder="~/Code/Clients"
+            accessibilityLabel="Folder to watch"
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
           />
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="addScanRoot()">
+          <Pressable :accessibilityLabel="'Add'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().primary" @click="addScanRoot()">
             <Text class="text-[12px] font-medium" :style="theme().onPrimary" :text="'Add'" />
           </Pressable>
         </View>
       </SettingsRow>
       <SettingsRow label="Reset default folders" setting="reset-roots">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="resetScanRoots()">
+        <Pressable :accessibilityLabel="'Restore Defaults'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="resetScanRoots()">
           <Text class="text-[12px] font-medium" :style="theme().text" :text="'Restore Defaults'" />
         </Pressable>
       </SettingsRow>
@@ -577,6 +587,8 @@ onMount(() => {
           <Pressable
             class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
             :style="refreshIntervalSec() === 0 ? theme().primary : theme().button"
+            accessibilityLabel="Off"
+            :accessibilityState="{ selected: refreshIntervalSec() === 0 }"
             @click="setRefreshSec(0)"
           >
             <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 0 ? theme().onPrimary : theme().text" :text="'Off'" />
@@ -584,6 +596,8 @@ onMount(() => {
           <Pressable
             class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
             :style="refreshIntervalSec() === 30 ? theme().primary : theme().button"
+            accessibilityLabel="Every 30 seconds"
+            :accessibilityState="{ selected: refreshIntervalSec() === 30 }"
             @click="setRefreshSec(30)"
           >
             <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 30 ? theme().onPrimary : theme().text" :text="'30s'" />
@@ -591,6 +605,8 @@ onMount(() => {
           <Pressable
             class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
             :style="refreshIntervalSec() === 60 ? theme().primary : theme().button"
+            accessibilityLabel="Every minute"
+            :accessibilityState="{ selected: refreshIntervalSec() === 60 }"
             @click="setRefreshSec(60)"
           >
             <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 60 ? theme().onPrimary : theme().text" :text="'60s'" />
@@ -598,6 +614,8 @@ onMount(() => {
           <Pressable
             class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
             :style="refreshIntervalSec() === 300 ? theme().primary : theme().button"
+            accessibilityLabel="Every 5 minutes"
+            :accessibilityState="{ selected: refreshIntervalSec() === 300 }"
             @click="setRefreshSec(300)"
           >
             <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 300 ? theme().onPrimary : theme().text" :text="'5m'" />
@@ -605,7 +623,7 @@ onMount(() => {
         </View>
       </SettingsRow>
       <SettingsRow label="Launch CommsHQ at login" description="Start CommsHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
-        <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
+        <Switch variant="mac" accessibilityLabel="Launch CommsHQ at login" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
       </SettingsRow>
     </SettingsGroup>
 
@@ -639,14 +657,14 @@ onMount(() => {
     <SettingsGroup header="About">
       <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
       <SettingsRow label="CommsHQ Web Dashboard" description="Open the full CommsHQ web console in your browser." setting="web-dashboard">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="openExternalUrl(dashboardUrl())">
+        <Pressable :accessibilityLabel="'Open Web'" class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" :style="theme().line" @click="openExternalUrl(dashboardUrl())">
           <Text class="text-[12px] font-medium" :style="theme().text" :text="'Open Web'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="interface" title="Interface" keywords="appearance system light dark sidebar icons green monochrome compact tint hints position">
+  <SettingsPane id="interface" title="Interface" keywords="appearance system light dark sidebar icons green monochrome compact tint hints">
     <SettingsPaneHeader
       symbol="sidebar.left"
       tone="blue"
@@ -657,12 +675,14 @@ onMount(() => {
       <SettingsRow label="Appearance mode" description="Follow macOS or pin CommsHQ to Light or Dark mode." symbol="circle.lefthalf.filled" setting="appearance-mode" keywords="system light dark mode">
         <View class="flex-row gap-[4px] items-center">
           <Pressable
+            :accessibilityLabel="opt.label"
             :for="opt in interfaceOptions.appearanceModes"
             :key="opt.value"
             :testID="'appearance-' + opt.value"
             class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
             :style="appearanceMode() === opt.value ? theme().primary : theme().button"
-            @click="appearanceMode.set(selectAppearanceMode(opt.value))"
+            :accessibilityState="{ selected: appearanceMode() === opt.value }"
+            @click="chooseAppearance(opt.value)"
           >
             <Text class="h-[14px] font-medium text-[11px] text-center" :style="appearanceMode() === opt.value ? theme().onPrimary : theme().text" :text="opt.label" />
           </Pressable>
@@ -672,26 +692,12 @@ onMount(() => {
         <Picker testID="sidebar-icon-mode" accessibilityLabel="Sidebar icons" class="h-[26px] w-[180px]" :options="iconModeOptions" :value="iconMode()" @change="iconMode.set(selectSidebarIconMode(readEventText($event)))" />
       </SettingsRow>
       <SettingsRow label="Tint window background" description="Harmonize the sidebar and workspace glass with the active Rex palette." symbol="drop.fill" setting="tint-window" keywords="tint vibrancy glass background">
-        <Switch variant="mac" :checked="tintWindow()" @change="tintWindow.set(selectTintWindow($event))" />
+        <Switch variant="mac" accessibilityLabel="Tint window background" :checked="tintWindow()" @change="tintWindow.set(selectTintWindow($event))" />
       </SettingsRow>
     </SettingsGroup>
     <SettingsGroup header="Sidebar & Shortcuts">
-      <SettingsRow label="Sidebar position" symbol="rectangle.split.2x1" setting="sidebar-position" keywords="left right sidebar position">
-        <View class="flex-row gap-[4px] items-center">
-          <Pressable
-            :for="pos in interfaceOptions.sidebarPositions"
-            :key="pos.value"
-            :testID="'sidebar-pos-' + pos.value"
-            class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
-            :style="sidebarPosition() === pos.value ? theme().primary : theme().button"
-            @click="sidebarPosition.set(selectSidebarPosition(pos.value))"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="sidebarPosition() === pos.value ? theme().onPrimary : theme().text" :text="pos.label" />
-          </Pressable>
-        </View>
-      </SettingsRow>
       <SettingsRow label="Compact sidebar rows" description="Tighter row height for fitting more navigation items." symbol="list.bullet" setting="compact-sidebar" keywords="compact density row height">
-        <Switch variant="mac" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
+        <Switch variant="mac" accessibilityLabel="Compact sidebar rows" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
       </SettingsRow>
       <SettingsRow label="Show shortcut hints" description="Display ⌘ badges beside sidebar items." symbol="command" setting="shortcut-hints" keywords="shortcut hints command key">
         <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="h-[26px] w-[180px]" :options="interfaceOptions.shortcutHintModes" :value="shortcutHintMode()" @change="shortcutHintMode.set(selectShortcutHintMode(readEventText($event)))" />
@@ -709,6 +715,8 @@ onMount(() => {
               :key="sw.id"
               :testID="'swatch-' + sw.id"
               class="flex-col items-center gap-[5px] w-[108px]"
+              :accessibilityLabel="sw.name"
+              :accessibilityState="{ selected: lightId() === sw.id }"
               @click="lightId.set(selectTheme('light', sw.id))"
             >
               <View
@@ -743,9 +751,6 @@ onMount(() => {
           </View>
         </ScrollView>
       </View>
-      <SettingsRow label="Use extended theme palette" description="Apply accent and surface tokens across every panel and chart." setting="extended-palette-light" keywords="extended palette tokens">
-        <Switch variant="mac" :checked="extendedPalette()" @change="extendedPalette.set(selectExtendedPalette($event))" />
-      </SettingsRow>
     </SettingsGroup>
 
     <SettingsGroup :header="scheme() === 'dark' ? 'Dark Mode, active' : 'Dark Mode'" footer="Choose any of the 27 Rex dark palettes. CommsHQ opens with Ember Hollow.">
@@ -757,6 +762,8 @@ onMount(() => {
               :key="sw.id"
               :testID="'swatch-' + sw.id"
               class="flex-col items-center gap-[5px] w-[108px]"
+              :accessibilityLabel="sw.name"
+              :accessibilityState="{ selected: darkId() === sw.id }"
               @click="darkId.set(selectTheme('dark', sw.id))"
             >
               <View
@@ -791,9 +798,6 @@ onMount(() => {
           </View>
         </ScrollView>
       </View>
-      <SettingsRow label="Use extended theme palette" description="Apply accent and surface tokens across every panel and chart." setting="extended-palette-dark" keywords="extended palette tokens">
-        <Switch variant="mac" :checked="extendedPalette()" @change="extendedPalette.set(selectExtendedPalette($event))" />
-      </SettingsRow>
     </SettingsGroup>
   </SettingsPane>
 </SettingsWindow>

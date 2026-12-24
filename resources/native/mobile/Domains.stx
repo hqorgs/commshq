@@ -1,15 +1,18 @@
 <script client>
 import type { CommsDomain, CommsProfile } from '../comms-client'
 import { activeProfile, fetchCommsDashboard, triggerHaptic } from '../comms-client'
+import { localTime, statusLabel } from '../desktop/dashboard-view'
 
 const profile = state<CommsProfile | null>(activeProfile())
 const loading = state(false)
-const domains = state<CommsDomain[]>([])
+const domains = state<CommsDomain[] | null>(null)
 const errorText = state('')
 
 async function refresh(): Promise<void> {
   triggerHaptic('selection')
   const current = activeProfile()
+  if (current?.id !== profile()?.id)
+    domains.set(null)
   profile.set(current)
   if (!current)
     return
@@ -55,18 +58,18 @@ onMount(() => {
       <view class="p-4">
         <text class="text-sm text-neutral-500 dark:text-neutral-400">Connect a CommsHQ workspace in Settings to inspect sender domains.</text>
       </view>
-    @elseif(domains().length === 0)
+    @elseif(!domains()?.length)
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">No sender domains verified yet.</text>
+        <text class="text-sm text-neutral-500 dark:text-neutral-400" :text="domains() ? 'No sender domains yet.' : (loading() ? 'Loading sender domains.' : 'Sender domains are not loaded.')"></text>
       </view>
     @else
-      @foreach(domains() as dom)
+      @foreach(domains() ?? [] as dom)
         <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
           <view class="flex-1 pr-3">
             <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="dom.domain"></text>
-            <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="dom.verifiedAt ? ('Verified ' + dom.verifiedAt.slice(0, 10)) : 'Pending DNS check'"></text>
+            <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="dom.verifiedAt ? ('Verified ' + localTime(dom.verifiedAt, '')) : 'Pending DNS check'"></text>
           </view>
-          <text class="text-xs font-semibold text-teal-600 dark:text-teal-400" :text="dom.status"></text>
+          <text class="text-xs font-semibold text-teal-600 dark:text-teal-400" :text="statusLabel(dom.status)"></text>
         </view>
       @endforeach
     @endif

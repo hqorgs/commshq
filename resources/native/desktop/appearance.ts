@@ -3,7 +3,6 @@ import type {
   DesktopScheme,
   DesktopShortcutHintMode,
   DesktopSidebarIconMode,
-  DesktopSidebarPosition,
 } from '@stacksjs/stx/native/desktop'
 import {
   createDesktopAppearance,
@@ -43,23 +42,18 @@ export const selectedSidebarIconMode = appearance.selectedSidebarIconMode
 export const selectSidebarIconMode = appearance.selectSidebarIconMode
 export const selectedAppearanceMode = appearance.selectedAppearanceMode
 export const selectAppearanceMode = appearance.selectAppearanceMode
-export const selectedExtendedPalette = appearance.selectedExtendedPalette
-export const selectExtendedPalette = appearance.selectExtendedPalette
 export const selectedShortcutHintMode = appearance.selectedShortcutHintMode
 export const selectShortcutHintMode = appearance.selectShortcutHintMode
 export const selectedTintWindow = appearance.selectedTintWindow
 export const selectTintWindow = appearance.selectTintWindow
 export const selectedCompactSidebar = appearance.selectedCompactSidebar
 export const selectCompactSidebar = appearance.selectCompactSidebar
-export const selectedSidebarPosition = appearance.selectedSidebarPosition
-export const selectSidebarPosition = appearance.selectSidebarPosition
 export const sidebarIconUri = appearance.sidebarIconUri
 
 export type {
   DesktopAppearanceMode,
   DesktopShortcutHintMode,
   DesktopSidebarIconMode,
-  DesktopSidebarPosition,
 }
 
 export const SIDEBAR_ICON_PATHS: Readonly<Record<string, string>> = {

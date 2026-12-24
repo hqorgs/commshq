@@ -2,13 +2,15 @@
 import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
 import { computeLaunchSplashVisuals, playLaunchSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
 import { usePreferredReducedMotion } from '@stacksjs/stx/composables/use-media-query'
-import { useInterval } from '@stacksjs/stx/composables/use-timer'
+import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
 import type { CommsDomain, CommsProfile, CommsSend, CommsSummary, CommsUsageMeter } from '../comms-client'
 import {
   activeProfile,
   DEFAULT_COMMS_URL,
+  CommsKeyRejectedError,
   fetchCommsDashboard,
   formatCount,
+  isSavedProfile,
   loadProfiles,
   maskCommsKey,
   openCommsSettings,
@@ -28,14 +30,16 @@ import {
   onDesktopCommand,
   onDesktopMessage,
   onDesktopCommandKey,
+  onDesktopOpenURL,
   onDesktopScheme,
   onDesktopUpdateChange,
+  setNativeAppearance,
   setNativeAppMenus,
   sourceLabel,
 } from '../desktop-sync'
-import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconFrameStyle, sidebarIconScreenStyle } from './appearance'
-
-type Section = 'overview' | 'sends' | 'domains' | 'quotas' | 'settings'
+import { desktopTheme, selectedAppearanceMode, selectedCompactSidebar, selectedShortcutHintMode, selectedSidebarIconMode, selectedTheme, selectedTintWindow } from './appearance'
+import type { Section, StatusTone } from './dashboard-view'
+import { deliveryView, localTime, meterPercent, refreshDelay, sectionOfLink, statusLabel, statusTone } from './dashboard-view'
 
 interface SectionTheme {
   canvasFrom: string
@@ -54,20 +58,35 @@ const SECTION_THEMES: Record<Section, SectionTheme> = {
 }
 
 const activeSection = state<Section>('overview')
-const scheme = state(desktopScheme())
-const themeId = state(selectedTheme(scheme()))
+const systemScheme = state(desktopScheme())
+const appearanceMode = state(selectedAppearanceMode())
+const scheme = derived(() => {
+  const mode = appearanceMode()
+  return mode === 'system' ? systemScheme() : mode
+})
+const lightThemeId = state(selectedTheme('light'))
+const darkThemeId = state(selectedTheme('dark'))
+const themeId = derived(() => (scheme() === 'dark' ? darkThemeId() : lightThemeId()))
 const iconMode = state(selectedSidebarIconMode())
 const commandHeld = state(false)
+const shortcutHintMode = state(selectedShortcutHintMode())
+const showShortcutHints = derived(() => shortcutHintMode() === 'always' || (shortcutHintMode() === 'command' && commandHeld()))
+const compactSidebar = state(selectedCompactSidebar())
+const rowHeight = derived(() => (compactSidebar() ? 'h-[28px]' : 'h-[34px]'))
+const tintWindow = state(selectedTintWindow())
 const theme = derived(() => desktopTheme(scheme(), themeId()))
 const activeTheme = derived(() => SECTION_THEMES[activeSection()])
-const rootCanvasStyle = derived(() => theme().canvas)
+const canvasStyle = derived(() => (tintWindow() ? theme().canvas : { backgroundColor: scheme() === 'dark' ? '#1c1c1e' : '#f2f2f7' }))
 const profile = state<CommsProfile | null>(activeProfile())
 const profiles = state<CommsProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
 const usage = state<CommsUsageMeter[]>([])
-const summary = state<CommsSummary>({
+// Null until this workspace has answered: an unread figure is a dash, never a zero.
+const report = state<CommsSummary | null>(null)
+const summary = derived<CommsSummary>(() => report() ?? {
+  workspace: null,
   sent: 0,
   delivered: 0,
   bounced: 0,
@@ -79,6 +98,11 @@ const summary = state<CommsSummary>({
   domains: [],
   recentSends: [],
 })
+const keyRejected = state(false)
+
+function figure(value: number): string {
+  return report() ? formatCount(value) : '-'
+}
 
 const sendFilter = state<'all' | 'delivered' | 'bounced'>('all')
 const sendSearch = state('')
@@ -120,25 +144,9 @@ const profileHost = derived(() => {
   const p = profile()
   return p ? (p.localPath || p.url.replace(/^https?:\/\//, '')) : 'Sign in to sync CommsHQ'
 })
-const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_COMMS_URL}/dashboard`)
+const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_COMMS_URL}/dashboard/commshq`)
 
-const deliveryScore = derived(() => {
-  const s = summary()
-  if (s.deliveryRate !== null)
-    return Math.round(s.deliveryRate)
-  if (s.sent > 0)
-    return Math.round((s.delivered / s.sent) * 100)
-  return 100
-})
-
-const deliveryLabel = derived(() => {
-  const score = deliveryScore()
-  if (score >= 97)
-    return 'EXCELLENT'
-  if (score >= 90)
-    return 'HEALTHY'
-  return 'CHECK BOUNCES'
-})
+const delivery = derived(() => deliveryView(report(), loading()))
 
 const verifiedDomainCount = derived(() => summary().domains.filter(d => d.status === 'verified').length)
 const pendingDomainCount = derived(() => summary().domains.filter(d => d.status !== 'verified').length)
@@ -172,23 +180,37 @@ const filteredDomains = derived(() => {
 const primaryQuota = derived(() => {
   const m = usage()[0]
   if (!m)
-    return { label: 'Delivery rate', value: `${deliveryScore()}%`, pct: deliveryScore() }
-  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 25
-  const val = m.limit ? `${formatCount(m.used)} / ${formatCount(m.limit)}` : formatCount(m.used)
-  return { label: m.label, value: val, pct }
+    return { label: 'No plan limits reported', value: '-', pct: 0 }
+  return { label: m.label, value: meterText(m), pct: meterPercent(m) ?? 0 }
 })
+
+function meterText(m: CommsUsageMeter): string {
+  return m.limit === null ? `${formatCount(m.used)} used, no limit` : `${formatCount(m.used)} / ${formatCount(m.limit)}`
+}
+
+function toneText(tone: StatusTone): { color: string } {
+  return tone === 'good' ? theme().good : tone === 'alert' ? theme().alert : tone === 'waiting' ? theme().caution : theme().secondary
+}
+
+function toneTint(tone: StatusTone): { backgroundColor: string } {
+  return tone === 'good' ? theme().successTint : tone === 'alert' ? theme().dangerTint : tone === 'waiting' ? theme().warningTint : theme().tint
+}
+
+function toneDot(tone: StatusTone): { backgroundColor: string } {
+  return tone === 'good' ? theme().dotSuccess : tone === 'alert' ? theme().dotDanger : tone === 'waiting' ? theme().dotWarning : theme().dotMuted
+}
 
 const selectedSendSubject = derived(() => selectedSend()?.subject || '')
 const selectedSendFrom = derived(() => selectedSend()?.from || '')
-const selectedSendStatus = derived(() => (selectedSend()?.status || 'sent').toUpperCase())
+const selectedSendStatus = derived(() => statusLabel(selectedSend()?.status))
 const selectedSendRecipients = derived(() => formatCount(selectedSend()?.recipientCount || 0))
-const selectedSendDate = derived(() => selectedSend()?.createdAt || 'Recent')
-const selectedSendAuth = derived(() => selectedSend()?.authenticated ? 'DKIM + SPF Signed' : 'Standard')
+const selectedSendDate = derived(() => localTime(selectedSend()?.createdAt, 'Time not recorded'))
+const selectedSendAuth = derived(() => selectedSend()?.authenticated ? 'Signed with your domain' : 'Sent from CommsHQ\'s domain')
 
 const selectedDomainName = derived(() => selectedDomain()?.domain || '')
-const selectedDomainStatus = derived(() => (selectedDomain()?.status || 'pending').toUpperCase())
-const selectedDomainVerified = derived(() => selectedDomain()?.verifiedAt || 'Not verified yet')
-const selectedDomainChecked = derived(() => selectedDomain()?.lastCheckedAt || 'Pending check')
+const selectedDomainStatus = derived(() => statusLabel(selectedDomain()?.status))
+const selectedDomainVerified = derived(() => localTime(selectedDomain()?.verifiedAt, 'Not verified yet'))
+const selectedDomainChecked = derived(() => localTime(selectedDomain()?.lastCheckedAt, 'Not checked yet'))
 
 function sectionTitle(): string {
   const s = activeSection()
@@ -211,25 +233,57 @@ function stopPolling(): void {
   connectCode.set('')
 }
 
-async function refresh(): Promise<void> {
-  const current = activeProfile()
-  profile.set(current)
+let requestId = 0
+let failures = 0
+
+/** Show another workspace, or none. The last one's figures go at once. */
+function showProfile(next: CommsProfile | null): void {
+  if (next?.id !== profile()?.id || next?.readKey !== profile()?.readKey) {
+    requestId++
+    failures = 0
+    report.set(null)
+    usage.set([])
+    fetchedAt.set('')
+    errorText.set('')
+    keyRejected.set(false)
+    loading.set(false)
+    selectedSend.set(null)
+    selectedDomain.set(null)
+  }
+  profile.set(next)
   profiles.set(loadProfiles().profiles)
+}
+
+async function refresh(): Promise<void> {
+  showProfile(activeProfile())
+  const current = profile()
   if (!current)
     return
+  const id = ++requestId
   loading.set(true)
-  errorText.set('')
   try {
     const data = await fetchCommsDashboard(current)
-    summary.set(data.summary)
+    if (id !== requestId)
+      return
+    failures = 0
+    report.set(data.summary)
     usage.set(data.usage)
     fetchedAt.set(data.fetchedAt)
+    errorText.set('')
+    keyRejected.set(false)
   }
   catch (err) {
-    errorText.set(err instanceof Error ? err.message : 'Failed to load CommsHQ metrics.')
+    if (id !== requestId)
+      return
+    failures++
+    errorText.set(err instanceof Error ? err.message : 'CommsHQ could not be read.')
+    keyRejected.set(err instanceof CommsKeyRejectedError)
   }
   finally {
-    loading.set(false)
+    if (id === requestId) {
+      loading.set(false)
+      scheduleRefresh()
+    }
   }
 }
 
@@ -237,8 +291,7 @@ async function saveManualKey(): Promise<void> {
   formNotice.set('')
   try {
     const res = await verifyAndSaveKey(formUrl(), formKey(), formName())
-    profile.set(res.profile)
-    profiles.set(loadProfiles().profiles)
+    showProfile(res.profile)
     formKey.set('')
     showQuickKey.set(false)
     formNotice.set(`Connected to ${res.profile.name}`)
@@ -255,15 +308,14 @@ async function beginConnect(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'CommsHQ macOS')
-    connectCode.set(session.code)
+    connectCode.set(session.confirmCode)
     openExternalUrl(session.approveUrl)
-    formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
+    formNotice.set(`Enter ${session.confirmCode} on the page that opened in your browser to finish signing in.`)
     pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
         stopPolling()
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
+        showProfile(res.profile)
         formNotice.set(`Connected to ${res.profile.name}`)
         activeSection.set('overview')
         await refresh()
@@ -279,40 +331,25 @@ async function beginConnect(): Promise<void> {
   }
 }
 
-let autoRefreshTimer: ReturnType<typeof useInterval> | null = null
+let autoRefreshTimer: ReturnType<typeof useTimeout> | null = null
 
 function openSettings(pane = 'workspaces'): void {
   if (!openCommsSettings(pane))
     activeSection.set('settings')
 }
 
-function resetAutoRefreshTimer(): void {
-  if (autoRefreshTimer) {
-    autoRefreshTimer.pause()
-    autoRefreshTimer = null
-  }
+/** The next automatic refresh. A rejected key is not tried again until it is replaced. */
+function scheduleRefresh(): void {
+  autoRefreshTimer?.stop()
+  autoRefreshTimer = null
   const sec = getRefreshIntervalSec()
-  if (sec > 0) {
-    autoRefreshTimer = useInterval(() => {
-      if (profile() && !loading())
-        void refresh()
-    }, sec * 1000)
-  }
+  if (sec > 0 && profile() && !keyRejected())
+    autoRefreshTimer = useTimeout(() => void refresh(), refreshDelay(sec, failures) * 1000)
 }
 
 async function syncAndRefresh(forceRescan = false): Promise<void> {
-  const { store } = await syncLocalCommsProjects(forceRescan)
-  profiles.set(store.profiles)
-  const nextActive = activeProfile()
-  const changed = nextActive?.id !== profile()?.id
-  profile.set(nextActive)
-  if (changed) {
-    selectedSend.set(null)
-    selectedDomain.set(null)
-  }
-  resetAutoRefreshTimer()
-  if (nextActive)
-    await refresh()
+  await syncLocalCommsProjects(forceRescan)
+  await refresh()
 }
 
 function toggleSwitcher(): void {
@@ -330,10 +367,6 @@ function chooseProfile(id: string): void {
   const picked = selectProfile(id)
   if (!picked)
     return
-  profile.set(picked)
-  profiles.set(loadProfiles().profiles)
-  selectedSend.set(null)
-  selectedDomain.set(null)
   switcherOpen.set(false)
   projectSearch.set('')
   void refresh()
@@ -341,14 +374,8 @@ function chooseProfile(id: string): void {
 
 function disconnectProfile(id: string): void {
   removeProfile(id)
-  selectedSend.set(null)
-  selectedDomain.set(null)
-  profile.set(activeProfile())
-  profiles.set(loadProfiles().profiles)
-  if (profile())
-    void refresh()
+  void refresh()
 }
-
 
 
 // Claimed either way, so a later remount never replays it. The shared splash
@@ -380,7 +407,7 @@ const splash = derived(() => computeLaunchSplashVisuals({
   glyphs: _splashGlyphs,
   stageWidth: 289,
 }))
-const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas))
+const dashboardShellStyle = derived(() => splash().dashboardStyle(canvasStyle()))
 onMount(() => {
   if (_splashPhase() === 'done')
     return
@@ -442,42 +469,47 @@ onMount(() => {
     }
   })
   const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
-  const stopScheme = onDesktopScheme((next) => {
-    scheme.set(next)
-    themeId.set(selectedTheme(next))
+  const stopScheme = onDesktopScheme(next => systemScheme.set(next))
+  const stopLinks = onDesktopOpenURL((link) => {
+    const section = sectionOfLink(link)
+    if (section === 'settings')
+      openSettings()
+    else if (section)
+      activeSection.set(section)
   })
+  void setNativeAppearance(appearanceMode())
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'commshq:theme') {
-      if (typeof msg.id === 'string' && msg.scheme === scheme())
-        themeId.set(msg.id)
+      if (typeof msg.id === 'string') {
+        if (msg.scheme === 'dark')
+          darkThemeId.set(msg.id)
+        else
+          lightThemeId.set(msg.id)
+      }
+      if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
+        appearanceMode.set(msg.appearanceMode)
+      if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
+        shortcutHintMode.set(msg.shortcutHintMode)
+      if (typeof msg.compactSidebar === 'boolean')
+        compactSidebar.set(msg.compactSidebar)
+      if (typeof msg.tintWindow === 'boolean')
+        tintWindow.set(msg.tintWindow)
       if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
         iconMode.set(msg.iconMode)
     }
-    if (msg.type === 'hq:sync') {
-      const store = loadProfiles()
-      profiles.set(store.profiles)
-      const nextActive = activeProfile()
-      const changed = nextActive?.id !== profile()?.id
-      profile.set(nextActive)
-      if (changed) {
-        selectedSend.set(null)
-        selectedDomain.set(null)
-      }
-      resetAutoRefreshTimer()
-      if (nextActive)
-        void refresh()
-    }
+    if (msg.type === 'hq:sync')
+      void refresh()
   })
   void syncAndRefresh(false)
   return () => {
     stopPolling()
     stopModifiers()
     stopScheme()
+    stopLinks()
     stopUpdates()
     stopCommands()
     stopMessages()
-    if (autoRefreshTimer)
-      autoRefreshTimer.pause()
+    autoRefreshTimer?.stop()
   }
 })
 </script>
@@ -493,13 +525,15 @@ onMount(() => {
             testID="project-switcher"
             class="flex-row items-center gap-[8px] h-[36px] px-[10px] rounded-[10px] border"
             :style="theme().card"
+            :accessibilityLabel="profile() ? 'Switch project, ' + profileName() + ' is open' : 'Connect a project'"
+            :accessibilityState="{ expanded: switcherOpen() }"
             @click="toggleSwitcher()"
           >
             <View class="w-[20px] h-[20px] rounded-[6px] items-center justify-center" :style="theme().tint">
               <Icon symbol="folder.fill" class="w-[11px] h-[11px]" :style="theme().link" />
             </View>
             <Text class="flex-1 text-[12px] font-semibold" :style="theme().text" :numberOfLines="1" :text="profile() ? profileName() : 'Connect Project'" />
-            <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘K'" />
+            <Text :if="showShortcutHints()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘K'" />
             <Icon :symbol="switcherOpen() ? 'chevron.up' : 'chevron.up.chevron.down'" class="w-[10px] h-[10px]" :style="theme().caption" />
           </Pressable>
 
@@ -514,10 +548,11 @@ onMount(() => {
                 :bordered="false"
                 :autoFocus="true"
                 placeholder="Switch project..."
+                accessibilityLabel="Find a project"
                 :value="projectSearch()"
                 @input="projectSearch.set(readEventText($event))"
               />
-              <Pressable :if="projectSearch().length > 0" class="w-[16px] h-[16px] rounded-full items-center justify-center" :style="theme().button" @click="projectSearch.set('')">
+              <Pressable :if="projectSearch().length > 0" accessibilityLabel="Clear project search" class="w-[16px] h-[16px] rounded-full items-center justify-center" :style="theme().button" @click="projectSearch.set('')">
                 <Icon symbol="xmark" class="w-[8px] h-[8px]" :style="theme().text" />
               </Pressable>
             </View>
@@ -525,10 +560,12 @@ onMount(() => {
             <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
               <View class="flex-col gap-[2px]">
                 <Pressable
+                  :accessibilityLabel="item.name + ', ' + sourceLabel(item.source)"
                   :for="item in filteredProfiles()"
                   :key="item.id"
                   class="flex-row items-center gap-[8px] h-[30px] px-[8px] rounded-[7px]"
                   :style="profile()?.id === item.id ? theme().selection : theme().plain"
+                  :accessibilityState="{ selected: profile()?.id === item.id }"
                   @click="chooseProfile(item.id)"
                 >
                   <Icon :if="profile()?.id === item.id" symbol="checkmark" class="w-[10px] h-[10px]" :style="theme().good" />
@@ -546,6 +583,7 @@ onMount(() => {
 
             <View class="h-[1px] my-[6px]" :style="theme().track" />
             <Pressable
+              :accessibilityLabel="'Manage Projects…'"
               class="flex-row items-center gap-[6px] h-[28px] px-[8px] rounded-[7px]"
               :style="theme().plain"
               @click="switcherOpen.set(false); projectSearch.set(''); openSettings('workspaces')"
@@ -557,13 +595,15 @@ onMount(() => {
         </View>
         <DesktopSidebarItem
           testID="nav-overview"
-          class="h-[34px]"
+          :class="rowHeight()"
+          accessibilityLabel="Overview"
+          :accessibilityState="{ selected: activeSection() === 'overview' }"
           :style="activeSection() === 'overview' ? theme().selection : theme().plain"
           @click="switcherOpen.set(false); activeSection.set('overview')"
         >
           <SidebarIcon id="overview" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'overview'" />
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
-          <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
+          <Text :if="showShortcutHints()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
         </DesktopSidebarItem>
 
         <View class="h-[1px] my-[10px] mx-[4px]" :style="theme().track" />
@@ -571,7 +611,9 @@ onMount(() => {
         <DesktopSidebarList>
           <DesktopSidebarItem
             testID="nav-sends"
-            class="h-[34px]"
+            :class="rowHeight()"
+            accessibilityLabel="Sends"
+            :accessibilityState="{ selected: activeSection() === 'sends' }"
             :style="activeSection() === 'sends' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('sends')"
           >
@@ -580,12 +622,14 @@ onMount(() => {
             <View :if="summary().recentSends.length > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(summary().recentSends.length)" />
             </View>
-            <Text :if="commandHeld() && (summary().recentSends.length === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘2'" />
+            <Text :if="showShortcutHints() && (summary().recentSends.length === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘2'" />
           </DesktopSidebarItem>
 
           <DesktopSidebarItem
             testID="nav-domains"
-            class="h-[34px]"
+            :class="rowHeight()"
+            accessibilityLabel="Domains"
+            :accessibilityState="{ selected: activeSection() === 'domains' }"
             :style="activeSection() === 'domains' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('domains')"
           >
@@ -594,18 +638,20 @@ onMount(() => {
             <View :if="pendingDomainCount() > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(pendingDomainCount())" />
             </View>
-            <Text :if="commandHeld() && (pendingDomainCount() === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘3'" />
+            <Text :if="showShortcutHints() && (pendingDomainCount() === 0)" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘3'" />
           </DesktopSidebarItem>
 
           <DesktopSidebarItem
             testID="nav-quotas"
-            class="h-[34px]"
+            :class="rowHeight()"
+            accessibilityLabel="Quotas"
+            :accessibilityState="{ selected: activeSection() === 'quotas' }"
             :style="activeSection() === 'quotas' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('quotas')"
           >
             <SidebarIcon id="quotas" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'quotas'" />
             <DesktopSidebarLabel :style="activeSection() === 'quotas' ? theme().text : theme().sidebarText" :text="'Quotas'" />
-            <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
+            <Text :if="showShortcutHints()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
           </DesktopSidebarItem>
         </DesktopSidebarList>
       </View>
@@ -615,6 +661,7 @@ onMount(() => {
         <DesktopSidebarItem
           class="h-[32px]"
           :style="activeSection() === 'settings' ? theme().selection : theme().plain"
+          :accessibilityLabel="hasPendingUpdate() ? 'Settings, an update is ready' : 'Settings'"
           @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')"
         >
           <View class="w-[22px] items-center justify-center">
@@ -622,18 +669,18 @@ onMount(() => {
           </View>
           <DesktopSidebarLabel :style="theme().sidebarText" :text="'Settings'" />
           <View :if="hasPendingUpdate()" class="w-[7px] h-[7px] rounded-full" :style="theme().dotWarning" />
-          <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘,'" />
+          <Text :if="showShortcutHints()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘,'" />
         </DesktopSidebarItem>
 
         <View class="h-[1px] mx-[4px]" :style="theme().track" />
 
-        <Pressable class="flex-col gap-[6px] p-[10px] rounded-[10px] border" :style="theme().card" @click="openSettings('workspaces')">
+        <Pressable class="flex-col gap-[6px] p-[10px] rounded-[10px] border" :style="theme().card" :accessibilityLabel="profile() ? profileName() + ', ' + primaryQuota().label + ' ' + primaryQuota().value + '. Manage workspaces' : 'Connect a workspace'" @click="openSettings('workspaces')">
           <View class="flex-row items-center justify-between gap-[6px]">
             <Text class="flex-1 text-[11px] font-semibold" :style="theme().text" :numberOfLines="1" :text="profileName()" />
             <Text class="text-[10px]" :style="theme().secondary" :text="profile() ? primaryQuota().value : 'Offline'" />
           </View>
           <View class="h-[4px] rounded-full overflow-hidden" :style="theme().track">
-            <View class="h-[4px] rounded-full" :style="{ backgroundColor: theme().accentSolid, width: (profile() ? Math.max(8, primaryQuota().pct) : 0) + '%' }" />
+            <View class="h-[4px] rounded-full" :style="{ backgroundColor: theme().accentSolid, width: (profile() ? primaryQuota().pct : 0) + '%' }" />
           </View>
         </Pressable>
 
@@ -650,11 +697,11 @@ onMount(() => {
       <Text class="text-[12px] font-medium" :style="theme().secondary" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'CommsHQ'" />
       <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Overview'" />
       <View class="flex-row items-center gap-[8px]">
-        <Pressable :if="profile()" class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-full border" :style="theme().button" @click="refresh()">
+        <Pressable :accessibilityLabel="loading() ? 'Syncing' : 'Refresh'" :if="profile()" class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-full border" :style="theme().button" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" :style="theme().text" />
           <Text class="text-[12px] font-medium" :style="theme().text" :text="loading() ? 'Syncing' : 'Refresh'" />
         </Pressable>
-        <Pressable class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-full border" :style="theme().button" @click="openExternalUrl(profileDashboardUrl())">
+        <Pressable :accessibilityLabel="'Web'" class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-full border" :style="theme().button" @click="openExternalUrl(profileDashboardUrl())">
           <Icon symbol="safari" class="w-[12px] h-[12px]" :style="theme().text" />
           <Text class="text-[12px] font-medium text-center" :style="theme().text" :text="'Web'" />
         </Pressable>
@@ -665,7 +712,7 @@ onMount(() => {
       <View class="flex-col gap-[24px] px-[32px] pt-[12px] pb-[32px]">
         <View :if="errorText()" class="flex-row items-center justify-between p-[12px] rounded-[12px] border" :style="theme().dangerTint">
           <Text class="text-[12px] flex-1" :style="theme().alert" :text="errorText()" />
-          <Pressable class="px-[10px] py-[4px] rounded-full border" :style="theme().button" @click="openSettings('workspaces')">
+          <Pressable :accessibilityLabel="'Settings'" class="px-[10px] py-[4px] rounded-full border" :style="theme().button" @click="openSettings('workspaces')">
             <Text class="text-[11px] font-semibold" :style="theme().text" :text="'Settings'" />
           </Pressable>
         </View>
@@ -681,11 +728,11 @@ onMount(() => {
               <Text class="text-[14px] text-center" :style="theme().secondary" :text="'Monitor transactional email delivery, domain verification, and audience health natively.'" />
             </View>
             <View class="flex-row items-center gap-[12px] pt-[4px]">
-              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full" :style="theme().primary" @click="beginConnect()">
+              <Pressable :accessibilityLabel="'Sign In with Browser'" class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full" :style="theme().primary" @click="beginConnect()">
                 <Icon symbol="safari.fill" class="w-[15px] h-[15px]" :style="theme().onPrimary" />
                 <Text class="text-[13px] font-bold" :style="theme().onPrimary" :text="'Sign In with Browser'" />
               </Pressable>
-              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[18px] rounded-full border" :style="theme().card" @click="showQuickKey.set(!showQuickKey())">
+              <Pressable :accessibilityLabel="'Enter Read Key'" class="flex-row items-center gap-[8px] h-[40px] px-[18px] rounded-full border" :style="theme().card" @click="showQuickKey.set(!showQuickKey())">
                 <Icon symbol="key.fill" class="w-[14px] h-[14px]" :style="theme().text" />
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Enter Read Key'" />
               </Pressable>
@@ -699,17 +746,17 @@ onMount(() => {
               <Text class="text-[14px] font-semibold" :style="theme().text" :text="'Quick Connect with Read Key'" />
               <View class="flex-col gap-[4px]">
                 <Text class="text-[11px]" :style="theme().secondary" :text="'Host URL'" />
-                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" :style="theme().field" placeholder="https://commshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" :style="theme().field" placeholder="https://commshq.org" accessibilityLabel="Host URL" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
               </View>
               <View class="flex-col gap-[4px]">
                 <Text class="text-[11px]" :style="theme().secondary" :text="'Read Key'" />
-                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" :style="theme().field" placeholder="chq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" :style="theme().field" placeholder="chq_read_..." :secure="true" accessibilityLabel="Read key" :value="formKey()" @input="formKey.set(readEventText($event))" />
               </View>
               <View class="flex-row justify-end gap-[8px] pt-[4px]">
-                <Pressable class="h-[34px] px-[14px] rounded-full items-center justify-center border" :style="theme().button" @click="showQuickKey.set(false)">
+                <Pressable :accessibilityLabel="'Cancel'" class="h-[34px] px-[14px] rounded-full items-center justify-center border" :style="theme().button" @click="showQuickKey.set(false)">
                   <Text class="text-[12px] font-semibold" :style="theme().text" :text="'Cancel'" />
                 </Pressable>
-                <Pressable class="h-[34px] px-[16px] rounded-full items-center justify-center" :style="theme().primary" @click="saveManualKey()">
+                <Pressable :accessibilityLabel="'Connect Workspace'" class="h-[34px] px-[16px] rounded-full items-center justify-center" :style="theme().primary" @click="saveManualKey()">
                   <Text class="text-[12px] font-bold" :style="theme().onPrimary" :text="'Connect Workspace'" />
                 </Pressable>
               </View>
@@ -717,7 +764,7 @@ onMount(() => {
           </View>
 
           <View class="flex-row gap-[14px] pt-[8px]">
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
+            <Pressable :accessibilityLabel="'Delivery Activity' + ', ' + 'Track sent, delivered, bounced, and suppressed messages with live inspection.'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Delivery Activity'" />
                 <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
@@ -727,7 +774,7 @@ onMount(() => {
               <Text class="text-[12px] pt-[12px]" :style="theme().secondary" :text="'Track sent, delivered, bounced, and suppressed messages with live inspection.'" />
             </Pressable>
 
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
+            <Pressable :accessibilityLabel="'Sending Domains' + ', ' + 'Verify SPF, DKIM, and sending authentication across every domain.'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Sending Domains'" />
                 <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
@@ -737,7 +784,7 @@ onMount(() => {
               <Text class="text-[12px] pt-[12px]" :style="theme().secondary" :text="'Verify SPF, DKIM, and sending authentication across every domain.'" />
             </Pressable>
 
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
+            <Pressable :accessibilityLabel="'Plan Quotas' + ', ' + 'Keep an eye on monthly email volume, contacts, and workspace allowances.'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
               <View class="flex-row items-center justify-between">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="'Plan Quotas'" />
                 <View class="w-[36px] h-[36px] rounded-full items-center justify-center" :style="theme().tint">
@@ -753,32 +800,32 @@ onMount(() => {
         <View :if="profile()" class="flex-col gap-[24px]">
           <View class="flex-row items-center gap-[28px] pt-[6px]">
             <View class="w-[132px] h-[132px] rounded-full items-center justify-center gap-[2px] border-[10px]" :style="{ backgroundColor: theme().card.backgroundColor, borderColor: theme().accentSolid }">
-              <Text class="text-[32px] font-bold text-center" :style="theme().text" :text="deliveryScore() + '%'" />
-              <Text class="text-[9px] font-bold text-center" :style="theme().secondary" :text="deliveryLabel()" />
+              <Text class="text-[32px] font-bold text-center" :style="theme().text" :text="delivery().value" />
+              <Text class="text-[9px] font-bold text-center" :style="theme().secondary" :text="delivery().label" />
             </View>
             <View class="flex-1 flex-col gap-[10px]">
-              <Text class="text-[28px] font-bold" :style="theme().text" :text="formatCount(summary().delivered) + ' messages delivered cleanly'" />
+              <Text class="text-[28px] font-bold" :style="theme().text" :text="figure(summary().delivered) + ' messages delivered'" />
               <Text class="text-[13px]" :style="theme().secondary" :text="'Delivery telemetry, verified sending domains, and audience totals synced from ' + profileHost() + '.'" />
               <View class="flex-row items-center gap-[8px] pt-[2px]">
                 <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" :style="theme().tint">
                   <Icon symbol="paperplane.fill" class="w-[11px] h-[11px]" :style="theme().link" />
-                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="formatCount(summary().sent) + ' sent'" />
+                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="figure(summary().sent) + ' sent'" />
                 </View>
                 <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" :style="theme().tint">
                   <Icon symbol="checkmark.shield.fill" class="w-[11px] h-[11px]" :style="theme().good" />
-                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="verifiedDomainCount() + ' verified domains'" />
+                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="figure(verifiedDomainCount()) + ' verified domains'" />
                 </View>
                 <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" :style="theme().tint">
                   <Icon symbol="person.2.fill" class="w-[11px] h-[11px]" :style="theme().link" />
-                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="formatCount(summary().activeContacts) + ' active contacts'" />
+                  <Text class="text-[11px] font-medium text-center" :style="theme().text" :text="figure(summary().activeContacts) + ' active contacts'" />
                 </View>
               </View>
               <View class="flex-row items-center gap-[10px] pt-[4px]">
-                <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[16px] rounded-full" :style="theme().primary" @click="switcherOpen.set(false); activeSection.set('sends')">
+                <Pressable :accessibilityLabel="'Inspect Sends'" class="flex-row items-center justify-center gap-[6px] h-[34px] px-[16px] rounded-full" :style="theme().primary" @click="switcherOpen.set(false); activeSection.set('sends')">
                   <Icon symbol="paperplane.fill" class="w-[13px] h-[13px]" :style="theme().onPrimary" />
                   <Text class="text-[12px] font-bold text-center" :style="theme().onPrimary" :text="'Inspect Sends'" />
                 </Pressable>
-                <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[14px] rounded-full border" :style="theme().button" @click="openExternalUrl(profileDashboardUrl())">
+                <Pressable :accessibilityLabel="'Open Web Dashboard'" class="flex-row items-center justify-center gap-[6px] h-[34px] px-[14px] rounded-full border" :style="theme().button" @click="openExternalUrl(profileDashboardUrl())">
                   <Icon symbol="safari" class="w-[13px] h-[13px]" :style="theme().text" />
                   <Text class="text-[12px] font-semibold text-center" :style="theme().text" :text="'Open Web Dashboard'" />
                 </Pressable>
@@ -788,7 +835,7 @@ onMount(() => {
 
           <View class="flex-col gap-[14px]">
             <View class="flex-row gap-[14px]">
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
+              <Pressable :accessibilityLabel="'Sent & Delivered' + ', ' + figure(summary().sent) + ', ' + (figure(summary().bounced) + ' bounced · ' + figure(summary().suppressed) + ' suppressed') + ', ' + 'Review'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
                     <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
@@ -802,8 +849,8 @@ onMount(() => {
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
                   <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" :style="theme().text" :text="formatCount(summary().sent)" />
-                    <Text class="text-[12px]" :style="theme().secondary" :text="formatCount(summary().bounced) + ' bounced · ' + formatCount(summary().suppressed) + ' suppressed'" />
+                    <Text class="text-[26px] font-bold" :style="theme().text" :text="figure(summary().sent)" />
+                    <Text class="text-[12px]" :style="theme().secondary" :text="figure(summary().bounced) + ' bounced · ' + figure(summary().suppressed) + ' suppressed'" />
                   </View>
                   <View class="h-[24px] px-[12px] rounded-full items-center justify-center" :style="theme().tint">
                     <Text class="text-[11px] font-semibold text-center" :style="theme().link" :text="'Review'" />
@@ -811,7 +858,7 @@ onMount(() => {
                 </View>
               </Pressable>
 
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
+              <Pressable :accessibilityLabel="'Sending Domains' + ', ' + (figure(verifiedDomainCount()) + ' / ' + figure(summary().domains.length)) + ', ' + 'verified DNS domains' + ', ' + 'Manage'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('domains')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
                     <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
@@ -825,7 +872,7 @@ onMount(() => {
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
                   <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" :style="theme().text" :text="verifiedDomainCount() + ' / ' + summary().domains.length" />
+                    <Text class="text-[26px] font-bold" :style="theme().text" :text="figure(verifiedDomainCount()) + ' / ' + figure(summary().domains.length)" />
                     <Text class="text-[12px]" :style="theme().secondary" :text="'verified DNS domains'" />
                   </View>
                   <View class="h-[24px] px-[12px] rounded-full items-center justify-center" :style="theme().tint">
@@ -836,7 +883,7 @@ onMount(() => {
             </View>
 
             <View class="flex-row gap-[14px]">
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('sends')">
+              <Pressable :accessibilityLabel="'Audience' + ', ' + figure(summary().contacts) + ', ' + (figure(summary().activeContacts) + ' active subscribers') + ', ' + 'Open'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="openExternalUrl(profileDashboardUrl() + '/audience')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
                     <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
@@ -850,8 +897,8 @@ onMount(() => {
                 </View>
                 <View class="flex-row items-end justify-between pt-[16px]">
                   <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" :style="theme().text" :text="formatCount(summary().contacts)" />
-                    <Text class="text-[12px]" :style="theme().secondary" :text="formatCount(summary().activeContacts) + ' active subscribers'" />
+                    <Text class="text-[26px] font-bold" :style="theme().text" :text="figure(summary().contacts)" />
+                    <Text class="text-[12px]" :style="theme().secondary" :text="figure(summary().activeContacts) + ' active subscribers'" />
                   </View>
                   <View class="h-[24px] px-[12px] rounded-full items-center justify-center" :style="theme().tint">
                     <Text class="text-[11px] font-semibold text-center" :style="theme().link" :text="'Open'" />
@@ -859,7 +906,7 @@ onMount(() => {
                 </View>
               </Pressable>
 
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
+              <Pressable :accessibilityLabel="'Usage & Quotas' + ', ' + primaryQuota().value + ', ' + primaryQuota().label + ', ' + 'Meters'" class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" :style="theme().card" @click="switcherOpen.set(false); activeSection.set('quotas')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row items-center gap-[8px]">
                     <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center" :style="theme().tint">
@@ -887,12 +934,13 @@ onMount(() => {
           <View class="flex-col gap-[8px] p-[18px] rounded-[18px] border" :style="theme().card">
             <View class="flex-row items-center justify-between pb-[4px]">
               <Text class="text-[14px] font-semibold" :style="theme().text" :text="'Recent Sends'" />
-              <Pressable class="h-[24px] px-[12px] rounded-full items-center justify-center" :style="theme().button" @click="switcherOpen.set(false); activeSection.set('sends')">
+              <Pressable :accessibilityLabel="'View All'" class="h-[24px] px-[12px] rounded-full items-center justify-center" :style="theme().button" @click="switcherOpen.set(false); activeSection.set('sends')">
                 <Text class="text-[11px] font-semibold text-center" :style="theme().text" :text="'View All'" />
               </Pressable>
             </View>
-            <Text :if="summary().recentSends.length === 0" class="text-[13px] py-[12px]" :style="theme().secondary" :text="'No recent sends recorded yet.'" />
+            <Text :if="summary().recentSends.length === 0" class="text-[13px] py-[12px]" :style="theme().secondary" :text="report() ? 'No recent sends recorded yet.' : (loading() ? 'Loading recent sends.' : 'Recent sends are not loaded.')" />
             <Pressable
+              :accessibilityLabel="(send.subject || '(No subject)') + ', ' + (send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')) + ', ' + statusLabel(send.status)"
               :for="send in summary().recentSends.slice(0, 5)"
               :key="send.id"
               class="flex-row items-center justify-between py-[10px] px-[10px] rounded-[10px]"
@@ -900,9 +948,9 @@ onMount(() => {
             >
               <View class="flex-col flex-1 min-w-0 pr-[12px]">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :numberOfLines="1" :text="send.subject || '(No subject)'" />
-                <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + ' recipients'" />
+                <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')" />
               </View>
-              <Text class="text-[12px] font-semibold" :style="theme().text" :text="send.status" />
+              <Text class="text-[12px] font-semibold" :style="toneText(statusTone(send.status))" :text="statusLabel(send.status)" />
             </Pressable>
           </View>
         </View>
@@ -920,11 +968,11 @@ onMount(() => {
       </View>
       <View class="flex-row items-center gap-[8px]">
         <Text :if="fetchedAt()" class="text-[11px]" :style="theme().secondary" :text="'Synced ' + fetchedAt()" />
-        <Pressable :if="profile()" class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" :style="theme().line" @click="refresh()">
+        <Pressable :accessibilityLabel="loading() ? 'Syncing...' : 'Refresh'" :if="profile()" class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" :style="theme().line" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" :style="'color: ' + activeTheme().accent" />
           <Text class="text-[12px] font-medium text-center" :style="theme().text" :text="loading() ? 'Syncing...' : 'Refresh'" />
         </Pressable>
-        <Pressable class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" :style="theme().line" @click="openExternalUrl(profile()?.url || DEFAULT_COMMS_URL)">
+        <Pressable :accessibilityLabel="'Web'" class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" :style="theme().line" @click="openExternalUrl(profile()?.url || DEFAULT_COMMS_URL)">
           <Icon symbol="safari" class="w-[12px] h-[12px]" :style="theme().secondary" />
           <Text class="text-[12px] font-medium text-center" :style="theme().text" :text="'Web'" />
         </Pressable>
@@ -935,20 +983,20 @@ onMount(() => {
     <View :if="activeSection() === 'sends'" class="flex-1 flex-col min-h-0">
       <View class="px-[20px] py-[12px] flex-row items-center justify-between gap-[12px] border-b shrink-0" :style="theme().line">
         <View class="flex-row items-center gap-[6px]">
-          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'all' ? theme().primary : theme().button" @click="sendFilter.set('all')">
+          <Pressable :accessibilityLabel="'All (' + summary().recentSends.length + ')'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'all' ? theme().primary : theme().button" :accessibilityState="{ selected: sendFilter() === 'all' }" @click="sendFilter.set('all')">
             <Text class="text-[12px] font-semibold text-center" :style="sendFilter() === 'all' ? theme().onPrimary : theme().text" :text="'All (' + summary().recentSends.length + ')'" />
           </Pressable>
-          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'delivered' ? theme().primary : theme().button" @click="sendFilter.set('delivered')">
+          <Pressable :accessibilityLabel="'Delivered'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'delivered' ? theme().primary : theme().button" :accessibilityState="{ selected: sendFilter() === 'delivered' }" @click="sendFilter.set('delivered')">
             <Text class="text-[12px] font-semibold text-center" :style="sendFilter() === 'delivered' ? theme().onPrimary : theme().text" :text="'Delivered'" />
           </Pressable>
-          <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'bounced' ? theme().primary : theme().button" @click="sendFilter.set('bounced')">
+          <Pressable :accessibilityLabel="'Bounced'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="sendFilter() === 'bounced' ? theme().primary : theme().button" :accessibilityState="{ selected: sendFilter() === 'bounced' }" @click="sendFilter.set('bounced')">
             <Text class="text-[12px] font-semibold text-center" :style="sendFilter() === 'bounced' ? theme().onPrimary : theme().text" :text="'Bounced'" />
           </Pressable>
         </View>
         <View class="flex-row items-center gap-[6px] w-[256px] h-[30px] px-[10px] rounded-[8px] border" :style="theme().card">
           <Icon symbol="magnifyingglass" class="w-[12px] h-[12px]" :style="theme().secondary" />
-          <TextInput class="flex-1 h-[20px] text-[12px]" :bordered="false" placeholder="Search subject or sender..." :value="sendSearch()" @input="sendSearch.set(readEventText($event))" />
-          <Pressable :if="sendSearch().length > 0" class="w-[16px] h-[16px] rounded-full items-center justify-center" style="background-color: #80808028" @click="sendSearch.set('')">
+          <TextInput class="flex-1 h-[20px] text-[12px]" :bordered="false" placeholder="Search subject or sender..." accessibilityLabel="Search sends" :value="sendSearch()" @input="sendSearch.set(readEventText($event))" />
+          <Pressable :if="sendSearch().length > 0" accessibilityLabel="Clear search" class="w-[16px] h-[16px] rounded-full items-center justify-center" style="background-color: #80808028" @click="sendSearch.set('')">
             <Icon symbol="xmark" class="w-[8px] h-[8px]" :style="theme().secondary" />
           </Pressable>
         </View>
@@ -959,21 +1007,23 @@ onMount(() => {
           <View class="flex-col p-[12px] gap-[4px]">
             <View :if="filteredSends().length === 0" class="items-center justify-center py-[48px] gap-[6px]">
               <Icon symbol="paperplane.fill" class="w-[28px] h-[28px]" style="color: #0284c7" />
-              <Text class="text-[14px] font-semibold text-center" :style="theme().text" :text="profile() ? 'No matching sends' : 'Connect CommsHQ in Settings'" />
+              <Text class="text-[14px] font-semibold text-center" :style="theme().text" :text="!profile() ? 'Connect CommsHQ in Settings' : !report() ? (loading() ? 'Loading sends' : 'Sends are not loaded') : summary().recentSends.length > 0 ? 'No matching sends' : 'Nothing sent yet'" />
             </View>
             <Pressable
+              :accessibilityLabel="(send.subject || '(No subject)') + ', ' + (send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')) + ', ' + statusLabel(send.status)"
               :for="send in filteredSends()"
               :key="send.id"
               class="flex-row items-center justify-between px-[12px] py-[10px] rounded-[10px]"
               :style="selectedSend()?.id === send.id ? 'background-color: #0284c71c' : 'background-color: transparent'"
+              :accessibilityState="{ selected: selectedSend()?.id === send.id }"
               @click="selectedSend.set(send)"
             >
               <View class="flex-col flex-1 min-w-0 pr-[12px] gap-[2px]">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :numberOfLines="1" :text="send.subject || '(No subject)'" />
-                <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + ' recipients'" />
+                <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')" />
               </View>
-              <View class="h-[22px] px-[9px] rounded-full items-center justify-center" style="background-color: #0284c718">
-                <Text class="text-[11px] font-semibold text-center" style="color: #0284c7" :text="send.status" />
+              <View class="h-[22px] px-[9px] rounded-full items-center justify-center" :style="toneTint(statusTone(send.status))">
+                <Text class="text-[11px] font-semibold text-center" :style="toneText(statusTone(send.status))" :text="statusLabel(send.status)" />
               </View>
             </Pressable>
           </View>
@@ -986,8 +1036,8 @@ onMount(() => {
           </View>
           <View :if="selectedSend()" class="flex-col gap-[12px]">
             <View class="flex-row items-center justify-between">
-              <View class="h-[22px] px-[9px] rounded-full items-center justify-center" style="background-color: #0284c71e">
-                <Text class="text-[11px] font-bold text-center" style="color: #0284c7" :text="selectedSendStatus()" />
+              <View class="h-[22px] px-[9px] rounded-full items-center justify-center" :style="toneTint(statusTone(selectedSend()?.status))">
+                <Text class="text-[11px] font-bold text-center" :style="toneText(statusTone(selectedSend()?.status))" :text="selectedSendStatus()" />
               </View>
               <Pressable accessibilityLabel="Close message details" tooltip="Close message details" @click="selectedSend.set(null)">
                 <Icon symbol="xmark" class="w-[12px] h-[12px]" :style="theme().secondary" />
@@ -1017,32 +1067,34 @@ onMount(() => {
     <!-- DOMAINS SECTION (Emerald Accent) -->
     <View :if="activeSection() === 'domains'" class="flex-1 flex-col min-h-0">
       <View class="px-[20px] py-[12px] flex-row items-center gap-[6px] border-b shrink-0" :style="theme().line">
-        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'all' ? theme().primary : theme().button" @click="domainFilter.set('all')">
+        <Pressable :accessibilityLabel="'All (' + summary().domains.length + ')'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'all' ? theme().primary : theme().button" :accessibilityState="{ selected: domainFilter() === 'all' }" @click="domainFilter.set('all')">
           <Text class="text-[12px] font-semibold text-center" :style="domainFilter() === 'all' ? theme().onPrimary : theme().text" :text="'All (' + summary().domains.length + ')'" />
         </Pressable>
-        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'verified' ? theme().primary : theme().button" @click="domainFilter.set('verified')">
+        <Pressable :accessibilityLabel="'Verified (' + verifiedDomainCount() + ')'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'verified' ? theme().primary : theme().button" :accessibilityState="{ selected: domainFilter() === 'verified' }" @click="domainFilter.set('verified')">
           <Text class="text-[12px] font-semibold text-center" :style="domainFilter() === 'verified' ? theme().onPrimary : theme().text" :text="'Verified (' + verifiedDomainCount() + ')'" />
         </Pressable>
-        <Pressable class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'pending' ? theme().primary : theme().button" @click="domainFilter.set('pending')">
+        <Pressable :accessibilityLabel="'Pending (' + pendingDomainCount() + ')'" class="px-[12px] h-[28px] rounded-full items-center justify-center border" :style="domainFilter() === 'pending' ? theme().primary : theme().button" :accessibilityState="{ selected: domainFilter() === 'pending' }" @click="domainFilter.set('pending')">
           <Text class="text-[12px] font-semibold text-center" :style="domainFilter() === 'pending' ? theme().onPrimary : theme().text" :text="'Pending (' + pendingDomainCount() + ')'" />
         </Pressable>
       </View>
       <View class="flex-1 flex-row min-h-0">
         <ScrollView class="flex-1">
           <View class="flex-col p-[12px] gap-[4px]">
-            <Text :if="filteredDomains().length === 0" class="p-[24px] text-[13px]" :style="theme().secondary" :text="'No domains configured yet.'" />
+            <Text :if="filteredDomains().length === 0" class="p-[24px] text-[13px]" :style="theme().secondary" :text="!profile() ? 'Connect CommsHQ in Settings' : !report() ? (loading() ? 'Loading domains.' : 'Domains are not loaded.') : summary().domains.length > 0 ? 'No domains match this filter.' : 'No domains configured yet.'" />
             <Pressable
+              :accessibilityLabel="d.domain + ', ' + statusLabel(d.status)"
               :for="d in filteredDomains()"
               :key="d.domain"
               class="flex-row items-center justify-between px-[12px] py-[12px] rounded-[10px]"
               :style="selectedDomain()?.domain === d.domain ? 'background-color: #0596691c' : 'background-color: transparent'"
+              :accessibilityState="{ selected: selectedDomain()?.domain === d.domain }"
               @click="selectedDomain.set(d)"
             >
               <View class="flex-row items-center gap-[10px]">
-                <View class="w-[8px] h-[8px] rounded-full" :style="d.status === 'verified' ? 'background-color: #059669' : 'background-color: #d97706'" />
+                <View class="w-[8px] h-[8px] rounded-full" :style="toneDot(statusTone(d.status))" />
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="d.domain" />
               </View>
-              <Text class="text-[12px] font-semibold" style="color: #059669" :text="d.status" />
+              <Text class="text-[12px] font-semibold" :style="toneText(statusTone(d.status))" :text="statusLabel(d.status)" />
             </Pressable>
           </View>
         </ScrollView>
@@ -1053,8 +1105,8 @@ onMount(() => {
           </View>
           <View :if="selectedDomain()" class="flex-col gap-[12px]">
             <Text class="text-[15px] font-bold" :style="theme().text" :text="selectedDomainName()" />
-            <View class="h-[22px] px-[9px] rounded-full self-start items-center justify-center" style="background-color: #0596691e">
-              <Text class="text-[11px] font-bold text-center" style="color: #059669" :text="selectedDomainStatus()" />
+            <View class="h-[22px] px-[9px] rounded-full self-start items-center justify-center" :style="toneTint(statusTone(selectedDomain()?.status))">
+              <Text class="text-[11px] font-bold text-center" :style="toneText(statusTone(selectedDomain()?.status))" :text="selectedDomainStatus()" />
             </View>
             <View class="p-[10px] rounded-[10px] border" :style="theme().card">
               <Text class="text-[10px]" :style="theme().secondary" :text="'VERIFIED AT'" />
@@ -1081,13 +1133,13 @@ onMount(() => {
           </View>
           <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" :style="theme().card">
             <Text class="text-[10px] font-bold tracking-wider" :style="theme().secondary" :text="'DELIVERY VOLUME'" />
-            <Text class="text-[16px] font-bold" style="color: #ea580c" :text="formatCount(summary().sent) + (summary().sent === 1 ? ' send' : ' sends')" />
-            <Text class="text-[11px]" :style="theme().secondary" :text="Math.round(summary().deliveryRate ?? 100) + '% delivery · ' + formatCount(summary().domains.filter(d => d.status === 'verified').length) + ' verified domains'" />
+            <Text class="text-[16px] font-bold" style="color: #ea580c" :text="figure(summary().sent) + (summary().sent === 1 ? ' send' : ' sends')" />
+            <Text class="text-[11px]" :style="theme().secondary" :text="(delivery().percent === null ? 'No delivery rate yet' : delivery().value + ' delivered') + ' · ' + figure(verifiedDomainCount()) + ' verified domains'" />
           </View>
           <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" :style="theme().card">
             <View class="flex-row items-center justify-between">
               <Text class="text-[10px] font-bold tracking-wider" :style="theme().secondary" :text="'SYNC SCHEDULE'" />
-              <Pressable @click="openSettings('general')">
+              <Pressable :accessibilityLabel="'Configure'" @click="openSettings('general')">
                 <Text class="text-[11px] font-semibold" style="color: #ea580c" :text="'Configure'" />
               </Pressable>
             </View>
@@ -1098,14 +1150,14 @@ onMount(() => {
 
         <View class="flex-col gap-[12px] p-[18px] rounded-[12px] border" :style="theme().card">
           <Text class="text-[15px] font-semibold" :style="theme().text" :text="'Workspace Quotas'" />
-          <Text :if="usage().length === 0" class="text-[13px]" :style="theme().secondary" :text="profile() ? 'No plan quota limits reported for this workspace yet. All ' + formatCount(summary().sent) + ' recent sends are within allowance.' : 'Connect a CommsHQ workspace to view usage meters.'" />
+          <Text :if="usage().length === 0" class="text-[13px]" :style="theme().secondary" :text="!profile() ? 'Connect a CommsHQ workspace to see its plan limits.' : !report() ? (loading() ? 'Loading plan limits.' : 'Plan limits are not loaded.') : 'No plan limits are reported for this workspace.'" />
           <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] py-[8px] border-t" :style="theme().line">
             <View class="flex-row items-center justify-between">
               <Text class="text-[13px] font-semibold" :style="theme().text" :text="m.label" />
-              <Text class="text-[12px] font-semibold" style="color: #ea580c" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+              <Text class="text-[12px] font-semibold" style="color: #ea580c" :text="meterText(m)" />
             </View>
-            <View class="h-[7px] rounded-full overflow-hidden" :style="{ backgroundColor: theme().terminalBackground }">
-              <View class="h-[7px] rounded-full" :style="'background-color: #ea580c; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+            <View :if="meterPercent(m) !== null" class="h-[7px] rounded-full overflow-hidden" :style="theme().track">
+              <View class="h-[7px] rounded-full" :style="{ backgroundColor: meterPercent(m) === 100 ? theme().alert.color : '#ea580c', width: meterPercent(m) + '%' }" />
             </View>
           </View>
         </View>
@@ -1118,11 +1170,11 @@ onMount(() => {
         <View class="flex-row items-center justify-between p-[18px] rounded-[12px] border" :style="theme().card">
           <View class="flex-col gap-[3px] flex-1 pr-[16px]">
             <Text class="text-[14px] font-semibold" :style="theme().text" :text="'Browser Sign-In'" />
-            <Text class="text-[12px]" :style="theme().secondary" :text="'Approve CommsHQ Desktop in your browser with one click, no keys to copy.'" />
+            <Text class="text-[12px]" :style="theme().secondary" :text="'Approve this Mac in your browser. No keys to copy.'" />
           </View>
-          <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #4f46e5" @click="beginConnect()">
+          <Pressable :accessibilityLabel="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #4f46e5" @click="beginConnect()">
             <Icon symbol="safari.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
+            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" />
           </Pressable>
         </View>
 
@@ -1131,20 +1183,20 @@ onMount(() => {
           <View class="flex-row gap-[12px]">
             <View class="flex-1 flex-col gap-[4px]">
               <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Host URL'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="https://commshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="https://commshq.org" accessibilityLabel="Host URL" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
             </View>
             <View class="flex-1 flex-col gap-[4px]">
               <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Display Label (optional)'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="Production Mail" :value="formName()" @input="formName.set(readEventText($event))" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="Production Mail" accessibilityLabel="Display label" :value="formName()" @input="formName.set(readEventText($event))" />
             </View>
           </View>
           <View class="flex-col gap-[4px]">
             <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Read Key'" />
-            <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="chq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+            <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="chq_read_..." :secure="true" accessibilityLabel="Read key" :value="formKey()" @input="formKey.set(readEventText($event))" />
           </View>
           <View class="flex-row items-center justify-between pt-[6px]">
             <Text class="text-[12px]" style="color: #4f46e5" :text="formNotice()" />
-            <Pressable class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #4f46e5" @click="saveManualKey()">
+            <Pressable :accessibilityLabel="'Save & Connect'" class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #4f46e5" @click="saveManualKey()">
               <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Save & Connect'" />
             </Pressable>
           </View>
@@ -1160,13 +1212,13 @@ onMount(() => {
                   <Text class="text-[10px] font-bold" style="color: #4f46e5" :text="'ACTIVE'" />
                 </View>
               </View>
-              <Text class="text-[11px]" :style="theme().secondary" :text="item.url + ' · ' + maskCommsKey(item.readKey)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="item.url + ' · ' + (item.readKey ? maskCommsKey(item.readKey) : 'Connect again to use it')" />
             </View>
             <View class="flex-row gap-[8px]">
-              <Pressable :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" :style="theme().line" @click="chooseProfile(item.id)">
+              <Pressable :accessibilityLabel="'Switch'" :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" :style="theme().line" @click="chooseProfile(item.id)">
                 <Text class="text-[12px] font-medium" :style="theme().text" :text="'Switch'" />
               </Pressable>
-              <Pressable class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #4f46e518" @click="disconnectProfile(item.id)">
+              <Pressable :accessibilityLabel="'Remove'" :if="isSavedProfile(item)" class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #4f46e518" @click="disconnectProfile(item.id)">
                 <Text class="text-[12px] font-medium" style="color: #4f46e5" :text="'Remove'" />
               </Pressable>
             </View>

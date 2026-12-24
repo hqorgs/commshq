@@ -4,12 +4,14 @@ import { activeProfile, fetchCommsDashboard, formatCount, triggerHaptic } from '
 
 const profile = state<CommsProfile | null>(activeProfile())
 const loading = state(false)
-const meters = state<CommsUsageMeter[]>([])
+const meters = state<CommsUsageMeter[] | null>(null)
 const errorText = state('')
 
 async function refresh(): Promise<void> {
   triggerHaptic('selection')
   const current = activeProfile()
+  if (current?.id !== profile()?.id)
+    meters.set(null)
   profile.set(current)
   if (!current)
     return
@@ -55,12 +57,12 @@ onMount(() => {
       <view class="p-4">
         <text class="text-sm text-neutral-500 dark:text-neutral-400">Connect a CommsHQ workspace in Settings to view quotas.</text>
       </view>
-    @elseif(meters().length === 0)
+    @elseif(!meters()?.length)
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">No usage meters reported yet.</text>
+        <text class="text-sm text-neutral-500 dark:text-neutral-400" :text="meters() ? 'No plan limits are reported for this workspace.' : (loading() ? 'Loading plan limits.' : 'Plan limits are not loaded.')"></text>
       </view>
     @else
-      @foreach(meters() as m)
+      @foreach(meters() ?? [] as m)
         <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
           <text class="font-medium text-sm text-neutral-900 dark:text-white" :text="m.label"></text>
           <text class="text-sm font-semibold text-teal-600 dark:text-teal-400" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)"></text>
