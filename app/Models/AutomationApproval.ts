@@ -9,7 +9,7 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useApi: { prefix: 'v1', uri: 'automation-approvals', routes: ['index', 'show', 'update'], middleware: ['auth', 'team'] },
+    useApi: { prefix: 'v1', uri: 'automation-approvals', routes: ['index', 'show'], middleware: ['auth', 'team'] },
   },
   attributes: {
     action: { required: true, fillable: false, validation: { rule: schema.string().max(100) }, factory: () => 'send_email' },
