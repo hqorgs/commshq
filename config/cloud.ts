@@ -83,6 +83,13 @@ export const tsCloud: TsCloudConfig = {
       // them an idempotent dispatch errors and the workers log a failure every
       // second. Every statement is IF NOT EXISTS, so it is safe on each deploy.
       //
+      // `migrate:align` next: it brings columns the database made long ago up
+      // to what the models say now. The first tables were made when text with
+      // no length became varchar(255), so a campaign or an email longer than
+      // that was refused, and no migration says so because the model snapshot
+      // already reads `text`. It only widens and adds, in one transaction, and
+      // does nothing once they agree.
+      //
       // `check-migrations` last: it fails unless every migration in this
       // release is applied and in effect. preStart runs before ts-cloud
       // switches the release live, so a failure keeps the previous release
@@ -91,6 +98,7 @@ export const tsCloud: TsCloudConfig = {
         'bun install --frozen-lockfile',
         'bun node_modules/@stacksjs/buddy/dist/cli.js migrate',
         'bun node_modules/@stacksjs/buddy/dist/cli.js queue:table',
+        'bun node_modules/@stacksjs/buddy/dist/cli.js migrate:align --apply --force',
         'bun scripts/check-migrations.ts',
       ],
       // `emails` is where mail.queue() and SendEmail go: the double opt-in
