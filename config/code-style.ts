@@ -71,6 +71,10 @@ const config: PickierOptions = {
     // user-typed sub-commands through to bun. Block it project-wide rather
     // than scattering per-file disables.
     'shell/no-eval': 'off',
+    // The severity Stacks sets for itself: its bundled dashboard templates are
+    // linted here too and still carry unkeyed loops. This app's own templates
+    // are held to it by tests/Unit/PlatformContracts.test.ts.
+    'stx/require-for-key': 'warn',
     // Model-driven migrations — define schemas in ./app/models and generate migrations via buddy
     'pickier/no-handrolled-migrations': 'error',
   },
