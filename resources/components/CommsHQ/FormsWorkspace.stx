@@ -1,9 +1,8 @@
 <script server>
 /* Fixed lists from the module, rendered here rather than looped in the
  * browser, so the selects are usable in the first paint. */
-import { FORM_KINDS, FORM_STATUSES } from '../../data/forms-query'
+import { FORM_STATUSES } from '../../data/forms-query'
 
-export const kindOptions = FORM_KINDS
 export const statusOptions = FORM_STATUSES
 </script>
 
@@ -68,7 +67,6 @@ const busyId = state(0)
 const addOpen = state(false)
 const addName = state('')
 const addSlug = state('')
-const addKind = state('inline')
 const addOptIn = state('double')
 const saving = state(false)
 const addError = state('')
@@ -361,7 +359,7 @@ async function saveSettings() {
 }
 
 async function addForm() {
-  const draft = { name: addName(), slug: addSlug(), kind: addKind(), doubleOptIn: addOptIn() !== 'single' }
+  const draft = { name: addName(), slug: addSlug(), doubleOptIn: addOptIn() !== 'single' }
   const problem = draftError(draft)
   if (problem) {
     addError.set(problem)
@@ -381,7 +379,6 @@ async function addForm() {
     if (response.status === 201 || response.ok) {
       addName.set('')
       addSlug.set('')
-      addKind.set('inline')
       addOptIn.set('double')
       addOpen.set(false)
       /* A draft would be hidden behind a filter for live forms. */
@@ -432,7 +429,7 @@ onMount(() => {
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-form-title">
       <h2 id="add-form-title" class="font-bold text-sm">Build a form</h2>
       <p class="mt-1 text-fg-muted text-xs">It is saved as a draft that asks for an email address. Choose what else it asks in its settings. It accepts no signups until you activate it.</p>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mt-4">
         <label class="block font-bold text-xs">
           Name
           <input x-model.trim="addName" type="text" autocomplete="off" maxlength="160" class="mt-1 field" placeholder="Newsletter signup">
@@ -440,14 +437,6 @@ onMount(() => {
         <label class="block font-bold text-xs">
           Address
           <input x-model.trim="addSlug" type="text" autocomplete="off" maxlength="120" class="mt-1 field" placeholder="Left blank, it follows the name">
-        </label>
-        <label class="block font-bold text-xs">
-          Kind
-          <select x-model="addKind" class="mt-1 field field-select">
-            @foreach(kindOptions as option)
-              <option value="{{ option.value }}">{{ option.label }}</option>
-            @endforeach
-          </select>
         </label>
         <label class="block font-bold text-xs">
           Confirmation
@@ -607,7 +596,7 @@ onMount(() => {
           <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ form.name }}</h3>
-              <p class="mt-0.5 text-fg-muted text-xs">{{ form.kindLabel }}, {{ form.statusLabel }}, {{ form.optInLabel }}</p>
+              <p class="mt-0.5 text-fg-muted text-xs">{{ form.statusLabel }}, {{ form.optInLabel }}</p>
               <p class="mt-0.5 text-fg-muted text-xs">{{ form.fieldsLabel }}. {{ form.originsLabel }}. Last changed {{ form.updatedLabel }}.</p>
               <p :if="form.submitPath" class="mt-2 break-all text-xs">Accepting signups at <code class="font-bold">{{ form.submitPath }}</code></p>
               <p :if="!form.submitPath" class="mt-2 text-fg-muted text-xs">Not accepting signups.</p>

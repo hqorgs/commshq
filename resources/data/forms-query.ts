@@ -36,23 +36,11 @@ export const FORM_NAME_MAX = 160
 export const FORM_SLUG_MAX = 120
 const SLUG_PATTERN = /^[a-z0-9-]+$/
 
-export const FORM_KINDS = [
-  { value: 'inline', label: 'Inline form' },
-  { value: 'popup', label: 'Popup' },
-  { value: 'landing_page', label: 'Landing page' },
-  { value: 'gated_resource', label: 'Gated resource' },
-] as const
-
 export const FORM_STATUSES = [
   { value: 'draft', label: 'Draft' },
   { value: 'active', label: 'Active' },
   { value: 'archived', label: 'Archived' },
 ] as const
-
-export function kindLabel(kind?: string | null): string {
-  const known = FORM_KINDS.find(item => item.value === kind)
-  return known ? known.label : (kind ? titleCase(String(kind)) : 'Unknown')
-}
 
 export function statusLabel(status?: string | null): string {
   const known = FORM_STATUSES.find(item => item.value === status)
@@ -160,7 +148,6 @@ export interface FormRow {
   uuid?: string | null
   name?: string | null
   slug?: string | null
-  kind?: string | null
   schema_document?: unknown
   double_opt_in?: boolean | number | null
   audience_id?: number | string | null
@@ -172,7 +159,6 @@ export interface FormView {
   id: number
   name: string
   slug: string
-  kindLabel: string
   status: string
   statusLabel: string
   optInLabel: string
@@ -196,7 +182,6 @@ export function toFormView(row: FormRow, locale?: string): FormView {
     id: row.id,
     name: (row.name || '').trim() || `Form ${row.id}`,
     slug: (row.slug || '').trim(),
-    kindLabel: kindLabel(row.kind),
     status,
     statusLabel: statusLabel(status),
     optInLabel: doubleOptIn ? 'Double opt-in' : 'Single opt-in',
@@ -250,14 +235,15 @@ export const STARTER_DOCUMENT = JSON.stringify({ fields: [{ name: 'email', type:
  * Always a draft. A form that accepted signups the instant it was created
  * would be live on the public endpoint before anyone had looked at it;
  * activating is a separate, deliberate step on the list. Double opt-in is on
- * unless it was explicitly turned off, matching the model's own default.
+ * unless it was explicitly turned off, matching the model's own default. The
+ * kind is always `inline`: the others the model names are served by nothing.
  */
 export function formPayload(draft: FormDraft): { name: string, slug: string, kind: string, schema_document: string, double_opt_in: boolean, status: 'draft' } {
   const name = (draft.name ?? '').trim()
   return {
     name,
     slug: (draft.slug ?? '').trim() || slugFor(name),
-    kind: FORM_KINDS.some(item => item.value === draft.kind) ? String(draft.kind) : 'inline',
+    kind: 'inline',
     schema_document: STARTER_DOCUMENT,
     double_opt_in: draft.doubleOptIn !== false,
     status: 'draft',

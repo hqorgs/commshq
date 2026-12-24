@@ -9,7 +9,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
   draftError,
-  FORM_KINDS,
   FORM_NAME_MAX,
   FORM_SLUG_MAX,
   formPayload,
@@ -17,7 +16,6 @@ import {
   FORMS_PER_PAGE,
   formsUrl,
   formUrl,
-  kindLabel,
   listErrorMessage,
   readDocument,
   saveErrorMessage,
@@ -113,7 +111,6 @@ describe('normalizing rows', () => {
 
   test('a form reads as what it is', () => {
     const view = toFormView(row, 'en-US')
-    expect(view.kindLabel).toBe('Inline form')
     expect(view.statusLabel).toBe('Active')
     expect(view.optInLabel).toBe('Double opt-in')
     expect(view.fieldsLabel).toBe('1 field')
@@ -128,8 +125,6 @@ describe('normalizing rows', () => {
   })
 
   test('labels fall back to the raw value rather than hiding it', () => {
-    expect(FORM_KINDS.map(item => item.value)).toEqual(['inline', 'popup', 'landing_page', 'gated_resource'])
-    expect(kindLabel('quiz')).toBe('Quiz')
     expect(statusLabel(null)).toBe('Unknown')
     expect(toFormView({ id: 9 }).name).toBe('Form 9')
     expect(toFormViews(null)).toEqual([])
@@ -147,8 +142,8 @@ describe('creating a form', () => {
 
   test('it is always created as a draft', () => {
     // An active form answers on the public endpoint the instant it exists.
-    const body = formPayload({ name: ' Newsletter signup ', kind: 'popup' })
-    expect(body).toEqual({ name: 'Newsletter signup', slug: 'newsletter-signup', kind: 'popup', schema_document: STARTER_DOCUMENT, double_opt_in: true, status: 'draft' })
+    const body = formPayload({ name: ' Newsletter signup ' })
+    expect(body).toEqual({ name: 'Newsletter signup', slug: 'newsletter-signup', kind: 'inline', schema_document: STARTER_DOCUMENT, double_opt_in: true, status: 'draft' })
     expect(formPayload({ name: 'X', status: 'active' } as never).status).toBe('draft')
   })
 
@@ -157,10 +152,9 @@ describe('creating a form', () => {
     expect(formPayload({ name: 'Newsletter', doubleOptIn: false }).double_opt_in).toBe(false)
   })
 
-  test('a typed address wins over the suggested one, and an unknown kind is inline', () => {
-    const body = formPayload({ name: 'Newsletter', slug: 'weekly', kind: 'quiz' })
+  test('a typed address wins over the suggested one', () => {
+    const body = formPayload({ name: 'Newsletter', slug: 'weekly' })
     expect(body.slug).toBe('weekly')
-    expect(body.kind).toBe('inline')
   })
 
   test('the starter document is one required email field', () => {
