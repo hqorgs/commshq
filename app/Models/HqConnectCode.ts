@@ -18,6 +18,8 @@ export default defineModel({
     status: { required: true, fillable: false, validation: { rule: schema.string().max(16) }, factory: () => 'pending' },
     sealedGrant: { required: false, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string() }, factory: () => null },
     claim: { required: false, fillable: false, hidden: true, validation: { rule: schema.string().max(36) }, factory: () => null },
+    // Wrong confirmation codes tried, kept here so a restart does not forget them.
+    failedAttempts: { required: true, fillable: false, default: 0, validation: { rule: schema.number().min(0) }, factory: () => 0 },
     // Milliseconds since the epoch, so a bigint column.
     expiresAt: { required: true, fillable: false, validation: { rule: schema.unix() }, factory: () => Date.now() },
   },
