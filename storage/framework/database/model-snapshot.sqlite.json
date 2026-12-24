@@ -3855,7 +3855,7 @@
           },
           {
             "name": "open_rate",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -3863,7 +3863,7 @@
           },
           {
             "name": "click_rate",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -3871,7 +3871,7 @@
           },
           {
             "name": "conversion_rate",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -5228,7 +5228,7 @@
           },
           {
             "name": "tax_rate",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -8274,7 +8274,7 @@
           },
           {
             "name": "latitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -8282,7 +8282,7 @@
           },
           {
             "name": "longitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -9097,7 +9097,8 @@
               "subscribed",
               "unsubscribed",
               "pending",
-              "bounced"
+              "bounced",
+              "complained"
             ],
             "enumTypeName": "email_list_subscribers_status_type"
           },
@@ -13562,7 +13563,7 @@
           },
           {
             "name": "delivery_latitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -13570,7 +13571,7 @@
           },
           {
             "name": "delivery_longitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -19615,7 +19616,8 @@
               "subscribed",
               "unsubscribed",
               "pending",
-              "bounced"
+              "bounced",
+              "complained"
             ],
             "enumTypeName": "subscribers_status_type"
           },
@@ -20089,7 +20091,7 @@
           },
           {
             "name": "rate",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -20224,7 +20226,7 @@
             "name": "name",
             "type": "string",
             "isPrimaryKey": false,
-            "isUnique": true,
+            "isUnique": false,
             "isNullable": false,
             "hasDefault": false,
             "maxLength": 100
@@ -20282,13 +20284,6 @@
           }
         ],
         "indexes": [
-          {
-            "name": "teams_name_unique",
-            "columns": [
-              "name"
-            ],
-            "type": "unique"
-          },
           {
             "name": "teams_uuid_unique",
             "columns": [
@@ -22065,14 +22060,6 @@
         ],
         "indexes": [
           {
-            "name": "categorizables_type_slug_unique",
-            "columns": [
-              "categorizable_type",
-              "slug"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "categorizables_owner_slug_unique",
             "columns": [
               "categorizable_type",
@@ -22147,7 +22134,7 @@
           },
           {
             "name": "latitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -22155,7 +22142,7 @@
           },
           {
             "name": "longitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -22247,7 +22234,7 @@
           },
           {
             "name": "latitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -22255,7 +22242,7 @@
           },
           {
             "name": "longitude",
-            "type": "integer",
+            "type": "float",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -25549,10 +25536,108 @@
             "type": "unique"
           }
         ]
+      },
+      {
+        "table": "dashboard_preferences",
+        "columns": [
+          {
+            "name": "id",
+            "type": "bigint",
+            "isPrimaryKey": true,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false
+          },
+          {
+            "name": "user_id",
+            "type": "bigint",
+            "isPrimaryKey": false,
+            "isUnique": true,
+            "isNullable": false,
+            "hasDefault": false,
+            "references": {
+              "table": "users",
+              "column": "id",
+              "onDelete": "cascade"
+            }
+          },
+          {
+            "name": "appearance",
+            "type": "json",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "themes",
+            "type": "json",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "onboarding",
+            "type": "json",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          }
+        ],
+        "indexes": [
+          {
+            "name": "dashboard_preferences_user_id_unique",
+            "columns": [
+              "user_id"
+            ],
+            "type": "unique"
+          }
+        ]
+      },
+      {
+        "table": "dashboard_setup_tokens",
+        "columns": [
+          {
+            "name": "id",
+            "type": "bigint",
+            "isPrimaryKey": true,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false
+          },
+          {
+            "name": "token",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": true,
+            "isNullable": false,
+            "hasDefault": false,
+            "maxLength": 64
+          },
+          {
+            "name": "expires_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false
+          }
+        ],
+        "indexes": [
+          {
+            "name": "dashboard_setup_tokens_token_unique",
+            "columns": [
+              "token"
+            ],
+            "type": "unique"
+          }
+        ]
       }
     ]
   },
-  "hash": "ac33d481c84533de264f659da4c7618ded4f537c11f8baf0ea0aec7116f0f087",
+  "hash": "23e39e476d3ef1bf6a58f2eb61994323d076af73f4bff587d8fed84adc778e87",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-05T17:21:00.419Z"
+  "updatedAt": "2026-12-24T03:53:14.045Z"
 }
