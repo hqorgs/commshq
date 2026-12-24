@@ -4,12 +4,11 @@ import {
   fetchLocalDiscoverySnapshot,
   notifyOtherWindows,
   openNativeSettingsWindow,
-  postSaveLocalProject,
-  postSelectLocalProject,
   readCraftStorage,
   saveDesktopDiscoverySettings,
   writeCraftStorage,
 } from './desktop-sync'
+import { forgetReadKey, keepReadKey, readKeyOf, readKeyStored } from './key-store'
 
 export interface CommsProfile {
   id: string
@@ -17,6 +16,8 @@ export interface CommsProfile {
   url: string
   readKey: string
   source?: 'saved' | 'stacks' | 'env'
+  /** The workspace the key opens, as the server names it. Two workspaces can share a host and a name. */
+  workspaceId?: string
   localPath?: string
   envFile?: string
   createdAt: string
@@ -39,7 +40,13 @@ export interface CommsSend {
   createdAt?: string | null
 }
 
+export interface CommsWorkspace {
+  id: string
+  name: string
+}
+
 export interface CommsSummary {
+  workspace: CommsWorkspace | null
   sent: number
   delivered: number
   bounced: number
@@ -62,12 +69,26 @@ export interface CommsUsageMeter {
 export interface CommsConnectSession {
   host: string
   code: string
+  /** What the person types on the approval page, to show the request is theirs. */
+  confirmCode: string
   approveUrl: string
-  expiresAt?: string
+  /** When to stop asking, in epoch milliseconds. */
+  expiresAt: number
+}
+
+/** The server does not know this read key any more. Asking again cannot help. */
+export class CommsKeyRejectedError extends Error {
+  constructor() {
+    super('CommsHQ no longer accepts this read key. Connect the workspace again in Settings.')
+    this.name = 'CommsKeyRejectedError'
+  }
 }
 
 export const DEFAULT_COMMS_URL = 'https://commshq.org'
 const STORAGE_KEY = 'commshq.native.profiles.v1'
+const REQUEST_TIMEOUT_MS = 15_000
+/** How long the server keeps an unapproved connect code. */
+const CONNECT_TTL_MS = 10 * 60_000
 
 interface StoredProfiles {
   activeId: string
@@ -76,14 +97,6 @@ interface StoredProfiles {
 
 function craftHandle(): any {
   return (globalThis as Record<string, any>).craft ?? null
-}
-
-function readRawStorage(key: string): string | null {
-  return readCraftStorage(key)
-}
-
-function writeRawStorage(key: string, value: string): void {
-  writeCraftStorage(key, value)
 }
 
 export function normalizeCommsHost(raw: string | undefined | null): string {
@@ -102,13 +115,25 @@ export function maskCommsKey(key: string): string {
   return `${k.slice(0, 10)}...${k.slice(-4)}`
 }
 
+/**
+ * The connected workspaces, each with its read key from the Keychain.
+ *
+ * An earlier version kept the keys in this record. Those are moved to the
+ * Keychain here, and only leave the record once the Keychain has them.
+ */
 export function loadProfiles(): StoredProfiles {
-  const raw = readRawStorage(STORAGE_KEY)
+  const raw = readCraftStorage(STORAGE_KEY)
   if (!raw)
     return { activeId: '', profiles: [] }
   try {
     const parsed = JSON.parse(raw) as Partial<StoredProfiles>
-    const profiles = Array.isArray(parsed.profiles) ? parsed.profiles.filter(p => p && p.id && p.url && p.readKey) : []
+    const stored = Array.isArray(parsed.profiles) ? parsed.profiles.filter(p => p && p.id && p.url) : []
+    for (const p of stored) {
+      if (p.readKey && !readKeyStored(p.id))
+        keepReadKey(p.id, p.readKey, () => saveProfiles(loadProfiles()))
+    }
+    // One whose key cannot be read stays listed, so saving never drops it: it asks to be connected again.
+    const profiles = stored.map(p => ({ ...p, readKey: readKeyOf(p.id) || p.readKey || '' }))
     const activeId = parsed.activeId && profiles.some(p => p.id === parsed.activeId)
       ? parsed.activeId
       : (profiles[0]?.id ?? '')
@@ -119,8 +144,29 @@ export function loadProfiles(): StoredProfiles {
   }
 }
 
+/** Save the workspaces. Their keys are written to the Keychain, never to this record. */
 export function saveProfiles(store: StoredProfiles): void {
-  writeRawStorage(STORAGE_KEY, JSON.stringify(store))
+  const before = storedRecord()
+  const profiles = store.profiles.map((profile) => {
+    if (profile.readKey && readKeyOf(profile.id) !== profile.readKey)
+      keepReadKey(profile.id, profile.readKey)
+    const { readKey: _readKey, ...rest } = profile
+    // A key an earlier version left here stays until the Keychain holds it.
+    const legacy = before.get(profile.id)
+    return legacy && !readKeyStored(profile.id) ? { ...rest, readKey: legacy } : rest
+  })
+  writeCraftStorage(STORAGE_KEY, JSON.stringify({ activeId: store.activeId, profiles }))
+}
+
+/** The keys an earlier version wrote into the record, by workspace. */
+function storedRecord(): Map<string, string> {
+  try {
+    const parsed = JSON.parse(readCraftStorage(STORAGE_KEY) ?? '{}') as Partial<StoredProfiles>
+    return new Map((parsed.profiles ?? []).filter(p => p?.id && p.readKey).map(p => [p.id, p.readKey]))
+  }
+  catch {
+    return new Map()
+  }
 }
 
 export function activeProfile(): CommsProfile | null {
@@ -128,36 +174,31 @@ export function activeProfile(): CommsProfile | null {
   return store.profiles.find(p => p.id === store.activeId) ?? store.profiles[0] ?? null
 }
 
-export function upsertProfile(input: { url: string, readKey: string, name?: string }): CommsProfile {
+let lastId = 0
+/** Never the host or the name: two workspaces can share both. */
+function newProfileId(): string {
+  lastId = Math.max(Date.now(), lastId + 1)
+  return `comms-${lastId.toString(36)}`
+}
+
+export function upsertProfile(input: { url: string, readKey: string, name?: string, workspace?: CommsWorkspace | null }): CommsProfile {
   const url = normalizeCommsHost(input.url)
   const readKey = input.readKey.trim()
-  const name = (input.name ?? '').trim() || new URL(url).hostname
+  const workspaceId = input.workspace?.id
+  const name = (input.name ?? '').trim() || input.workspace?.name || new URL(url).hostname
   const store = loadProfiles()
-  const existing = store.profiles.find(p => p.url === url && p.readKey === readKey)
-  if (existing) {
-    existing.readKey = readKey
-    existing.name = name
-    existing.source = 'saved'
-    store.activeId = existing.id
-    saveProfiles(store)
-    void postSaveLocalProject({ url, readKey, name })
-    notifyOtherWindows({ type: 'hq:sync', reason: 'saved' })
-    return existing
-  }
-  const created: CommsProfile = {
-    id: `comms-${Date.now().toString(36)}`,
-    name,
-    url,
-    readKey,
-    source: 'saved',
-    createdAt: new Date().toISOString(),
-  }
-  store.profiles.push(created)
-  store.activeId = created.id
+  // Signing in again issues a new key for the same workspace: it replaces the old one.
+  const existing = store.profiles.find(p => p.url === url
+    && (p.readKey === readKey || (workspaceId !== undefined && p.workspaceId === workspaceId && isSavedProfile(p))))
+  const profile: CommsProfile = existing ?? { id: newProfileId(), name, url, readKey, createdAt: new Date().toISOString() }
+  Object.assign(profile, { name, readKey, source: 'saved', ...(workspaceId === undefined ? {} : { workspaceId }) })
+  if (!existing)
+    store.profiles.push(profile)
+  store.activeId = profile.id
   saveProfiles(store)
-  void postSaveLocalProject({ url, readKey, name })
-  notifyOtherWindows({ type: 'hq:sync', reason: 'saved' })
-  return created
+  // Another window reads the key from the Keychain, so it is told once the key is there.
+  keepReadKey(profile.id, readKey, () => notifyOtherWindows({ type: 'hq:sync', reason: 'saved' }))
+  return profile
 }
 
 export function selectProfile(id: string): CommsProfile | null {
@@ -167,62 +208,79 @@ export function selectProfile(id: string): CommsProfile | null {
     return null
   store.activeId = target.id
   saveProfiles(store)
-  void postSelectLocalProject(target.id)
   notifyOtherWindows({ type: 'hq:sync', reason: 'selected' })
   return target
+}
+
+/** Connected by hand or in the browser, so removable here. A discovered one lives in its project's files. */
+export function isSavedProfile(profile: Pick<CommsProfile, 'source'>): boolean {
+  return !profile.source || profile.source === 'saved'
 }
 
 export function removeProfile(id?: string): void {
   const store = loadProfiles()
   const targetId = id || store.activeId
   store.profiles = store.profiles.filter(p => p.id !== targetId)
-  store.activeId = store.profiles[0]?.id ?? ''
+  if (store.activeId === targetId)
+    store.activeId = store.profiles[0]?.id ?? ''
   saveProfiles(store)
   if (targetId)
-    void deleteLocalProject(targetId)
+    forgetReadKey(targetId)
   notifyOtherWindows({ type: 'hq:sync', reason: 'removed' })
 }
 
-function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfiles {
+/**
+ * Bring the workspaces found on this Mac together with the saved ones.
+ *
+ * The app owns the saved ones. An earlier version also gave them to the local
+ * agent, which kept the key in a file and brought a removed workspace back on
+ * the next sync, so any the agent still holds are taken over and deleted there.
+ */
+export function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfiles {
   const existing = loadProfiles()
-  const manualOnly = existing.profiles.filter(p => !p.source || p.source === 'saved')
-  const merged: CommsProfile[] = []
-  const seen = new Set<string>()
+  const same = (a: { url: string, readKey: string }, b: { url: string, readKey: string }): boolean => a.url === b.url && a.readKey === b.readKey
+  const merged = existing.profiles.filter(isSavedProfile)
 
   for (const raw of snapshot.profiles) {
-    if (!raw.url || !raw.readKey)
+    if (!raw.id || !raw.url || !raw.readKey)
       continue
-    const key = `${raw.url}|${raw.readKey}`
-    if (seen.has(key))
-      continue
-    seen.add(key)
-    merged.push({
-      id: raw.id,
-      name: raw.name,
-      url: raw.url,
-      readKey: raw.readKey,
-      source: raw.source ?? 'env',
-      localPath: raw.localPath,
-      envFile: raw.envFile,
-      createdAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
-    })
-  }
-  for (const p of manualOnly) {
-    const key = `${p.url}|${p.readKey}`
-    if (seen.has(key))
-      continue
-    seen.add(key)
-    merged.push({ ...p, source: 'saved' })
+    const known = merged.find(p => same(p, raw))
+    if (known) {
+      known.localPath ??= raw.localPath
+      known.envFile ??= raw.envFile
+    }
+    else {
+      // Two projects of one name on one host are given the same id by the agent.
+      let id = raw.source === 'saved' ? newProfileId() : raw.id
+      for (let n = 2; merged.some(p => p.id === id); n++)
+        id = `${raw.id}#${n}`
+      merged.push({
+        id,
+        name: raw.name,
+        url: raw.url,
+        readKey: raw.readKey,
+        source: raw.source ?? 'env',
+        localPath: raw.localPath,
+        envFile: raw.envFile,
+        createdAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
+      })
+    }
   }
 
-  const preferredId = existing.activeId && merged.some(p => p.id === existing.activeId)
-    ? existing.activeId
-    : (snapshot.activeProfileId && merged.some(p => p.id === snapshot.activeProfileId)
-        ? snapshot.activeProfileId
-        : (merged[0]?.id ?? ''))
-
-  const next: StoredProfiles = { activeId: preferredId, profiles: merged }
+  const wasActive = existing.profiles.find(p => p.id === existing.activeId) ?? snapshot.profiles.find(p => p.id === snapshot.activeProfileId)
+  const activeId = (wasActive && merged.find(p => p.id === wasActive.id || same(p, wasActive))?.id) || (merged[0]?.id ?? '')
+  const next: StoredProfiles = { activeId, profiles: merged }
   saveProfiles(next)
+
+  for (const gone of existing.profiles) {
+    if (!merged.some(p => p.id === gone.id))
+      forgetReadKey(gone.id)
+  }
+  for (const raw of snapshot.profiles) {
+    const owned = raw.source === 'saved' && merged.find(p => same(p, raw))
+    if (owned)
+      keepReadKey(owned.id, owned.readKey, () => void deleteLocalProject(raw.id))
+  }
   return next
 }
 
@@ -291,119 +349,61 @@ export function readEventText(e: unknown): string {
   return String(obj?.value ?? obj?.text ?? obj?.target?.value ?? '')
 }
 
-async function apiGet(host: string, path: string, readKey: string, fetcher: typeof fetch = globalThis.fetch): Promise<{ ok: boolean, status: number, body: any }> {
-  const res = await fetcher(`${host}${path}`, {
-    headers: {
-      Authorization: `Bearer ${readKey}`,
-      Accept: 'application/json',
-    },
-  })
+async function request(url: string, init: RequestInit, fetcher: typeof fetch): Promise<{ ok: boolean, status: number, body: any }> {
+  let res: Response
+  try {
+    res = await fetcher(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  }
+  catch (err) {
+    const name = err instanceof Error ? err.name : ''
+    throw new Error(name === 'TimeoutError' || name === 'AbortError'
+      ? 'CommsHQ took too long to answer. Try again in a moment.'
+      : `Could not reach ${new URL(url).hostname}. Check your connection.`)
+  }
   const body = await res.json().catch(() => null)
   return { ok: res.ok, status: res.status, body }
 }
 
-export function parseUsageMeters(payload: any): CommsUsageMeter[] {
-  if (!payload)
+async function apiGet(host: string, path: string, readKey: string, fetcher: typeof fetch): Promise<any> {
+  if (!readKey)
+    throw new CommsKeyRejectedError()
+  const res = await request(`${host}${path}`, {
+    headers: { Authorization: `Bearer ${readKey}`, Accept: 'application/json' },
+  }, fetcher)
+  if (res.status === 401)
+    throw new CommsKeyRejectedError()
+  if (!res.ok || res.body === null)
+    throw new Error(res.ok ? 'CommsHQ sent an answer this app could not read.' : `CommsHQ could not answer (HTTP ${res.status}).`)
+  return res.body
+}
+
+const METER_LABELS: Record<string, string> = {
+  emails: 'Emails',
+  sms: 'Text messages',
+  contacts: 'Contacts',
+  ai_generations: 'AI drafts',
+  custom_domains: 'Custom domains',
+}
+
+function meterLabel(key: string): string {
+  return METER_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`.replace(/_/g, ' ')
+}
+
+/** `GET /api/v1/usage`: a list of `{ meter, used, limit }`, where no limit is null. */
+export function parseUsageMeters(payload: unknown): CommsUsageMeter[] {
+  if (!Array.isArray(payload))
     return []
-  if (Array.isArray(payload.meters)) {
-    return payload.meters.map((m: any) => ({
-      label: String(m.label ?? m.name ?? m.key ?? 'Meter'),
-      used: Number(m.used ?? m.current ?? 0) || 0,
-      limit: m.limit != null ? Number(m.limit) : null,
-      unit: m.unit ? String(m.unit) : undefined,
-    }))
-  }
-  if (Array.isArray(payload.usage)) {
-    return payload.usage.map((m: any) => ({
-      label: String(m.label ?? m.name ?? m.key ?? 'Meter'),
-      used: Number(m.used ?? m.current ?? 0) || 0,
-      limit: m.limit != null ? Number(m.limit) : null,
-      unit: m.unit ? String(m.unit) : undefined,
-    }))
-  }
-  if (payload.usage && typeof payload.usage === 'object') {
-    return Object.entries(payload.usage).map(([key, val]: [string, any]) => ({
-      label: key.replace(/_/g, ' '),
-      used: Number(val?.used ?? val ?? 0) || 0,
-      limit: val?.limit != null ? Number(val.limit) : null,
-    }))
-  }
-  return []
+  return payload.filter(m => m?.meter).map(m => ({
+    label: meterLabel(String(m.meter)),
+    used: Number(m.used) || 0,
+    limit: m.limit === null || m.limit === undefined ? null : Number(m.limit) || 0,
+  }))
 }
 
-export async function verifyAndSaveKey(
-  urlInput: string,
-  readKey: string,
-  name?: string,
-  fetcher: typeof fetch = globalThis.fetch,
-): Promise<{ profile: CommsProfile, usage: CommsUsageMeter[] }> {
-  const host = normalizeCommsHost(urlInput)
-  const key = readKey.trim()
-  if (!key)
-    throw new Error('Paste a CommsHQ read key starting with chq_read_.')
-  const check = await apiGet(host, '/api/v1/usage', key, fetcher)
-  if (!check.ok) {
-    if (check.status === 401)
-      throw new Error('CommsHQ rejected that read key. Check that it starts with chq_read_.')
-    throw new Error(check.body?.error || `Could not reach CommsHQ (HTTP ${check.status}).`)
-  }
-  const profile = upsertProfile({ url: host, readKey: key, name })
-  return { profile, usage: parseUsageMeters(check.body) }
-}
-
-export async function startBrowserConnect(
-  urlInput: string,
-  appLabel = 'CommsHQ Native',
-  fetcher: typeof fetch = globalThis.fetch,
-): Promise<CommsConnectSession> {
-  const host = normalizeCommsHost(urlInput)
-  const res = await fetcher(`${host}/api/cli/connect`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ app: appLabel }),
-  })
-  const body = await res.json().catch(() => null) as any
-  if (!res.ok || !body?.code)
-    throw new Error(body?.error || `Connect request failed (HTTP ${res.status}).`)
-  const code = String(body.code)
-  const approveUrl = String(body.approveUrl || `${host}/connect/${code}`)
-  return { host, code, approveUrl, expiresAt: body.expiresAt ? String(body.expiresAt) : undefined }
-}
-
-export async function pollBrowserConnect(
-  session: CommsConnectSession,
-  fetcher: typeof fetch = globalThis.fetch,
-): Promise<{ status: 'pending' | 'approved' | 'expired', profile?: CommsProfile }> {
-  const res = await fetcher(`${session.host}/api/cli/connect/${encodeURIComponent(session.code)}`, {
-    headers: { Accept: 'application/json' },
-  })
-  const body = await res.json().catch(() => null) as any
-  if (!res.ok)
-    return { status: res.status === 404 || res.status === 410 ? 'expired' : 'pending' }
-  const readKey = String(body?.readKey || body?.read_key || body?.token || '').trim()
-  if (readKey) {
-    const profile = upsertProfile({
-      url: session.host,
-      readKey,
-      name: body?.teamName || body?.workspaceName || 'CommsHQ',
-    })
-    return { status: 'approved', profile }
-  }
-  return { status: body?.status === 'expired' ? 'expired' : 'pending' }
-}
-
-export async function fetchCommsDashboard(
-  profile: CommsProfile,
-  fetcher: typeof fetch = globalThis.fetch,
-): Promise<{ summary: CommsSummary, usage: CommsUsageMeter[], fetchedAt: string }> {
-  const [usageRes, summaryRes] = await Promise.all([
-    apiGet(profile.url, '/api/v1/usage', profile.readKey, fetcher),
-    apiGet(profile.url, '/api/v1/summary', profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-  ])
-  if (!usageRes.ok)
-    throw new Error(usageRes.body?.error || `CommsHQ returned HTTP ${usageRes.status}.`)
-  const s = summaryRes.ok && summaryRes.body ? summaryRes.body : {}
-  const summary: CommsSummary = {
+/** `GET /api/v1/summary`. */
+export function parseSummary(s: any): CommsSummary {
+  return {
+    workspace: s.workspace?.id ? { id: String(s.workspace.id), name: String(s.workspace.name ?? '') } : null,
     sent: Number(s.sent ?? 0) || 0,
     delivered: Number(s.delivered ?? 0) || 0,
     bounced: Number(s.bounced ?? 0) || 0,
@@ -415,9 +415,87 @@ export async function fetchCommsDashboard(
     domains: Array.isArray(s.domains) ? s.domains : [],
     recentSends: Array.isArray(s.recentSends) ? s.recentSends : [],
   }
+}
+
+/** Check a read key with the server, and save the workspace it opens. */
+export async function verifyAndSaveKey(
+  urlInput: string,
+  readKey: string,
+  name?: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<{ profile: CommsProfile }> {
+  const host = normalizeCommsHost(urlInput)
+  const key = readKey.trim()
+  if (!key)
+    throw new Error('Paste a CommsHQ read key starting with chq_read_.')
+  let summary: CommsSummary
+  try {
+    summary = parseSummary(await apiGet(host, '/api/v1/summary', key, fetcher))
+  }
+  catch (err) {
+    if (err instanceof CommsKeyRejectedError)
+      throw new Error('CommsHQ rejected that read key. Check that it starts with chq_read_.')
+    throw err
+  }
+  return { profile: upsertProfile({ url: host, readKey: key, name, workspace: summary.workspace }) }
+}
+
+export async function startBrowserConnect(
+  urlInput: string,
+  appLabel = 'CommsHQ Native',
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<CommsConnectSession> {
+  const host = normalizeCommsHost(urlInput)
+  const { ok, status, body } = await request(`${host}/api/cli/connect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ app: appLabel }),
+  }, fetcher)
+  // Without the confirmation code nobody can approve the request.
+  if (!ok || !body?.code || !body.confirmCode || !body.approveUrl)
+    throw new Error(body?.error || `Connect request failed (HTTP ${status}).`)
   return {
-    summary,
-    usage: parseUsageMeters(usageRes.body),
+    host,
+    code: String(body.code),
+    confirmCode: String(body.confirmCode),
+    approveUrl: String(body.approveUrl),
+    expiresAt: Date.now() + CONNECT_TTL_MS,
+  }
+}
+
+export async function pollBrowserConnect(
+  session: CommsConnectSession,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<{ status: 'pending' | 'approved' | 'expired', profile?: CommsProfile }> {
+  const unanswered = (): { status: 'pending' | 'expired' } => ({ status: Date.now() >= session.expiresAt ? 'expired' : 'pending' })
+  const res = await request(`${session.host}/api/cli/connect/${encodeURIComponent(session.code)}`, {
+    headers: { Accept: 'application/json' },
+  }, fetcher).catch(() => null)
+  // A dropped connection or a server error passes. An answer that is not "wait" does not.
+  if (!res || res.status === 429 || res.status >= 500)
+    return unanswered()
+  if (!res.ok)
+    return { status: 'expired' }
+  const readKey = String(res.body?.readKey ?? '').trim()
+  if (!readKey)
+    return unanswered()
+  // The key is handed out once, so it is saved whether or not its workspace can be named now.
+  const summary = await apiGet(session.host, '/api/v1/summary', readKey, fetcher).then(parseSummary).catch(() => null)
+  return { status: 'approved', profile: upsertProfile({ url: session.host, readKey, workspace: summary?.workspace }) }
+}
+
+/** Both reports, or an error: a figure that could not be read is never shown as zero. */
+export async function fetchCommsDashboard(
+  profile: CommsProfile,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<{ summary: CommsSummary, usage: CommsUsageMeter[], fetchedAt: string }> {
+  const [usage, summary] = await Promise.all([
+    apiGet(profile.url, '/api/v1/usage', profile.readKey, fetcher),
+    apiGet(profile.url, '/api/v1/summary', profile.readKey, fetcher),
+  ])
+  return {
+    summary: parseSummary(summary),
+    usage: parseUsageMeters(usage),
     fetchedAt: new Date().toLocaleTimeString(),
   }
 }

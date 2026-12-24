@@ -115,6 +115,43 @@ export function notifyOtherWindows(payload: Record<string, unknown>): void {
   catch {}
 }
 
+/** Have macOS draw the window itself (its frame, menus and glass) in the chosen mode. */
+export async function setNativeAppearance(mode: 'system' | 'light' | 'dark'): Promise<void> {
+  try {
+    const native = craftHandle()?.desktop?.appearance
+    if (typeof native?.get !== 'function' || typeof native?.set !== 'function')
+      return
+    if (await native.get() === mode)
+      return
+    await native.set(mode)
+    // AppKit moves the window buttons back to their stock corner while it lays
+    // the title bar out again. Setting the mode once that has settled has the
+    // host put them back.
+    setTimeout(() => void native.set(mode), 300)
+  }
+  catch {}
+}
+
+/** `commshq://` links: those that opened the app, and those that arrive while it runs. */
+export function onDesktopOpenURL(handler: (url: string) => void): () => void {
+  try {
+    const desktop = craftHandle()?.desktop
+    if (typeof desktop?.onOpenURL !== 'function')
+      return () => {}
+    const each = (urls: unknown): void => {
+      if (Array.isArray(urls))
+        urls.forEach(url => handler(String(url)))
+    }
+    const stop = desktop.onOpenURL(each)
+    if (typeof desktop.takeOpenedURLs === 'function')
+      void desktop.takeOpenedURLs().then(each).catch(() => {})
+    if (typeof stop === 'function')
+      return stop
+  }
+  catch {}
+  return () => {}
+}
+
 export function openNativeSettingsWindow(appName: string, pane?: string): boolean {
   try {
     const desktop = craftHandle()?.desktop
@@ -240,32 +277,6 @@ export async function fetchLocalDiscoverySnapshot(forceRescan = false): Promise<
   }
 }
 
-export async function postSelectLocalProject(id: string): Promise<void> {
-  if (!isLocalDesktopAgentAvailable())
-    return
-  try {
-    await fetch('/__desktop/local-projects/select', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ id }),
-    })
-  }
-  catch {}
-}
-
-export async function postSaveLocalProject(input: { url: string, readKey: string, project?: string, name?: string }): Promise<void> {
-  if (!isLocalDesktopAgentAvailable())
-    return
-  try {
-    await fetch('/__desktop/local-projects/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify(input),
-    })
-  }
-  catch {}
-}
-
 export async function deleteLocalProject(id: string): Promise<void> {
   if (!isLocalDesktopAgentAvailable())
     return
@@ -384,14 +395,9 @@ export interface DesktopUpdateStatus {
 }
 
 function normalizeUpdateStatus(raw: DesktopUpdateStatus): DesktopUpdateStatus {
-  if (raw.state === 'error' && typeof raw.error === 'string' && /\bHTTP 404\b/i.test(raw.error)) {
-    return {
-      ...raw,
-      state: 'current',
-      error: undefined,
-      lastCheckedAt: raw.lastCheckedAt || new Date().toISOString(),
-    }
-  }
+  // No release has been published to the feed. That says nothing about whether this one is the latest.
+  if (raw.state === 'error' && /\bHTTP 404\b/i.test(raw.error ?? ''))
+    return { ...raw, error: 'No update information has been published yet.' }
   return raw
 }
 
