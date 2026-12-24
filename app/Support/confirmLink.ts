@@ -3,7 +3,7 @@ import { config } from '@stacksjs/config'
 import Contact from '../Models/Contact'
 import FormDefinition from '../Models/FormDefinition'
 import { parseFormSettings } from './formSettings'
-import { pageResponse } from './publicResponse'
+import { escapeHtml, pageResponse } from './publicResponse'
 import { verifyPublicToken } from './signedToken'
 
 /** Who a confirmation link is for, and where they land once confirmed. Null when the link is no good any more. */
@@ -15,11 +15,17 @@ export async function openConfirmLink(request: RequestInstance) {
   const contact = await Contact.where('id', payload.contactId).where('team_id', payload.teamId).first()
   if (!contact)
     return null
-  // The form's own success page when it has one, so someone who signed up on
-  // another site ends up back there, and CommsHQ's generic page otherwise.
+  // The form's own success page, when it has one, so someone who signed up on
+  // another site ends up back there.
   const form = payload.formId ? await FormDefinition.where('id', payload.formId).where('team_id', payload.teamId).first() : null
   const settings = form ? parseFormSettings(form.schemaDocument) : null
-  return { token, payload, contact, form, listName: settings?.listName, landing: settings?.successUrl || '/subscription-confirmed' }
+  return { token, payload, contact, form, listName: settings?.listName, landing: settings?.successUrl }
+}
+
+/** Where a confirmed subscriber lands when the form names no page of its own. It speaks for the list, not for CommsHQ. */
+export function confirmedPage(address: string, listName: string | undefined): Response {
+  const list = listName ? ` from ${escapeHtml(listName)}` : ''
+  return pageResponse('Your subscription is confirmed', `<p>Emails${list} will go to ${escapeHtml(address)}. Every one has a link to stop them.</p>`)
 }
 
 /** A person clicked this in an email, so a failure is a page, not JSON. */

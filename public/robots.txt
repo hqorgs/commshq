@@ -14,10 +14,6 @@ Disallow: /dashboard
 Disallow: /login
 Disallow: /register
 
-# Landing pages reached from email links; nothing worth indexing.
-Disallow: /preferences-saved
-Disallow: /subscription-confirmed
-
 # The JSON API: no HTML, nothing to index.
 Disallow: /api/
 

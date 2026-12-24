@@ -166,14 +166,6 @@ describe('interface contracts', () => {
     expect(source).toContain('Reviewed {{ REVIEWED }}')
   })
 
-  it('ships the public consent completion destinations', async () => {
-    for (const page of ['subscription-confirmed', 'preferences-saved']) {
-      const source = await Bun.file(new URL(`../../resources/views/${page}.stx`, import.meta.url)).text()
-      expect(source).toContain("@extends('marketing')")
-      expect(source).toContain('focus-visible:outline')
-    }
-  })
-
   it('keys every loop in product STX', async () => {
     for (const file of await files('../../resources/**/*.stx')) {
       const source = await Bun.file(file).text()

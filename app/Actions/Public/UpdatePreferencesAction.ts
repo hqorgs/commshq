@@ -6,7 +6,9 @@ import Contact from '../../Models/Contact'
 import type { ConsentChannel } from '../../Support/consentLedger'
 import { appendConsentOnce, consentIdempotencyKey, consentStateMatches, findActiveSuppression, findLatestConsent } from '../../Support/consentLedger'
 import { consentAllows } from '../../Support/emailDelivery'
+import { wantsHtml } from '../../Support/formSettings'
 import { parsePreferenceChoice } from '../../Support/preferencePolicy'
+import { escapeHtml, expiredLink, pageResponse } from '../../Support/publicResponse'
 import { verifyPublicToken } from '../../Support/signedToken'
 import { contactAddress, optOut, personMayLift, sendConfirmation } from '../../Support/subscription'
 
@@ -16,12 +18,13 @@ export default new Action({
   method: 'POST',
   async handle(request: RequestInstance) {
     const rawToken = String(request.getParam('token') || '')
+    const html = wantsHtml(request.headers.get('accept'))
     const payload = verifyPublicToken(rawToken, String(config.app.key))
     if (!payload || payload.purpose !== 'preferences')
-      return response.json({ error: 'Preference link is invalid or expired' }, 400)
+      return expiredLink(html)
 
     const contact = await Contact.where('id', payload.contactId).where('team_id', payload.teamId).first()
-    if (!contact) return response.json({ error: 'Preference link is invalid or expired' }, 400)
+    if (!contact) return expiredLink(html)
     const { teamId } = payload
 
     /** Record the wish to be written to again, and answer its key, or null when there is nothing to ask. */
@@ -58,8 +61,13 @@ export default new Action({
     else if (wantsSms === true)
       result.smsStartRequired = !!await requestOptIn('sms')
 
-    if (request.headers.get('accept')?.includes('text/html'))
-      return response.redirect('/preferences-saved', 303)
+    if (html) {
+      const next = [
+        result.emailConfirmationRequired ? `We sent a link to ${escapeHtml(contactAddress(contact, 'email'))}. Emails start again once you open it and confirm.` : '',
+        result.smsStartRequired ? 'To get texts again, send START to the number they came from.' : '',
+      ].filter(Boolean)
+      return pageResponse('Your choices are saved', `<p>${next.join('</p><p>') || 'They count from now on.'}</p>`)
+    }
 
     return response.json({ updated: true, ...result })
   },

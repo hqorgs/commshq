@@ -64,13 +64,21 @@ describe('a signup', () => {
     expect(await page.text()).toContain('Confirm subscription</button>')
     expect(await consentAllows(teamId, 'email', 'ada@example.com')).toBe(false)
 
-    expect((await http.post(link, {})).status).toBe(303)
+    expect(await (await http.post(link, {})).text()).toContain('Emails from The Shop will go to ada@example.com')
     expect(await consentAllows(teamId, 'email', 'ada@example.com')).toBe(true)
     expect(Number((await one('SELECT member_count FROM audiences WHERE id = ?', [audience])).member_count)).toBe(1)
     // The page knows it was done, and doing it again changes nothing.
-    expect((await http.get(link)).status).toBe(302)
+    expect(await (await http.get(link)).text()).toContain('Your subscription is confirmed')
     await http.post(link, {})
     expect(await count('consent_events WHERE team_id = ? AND action = ?', [teamId, 'confirmed'])).toBe(1)
+  })
+
+  it('ends on the form\'s own page when it names one', async () => {
+    const form = await makeForm({ document: { successUrl: 'https://shop.example/thanks' } })
+    await submit(form, { email: 'own@example.com' })
+    const done = await http.post(confirmPath('own@example.com'), {})
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location')).toBe('https://shop.example/thanks')
   })
 
   it('works from the code the forms page gives out, with no script on the page', async () => {
@@ -156,6 +164,40 @@ describe('the preference page', () => {
     expect(await consentAllows(teamId, 'email', 'p@example.com')).toBe(false)
     await http.post(confirmPath('p@example.com'), {})
     expect(await consentAllows(teamId, 'email', 'p@example.com')).toBe(true)
+  })
+
+  it('is a page of the list\'s own, and says what happens next', async () => {
+    const browser = { Accept: 'text/html' }
+    const contact = await addContact(teamId, { email: 'page@example.com' })
+    await addConsent(teamId, 'email', 'page@example.com', 'confirmed')
+    const token = createPublicToken({ teamId, contactId: contact, channel: 'email', purpose: 'preferences', expiresAt: Date.now() + 60_000 }, String(config.app.key))
+    const page = await (await http.get(`/preferences/${token}`, { headers: browser })).text()
+    expect(page).toContain('page@example.com')
+    expect(page).toContain('value="enabled" checked')
+    expect(page).not.toContain('Texts')
+    expect(page).not.toContain('CommsHQ')
+
+    const save = async (email: string) => (await http.post(`/preferences/${token}`, { headers: browser, body: { email } })).text()
+    expect(await save('disabled')).toContain('They count from now on.')
+    expect(await save('enabled')).toContain('We sent a link to page@example.com')
+
+    const opened = async () => (await http.get(confirmPath('page@example.com'), { headers: browser })).text()
+    expect(await opened()).toContain('Confirm your subscription')
+    const done = await (await http.post(confirmPath('page@example.com'), { headers: browser })).text()
+    expect(done).toContain('Your subscription is confirmed')
+    expect(done).not.toContain('CommsHQ')
+    expect(await opened()).toContain('Your subscription is confirmed')
+  })
+
+  it('answers a dead link with a page to a person, and JSON to a script', async () => {
+    for (const path of ['/preferences/nope', '/unsubscribe/nope']) {
+      for (const verb of ['get', 'post'] as const) {
+        const answer = await http[verb](path, { headers: { Accept: 'text/html' } } as any)
+        expect(answer.status).toBe(400)
+        expect(await answer.text()).toContain('This link has expired')
+      }
+      expect((await http.post(path, { headers: json })).headers.get('content-type')).toContain('json')
+    }
   })
 })
 

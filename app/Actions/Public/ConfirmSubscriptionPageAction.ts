@@ -1,7 +1,7 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import { expiredConfirmLink, openConfirmLink } from '../../Support/confirmLink'
+import { confirmedPage, expiredConfirmLink, openConfirmLink } from '../../Support/confirmLink'
 import { findConsentByKey } from '../../Support/consentLedger'
 import { escapeHtml, pageResponse } from '../../Support/publicResponse'
 import { confirmationKey, contactAddress } from '../../Support/subscription'
@@ -22,7 +22,7 @@ export default new Action({
     if (!link)
       return expiredConfirmLink()
     if (await findConsentByKey(link.payload.teamId, confirmationKey(link.token, link.payload.channel)))
-      return response.redirect(link.landing)
+      return link.landing ? response.redirect(link.landing) : confirmedPage(contactAddress(link.contact, link.payload.channel), link.listName)
     const list = link.listName ? ` from ${escapeHtml(link.listName)}` : ''
     return pageResponse(
       'Confirm your subscription',

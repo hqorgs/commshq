@@ -2,7 +2,7 @@ import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { config } from '@stacksjs/config'
 import Contact from '../../Models/Contact'
-import { escapeHtml, pageResponse } from '../../Support/publicResponse'
+import { escapeHtml, expiredLink, pageResponse } from '../../Support/publicResponse'
 import { createPublicToken, verifyPublicToken } from '../../Support/signedToken'
 import { contactAddress } from '../../Support/subscription'
 
@@ -25,7 +25,7 @@ export default new Action({
       ? await Contact.where('id', payload.contactId).where('team_id', payload.teamId).first()
       : null
     if (!payload || !contact)
-      return pageResponse('This link has expired', '<p>Reply to any email you got from us and ask to be removed, and we will take care of it.</p>', 400)
+      return expiredLink(true)
 
     const address = contactAddress(contact, payload.channel)
     // From a link in a message to the page where both channels can be set.
