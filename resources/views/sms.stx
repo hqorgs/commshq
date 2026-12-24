@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'SMS marketing | CommsHQ')
-@section('description', 'Send consent-aware SMS campaigns with encoding counts, quiet hours, carrier callbacks, and STOP handling.')
+@section('description', 'Text the people who asked for it, with message counts, quiet hours, delivery reports and STOP handling.')
 @section('content')
   <FeatureStory feature="sms" />
 

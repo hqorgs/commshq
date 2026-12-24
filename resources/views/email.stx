@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Email marketing | CommsHQ')
-@section('description', 'Create editorial email campaigns with reusable blocks, personalization, experiments, and transparent delivery reporting.')
+@section('description', 'Write email campaigns, preview and test them, and send them from your own domain to people who agreed to hear from you.')
 @section('content')
   <FeatureStory feature="email" />
 

@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Email deliverability | CommsHQ')
-@section('description', 'Verify sender domains, monitor reputation, classify delivery feedback, and enforce suppression with CommsHQ.')
+@section('description', 'Verify your domain, warm it up at a safe pace, and stop writing to addresses that bounce or complain.')
 @section('content')
   <FeatureStory feature="deliverability" />
 

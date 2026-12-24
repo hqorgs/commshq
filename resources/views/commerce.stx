@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Commerce marketing | CommsHQ')
-@section('description', 'Connect store events to audience segments, automations, attribution, and lifecycle revenue reporting.')
+@section('description', 'Follow up orders and abandoned carts from Shopify and WooCommerce, and see which emails they came after.')
 @section('content')
   <FeatureStory feature="commerce" />
 

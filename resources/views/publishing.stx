@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Publishing | CommsHQ')
-@section('description', 'Publish newsletters, blogs, landing pages, gated posts, podcasts, feeds, and custom-domain sites from CommsHQ.')
+@section('description', 'Set up publications and draft their pages in CommsHQ. Public pages are still being built.')
 @section('content')
   <FeatureStory feature="publishing" />
 

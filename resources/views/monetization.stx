@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Creator monetization | CommsHQ')
-@section('description', 'Run paid publications, digital products, referrals, recommendations, sponsorships, commissions, and payouts in CommsHQ.')
+@section('description', 'Keep a record of your sponsors and what each has paid you in CommsHQ.')
 @section('content')
   <FeatureStory feature="monetization" />
 

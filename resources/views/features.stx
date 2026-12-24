@@ -1,26 +1,26 @@
 @extends('marketing')
 @section('title', 'Features | CommsHQ')
-@section('description', 'Explore the connected audience, messaging, publishing, automation, commerce, and analytics features in CommsHQ.')
+@section('description', 'What CommsHQ does today: email, SMS, automations, signup forms, segments, store events, analytics and review monitoring.')
 <script server>
 const areas = [
-  { href: '/audience', icon: 'i-hugeicons-user-group', title: 'Audience intelligence', text: 'Contacts, identities, custom fields, tags, dynamic segments, consent history, imports, exports, and safe merge records.' },
-  { href: '/email', icon: 'i-hugeicons-mail-02', title: 'Email', text: 'Reusable message blocks, responsive previews, test sends, personalization, experiments, and delivery diagnostics.' },
-  { href: '/sms', icon: 'i-hugeicons-message-02', title: 'SMS', text: 'Segment estimates, quiet-hour warnings, written consent, STOP handling, test sends, and delivery reporting.' },
-  { href: '/automation', icon: 'i-hugeicons-flowchart-01', title: 'Automation', text: 'Versioned graphs with triggers, conditions, branches, delays, approvals, retries, and dead-letter recovery.' },
-  { href: '/publishing', icon: 'i-hugeicons-news-01', title: 'Publishing', text: 'Custom-domain publications, archives, landing pages, gated posts, podcasts, RSS, sitemap, and referrals.' },
-  { href: '/forms', icon: 'i-hugeicons-note-add', title: 'Forms and pages', text: 'Accessible forms, focused landing pages, link pages, gated resources, and double opt-in flows.' },
-  { href: '/commerce', icon: 'i-hugeicons-shopping-cart-02', title: 'Commerce marketing', text: 'Normalized store events, attribution, cart recovery, win-back, replenishment, recommendations, offers, and revenue reporting.' },
-  { href: '/monetization', icon: 'i-hugeicons-money-receive-circle', title: 'Monetization', text: 'Paid publishing, referrals, recommendations, sponsor inventory, advertiser offers, commissions, and payouts.' },
-  { href: '/analytics', icon: 'i-hugeicons-analytics-01', title: 'First-party analytics', text: 'Growth, deliverability, funnels, revenue, cohorts, retention, and lifetime value measured without selling audience data.' },
-  { href: '/ai', icon: 'i-hugeicons-ai-innovation-01', title: 'AI assistance', text: 'Bedrock-assisted creation and optimization with quotas, provenance, audits, and human approval.' },
-  { href: '/deliverability', icon: 'i-hugeicons-mail-validation-01', title: 'Deliverability', text: 'Domain authentication, sender health, delivery feedback, retry classification, and suppression enforcement.' },
-  { href: '/integrations', icon: 'i-hugeicons-plug-socket', title: 'Integrations', text: 'Secure credentials, signed webhooks, normalized events, deduplication, replay, and failure diagnostics.' },
+  { href: '/audience', icon: 'i-hugeicons-user-group', title: 'Audience', text: 'Contacts, audiences, segments by rules, consent history, imports and exports.' },
+  { href: '/email', icon: 'i-hugeicons-mail-02', title: 'Email', text: 'Campaigns and templates, preview and test sends, scheduling, and sending from your own domain.' },
+  { href: '/sms', icon: 'i-hugeicons-message-02', title: 'SMS', text: 'Texts to people who asked for them, with message counts, quiet hours, STOP handling and delivery reports.' },
+  { href: '/automation', icon: 'i-hugeicons-flowchart-01', title: 'Automation', text: 'Emails, texts and waits that follow a signup, a purchase or an abandoned cart.' },
+  { href: '/forms', icon: 'i-hugeicons-note-add', title: 'Signup forms', text: 'Plain HTML for the site you already have, with your own questions and double opt-in.' },
+  { href: '/commerce', icon: 'i-hugeicons-shopping-cart-02', title: 'Commerce', text: 'Orders and refunds from Shopify and WooCommerce, cart reminders, and the revenue that followed an email.' },
+  { href: '/analytics', icon: 'i-hugeicons-analytics-01', title: 'Analytics', text: 'Growth, signups by form, sending, consent changes and store revenue, without a tracking pixel.' },
+  { href: '/ai', icon: 'i-hugeicons-ai-innovation-01', title: 'AI drafts', text: 'Email and text drafts from a short description. A person accepts or turns down every one.' },
+  { href: '/deliverability', icon: 'i-hugeicons-mail-validation-01', title: 'Deliverability', text: 'Domain verification, a careful start for new domains, and bounces and complaints acted on.' },
+  { href: '/integrations', icon: 'i-hugeicons-plug-socket', title: 'Integrations', text: 'Shopify, WooCommerce, Twilio, Google Business, Yelp and your own apps.' },
+  { href: '/monetization', icon: 'i-hugeicons-money-receive-circle', title: 'Sponsors and earnings', text: 'A record of who sponsors you and what they have paid.' },
+  { href: '/publishing', icon: 'i-hugeicons-news-01', title: 'Publishing', text: 'Set up publications and draft their pages. Public pages are still being built.' },
 ]
 </script>
 @section('content')
-  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl"><p class="font-bold text-xs tracking-[0.22em] uppercase coral">One connected platform</p><h1 class="mt-5 max-w-5xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Everything you need to earn attention and keep it.</h1><p class="mt-7 max-w-2xl leading-8 text-lg muted">CommsHQ replaces disconnected sending, site, audience, and store tools with one consent-aware system of record.</p></section>
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl"><p class="font-bold text-xs tracking-[0.22em] uppercase coral">One connected platform</p><h1 class="mt-5 max-w-5xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Everything you need to earn attention and keep it.</h1><p class="mt-7 max-w-2xl leading-8 text-lg muted">Email, texts, signup forms, store orders and reviews in one workspace, with one record of who agreed to hear from you. Each page says what is not here yet.</p></section>
   <section class="border-tone border-y panel"><div class="grid gap-px md:grid-cols-2 lg:grid-cols-3 mx-auto max-w-7xl bg-[var(--line)]">@foreach(areas as area)<article class="flex flex-col p-8 lg:p-10 min-h-72 paper"><span class="coral {{ area.icon }} h-7 w-7" aria-hidden="true"></span><h2 class="mt-12 text-3xl ink">{{ area.title }}</h2><p class="mt-4 leading-7 muted">{{ area.text }}</p><a href="{{ area.href }}" class="inline-flex gap-2 items-center mt-auto pt-7 font-bold coral">Explore {{ area.title }}<span class="h-4 w-4 i-hugeicons-arrow-right-02" aria-hidden="true"></span></a></article>@endforeach</div></section>
-  <section class="mx-auto px-5 py-20 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-white bg-coral rounded-xl"><h2 class="m-0 text-4xl">Build your communications home.</h2><p class="mt-4 max-w-2xl text-white/80">Start with a publication, a campaign, or a commerce connection. The audience history stays unified.</p><StxLink to="/register" class="inline-flex mt-7 px-5 py-3 font-bold text-[#c73e2c] bg-white rounded-md">Start free</StxLink></div></section>
+  <section class="mx-auto px-5 py-20 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-[var(--coral-ink)] bg-coral rounded-xl"><h2 class="m-0 text-4xl">Build your communications home.</h2><p class="mt-4 max-w-2xl">Start with a signup form, an import or a store connection. Everybody ends up in the same list.</p><StxLink to="/register" class="inline-flex mt-7 px-5 py-3 font-bold ink paper rounded-md">Start free</StxLink></div></section>
 
 @include('ProductPreview')
 @endsection

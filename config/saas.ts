@@ -31,10 +31,10 @@ export interface CommsHQSaasConfig extends SaasConfig {
 
 export default {
   plans: [
-    { key: 'free', free: true, productName: 'CommsHQ Free', description: 'Start publishing and sending to your first audience.', pricing: [{ key: 'commshq_free_monthly', price: 0, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { key: 'creator', productName: 'CommsHQ Creator', description: 'Automations, paid content, referrals, and custom domains for independent creators.', pricing: [{ key: 'commshq_creator_monthly', price: 2900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { key: 'business', productName: 'CommsHQ Business', description: 'SMS, commerce automation, experiments, sponsorships, and advanced analytics.', pricing: [{ key: 'commshq_business_monthly', price: 9900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { key: 'enterprise', productName: 'CommsHQ Enterprise', description: 'Custom limits, retention, security controls, support, and usage terms.', pricing: [], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'free', free: true, productName: 'CommsHQ Free', description: 'Start writing to your first audience.', pricing: [{ key: 'commshq_free_monthly', price: 0, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'creator', productName: 'CommsHQ Creator', description: 'Automations, AI drafts and room for a growing list.', pricing: [{ key: 'commshq_creator_monthly', price: 2900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'business', productName: 'CommsHQ Business', description: 'Text messages, a larger list and more seats for a team.', pricing: [{ key: 'commshq_business_monthly', price: 9900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'enterprise', productName: 'CommsHQ Enterprise', description: 'Limits and terms agreed with you.', pricing: [], metadata: { createdBy: 'commshq', version: '1.0.0' } },
   ],
   limits: {
     free: { seats: 1, contacts: 1000, emailsPerMonth: 10000, publications: 1, customDomains: 0, aiGenerations: 0, sms: false, automations: false, commerceAutomation: false, experiments: false, advancedAnalytics: false, platformFeeBasisPoints: 500 },

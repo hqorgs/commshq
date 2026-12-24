@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Forms and landing pages | CommsHQ')
-@section('description', 'Build accessible forms, landing pages, link pages, gated resources, and double opt-in journeys in CommsHQ.')
+@section('description', 'Signup forms as plain HTML for the site you already have, with your own questions, double opt-in and a record of consent.')
 @section('content')
   <FeatureStory feature="forms" />
 

@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Marketing automation | CommsHQ')
-@section('description', 'Build versioned, auditable email, SMS, publishing, and commerce automations with human approval.')
+@section('description', 'Send emails and texts after a signup, a purchase or an abandoned cart, with waits between them, kept versions and every run in view.')
 @section('content')
   <FeatureStory feature="automation" />
 

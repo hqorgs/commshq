@@ -3,28 +3,28 @@ const featureGroups = [
   {
     label: 'Create',
     items: [
-      { href: '/email', title: 'Email', text: 'Editorial campaigns and reusable message blocks', icon: 'i-hugeicons-mail-02' },
+      { href: '/email', title: 'Email', text: 'Campaigns, templates and test sends', icon: 'i-hugeicons-mail-02' },
       { href: '/sms', title: 'SMS', text: 'Consent-aware messages and delivery reporting', icon: 'i-hugeicons-message-02' },
-      { href: '/publishing', title: 'Publishing', text: 'Publications, podcasts, feeds, and domains', icon: 'i-hugeicons-news-01' },
-      { href: '/forms', title: 'Forms and pages', text: 'Landing pages, forms, and gated resources', icon: 'i-hugeicons-note-add' },
+      { href: '/publishing', title: 'Publishing', text: 'Set up publications and draft their pages', icon: 'i-hugeicons-news-01' },
+      { href: '/forms', title: 'Signup forms', text: 'Plain HTML forms for your own site', icon: 'i-hugeicons-note-add' },
     ],
   },
   {
     label: 'Grow',
     items: [
       { href: '/audience', title: 'Audience', text: 'Contacts, segments, consent, and preferences', icon: 'i-hugeicons-user-group' },
-      { href: '/automation', title: 'Automation', text: 'Versioned journeys, branches, and approvals', icon: 'i-hugeicons-flowchart-01' },
-      { href: '/ai', title: 'AI assistance', text: 'Bedrock-powered help with human approval', icon: 'i-hugeicons-ai-innovation-01' },
+      { href: '/automation', title: 'Automation', text: 'Follow a signup, a purchase or a cart', icon: 'i-hugeicons-flowchart-01' },
+      { href: '/ai', title: 'AI drafts', text: 'Drafts a person accepts or turns down', icon: 'i-hugeicons-ai-innovation-01' },
       { href: '/deliverability', title: 'Deliverability', text: 'Domain health, suppression, and reputation', icon: 'i-hugeicons-mail-validation-01' },
     ],
   },
   {
     label: 'Earn and learn',
     items: [
-      { href: '/commerce', title: 'Commerce', text: 'Store events, recovery, and product journeys', icon: 'i-hugeicons-shopping-bag-02' },
-      { href: '/monetization', title: 'Monetization', text: 'Paid content, referrals, and sponsorships', icon: 'i-hugeicons-money-receive-circle' },
-      { href: '/analytics', title: 'Analytics', text: 'First-party attribution, cohorts, and revenue', icon: 'i-hugeicons-chart-line-data-02' },
-      { href: '/integrations', title: 'Integrations', text: 'Secure connections and webhook diagnostics', icon: 'i-hugeicons-plug-socket' },
+      { href: '/commerce', title: 'Commerce', text: 'Orders, cart reminders and revenue', icon: 'i-hugeicons-shopping-bag-02' },
+      { href: '/monetization', title: 'Sponsors and earnings', text: 'Who pays for your work, and how much', icon: 'i-hugeicons-money-receive-circle' },
+      { href: '/analytics', title: 'Analytics', text: 'Growth, sending and store revenue', icon: 'i-hugeicons-chart-line-data-02' },
+      { href: '/integrations', title: 'Integrations', text: 'Stores, review sites and your own apps', icon: 'i-hugeicons-plug-socket' },
     ],
   },
 ]
@@ -71,7 +71,7 @@ const featureGroups = [
     </div>
 
     <div class="flex gap-2 items-center sm:gap-3">
-      <StxLink to="/login" class="hidden lg:block font-semibold text-sm ink">Sign in</StxLink>
+      <StxLink to="/login" class="hidden md:inline-flex items-center min-h-11 font-semibold text-sm ink">Sign in</StxLink>
       <StxLink to="/register" class="hidden sm:inline-flex items-center px-4 min-h-10 font-semibold text-sm text-[var(--coral-ink)] bg-coral rounded-md focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Start free</StxLink>
       <details class="md:hidden relative feature-menu mobile-menu">
         <summary class="inline-flex items-center justify-center h-11 w-11 list-none border border-tone rounded-md focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 cursor-pointer feature-summary ink" aria-label="Open navigation">

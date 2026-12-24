@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Responsible AI assistance | CommsHQ')
-@section('description', 'Use Bedrock-assisted writing, segmentation, summaries, and optimization with quotas, provenance, auditing, and human approval.')
+@section('description', 'Get email and text drafts from a short description. A person accepts or turns down every one.')
 @section('content')
   <FeatureStory feature="ai" />
 
