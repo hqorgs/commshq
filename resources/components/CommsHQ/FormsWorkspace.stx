@@ -212,7 +212,7 @@ onMount(() => {
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Make every signup feel like an invitation.</h1>
         <p class="mt-2 max-w-2xl text-fg-muted text-sm">The forms other sites post signups to. Only an active form accepts them, and each one records consent for the contact it creates.</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex gap-2 shrink-0">
         <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>

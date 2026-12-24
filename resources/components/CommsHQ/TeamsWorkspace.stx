@@ -244,7 +244,7 @@ onMount(() => {
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Give every collaborator the right room to work.</h1>
         <p class="mt-2 max-w-2xl text-fg-muted text-sm">The people in this workspace and what each may do. Owners and admins invite, suspend and remove; only the owner makes or changes an admin.</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex gap-2 shrink-0">
         <button type="button" @click="load()" :disabled="loading()" :aria-busy="loading()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!loading()">Refresh</span>
           <span :show="loading()" style="display:none">Refreshing...</span>
