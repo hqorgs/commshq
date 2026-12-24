@@ -17,7 +17,7 @@ export default defineModel({
   attributes: {
     purpose: { required: true, fillable: false, validation: { rule: schema.enum(['writing', 'segmentation', 'summary', 'optimization', 'recommendation']) }, factory: () => 'writing' },
     idempotencyKey: { required: true, fillable: false, guarded: true, validation: { rule: schema.string().max(128) }, factory: faker => faker.string.uuid() },
-    model: { required: true, fillable: false, validation: { rule: schema.string().max(255) }, factory: () => 'global.anthropic.claude-opus-5-5' },
+    model: { required: true, fillable: false, validation: { rule: schema.string().max(255) }, factory: () => 'global.anthropic.claude-opus-4-6-v1' },
     promptHash: { required: true, fillable: false, validation: { rule: schema.string().max(128) }, factory: () => 'demo' },
     provenance: { required: true, fillable: false, validation: { rule: schema.json() }, factory: () => JSON.stringify({ provider: 'bedrock' }) },
     output: { type: 'text', required: true, fillable: false, guarded: true, validation: { rule: schema.string().max(100_000) }, factory: () => 'Review-ready draft.' },

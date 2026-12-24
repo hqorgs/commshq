@@ -9,10 +9,12 @@ import type { AiConfig } from '@stacksjs/types'
  */
 
 /**
- * What writes drafts. Claude Opus 5.6 costs the same, but Bedrock refuses it
- * until 30-day data retention is turned on for the whole AWS account.
+ * What writes drafts: the strongest Claude model this AWS account may call.
+ * Bedrock lists newer ones, but answers "not available for this account" and
+ * gives them a quota of zero until AWS raises it. The key in production is
+ * allowed this model only, so changing it here means changing its policy too.
  */
-const DRAFTING_MODEL = 'global.anthropic.claude-opus-5-5'
+const DRAFTING_MODEL = 'global.anthropic.claude-opus-4-6-v1'
 
 export default {
   default: 'bedrock',

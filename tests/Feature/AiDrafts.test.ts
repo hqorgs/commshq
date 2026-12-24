@@ -55,13 +55,13 @@ describe('AI drafts', () => {
     const response = await ask()
     expect(response.status).toBe(201)
     expect(asked).toHaveLength(1)
-    expect(decodeURIComponent(asked[0]!.url)).toContain('global.anthropic.claude-opus-5-5')
+    expect(decodeURIComponent(asked[0]!.url)).toContain('global.anthropic.claude-opus-4-6-v1')
     // Current models refuse a request that sets these.
     expect(asked[0]!.body.inferenceConfig).toEqual({ maxTokens: 8000 })
-    // 1,000 tokens in at $4 a million and 500 out at $20 a million: 1.4 cents.
+    // 1,000 tokens in at $5 a million and 500 out at $25 a million: 1.75 cents.
     expect(await one('SELECT status, output, input_tokens, output_tokens, cost FROM ai_generations WHERE team_id = ?', [teamId]))
-      .toEqual({ status: 'draft', output: 'Welcome aboard.', input_tokens: 1000, output_tokens: 500, cost: 14_000 })
-    expect(await one('SELECT provider_cost FROM usage_events WHERE team_id = ?', [teamId])).toEqual({ provider_cost: 14_000 })
+      .toEqual({ status: 'draft', output: 'Welcome aboard.', input_tokens: 1000, output_tokens: 500, cost: 17_500 })
+    expect(await one('SELECT provider_cost FROM usage_events WHERE team_id = ?', [teamId])).toEqual({ provider_cost: 17_500 })
     expect(await used(teamId, 'ai_generations')).toBe(1)
   })
 
@@ -70,7 +70,7 @@ describe('AI drafts', () => {
     expect((await ask()).status).toBe(422)
     answer = { text: 'Welcome ab', stopReason: 'max_tokens' }
     expect((await ask()).status).toBe(422)
-    expect(await one('SELECT COUNT(*) AS n, SUM(cost) AS cost FROM ai_generations WHERE team_id = ? AND status = ?', [teamId, 'failed'])).toEqual({ n: 2, cost: 28_000 })
+    expect(await one('SELECT COUNT(*) AS n, SUM(cost) AS cost FROM ai_generations WHERE team_id = ? AND status = ?', [teamId, 'failed'])).toEqual({ n: 2, cost: 35_000 })
     expect(await used(teamId, 'ai_generations')).toBe(0)
   })
 })
