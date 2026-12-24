@@ -17,7 +17,7 @@ export const statusOptions = PUBLICATION_STATUSES
  *
  * It lists publications from `GET /api/v1/publications`, creates them as
  * drafts, and moves them between statuses with a PATCH. A publication here
- * is a named home that members, podcasts and referrals attach to. Nothing
+ * is a name, an address and a status that somebody wrote down. Nothing
  * is published from this page: the application has no posts and no public
  * route that serves a publication, so the status is a label on the record.
  * The page says so; `publications-query.ts` records the detail.
@@ -38,6 +38,7 @@ import {
 } from '../../data/publications-query'
 import { holdNavigation, holdUnload } from '../../data/unsaved-work'
 import type { PublicationView } from '../../data/publications-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const publications = state<PublicationView[]>([])
 const hasMore = state(false)
@@ -63,6 +64,8 @@ const saving = state(false)
 const addError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 const isDirty = derived(() => addOpen() && !!(addName() || addSlug() || addDescription()))
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
@@ -71,7 +74,11 @@ const nextBusy = derived(() => loading() && busySource() === 'next')
 const showEmpty = derived(() => !loading() && !errorText() && publications().length === 0)
 const showList = derived(() => !loading() && !errorText() && publications().length > 0)
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
@@ -80,7 +87,8 @@ async function load(source = 'refresh') {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
-
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       publications.set([])
@@ -88,16 +96,27 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     publications.set(toPublicationViews(body))
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Publications could not be loaded. Check your connection and try again.')
     publications.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
@@ -205,6 +224,7 @@ useEventListener('beforeunload', event => holdUnload(event, isDirty()))
 useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -214,15 +234,15 @@ onMount(() => {
     <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-7">
       <div>
         <p class="font-bold text-[11px] text-accent tracking-[0.2em] uppercase">Publishing</p>
-        <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Give every publication a home of its own.</h1>
-        <p class="mt-2 max-w-2xl text-fg-muted text-sm">The publications this workspace runs. Each one is a home that members, podcasts and referrals attach to.</p>
+        <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Name what you publish.</h1>
+        <p class="mt-2 max-w-2xl text-fg-muted text-sm">A list of the publications this workspace runs, to keep their names and plans in one place. CommsHQ does not publish them yet.</p>
       </div>
       <div class="flex gap-2 shrink-0">
         <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New publication</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New publication</button>
       </div>
     </header>
 
@@ -313,7 +333,7 @@ onMount(() => {
               <p class="mt-0.5 text-fg-muted text-xs">{{ publication.statusLabel }}, {{ publication.accessLabel }}. Short name <code>{{ publication.slug }}</code>. Last changed {{ publication.updatedLabel }}.</p>
               <p :if="publication.description" class="mt-0.5 text-xs">{{ publication.description }}</p>
             </div>
-            <div class="flex flex-wrap gap-2 shrink-0">
+            <div :if="access().write" class="flex flex-wrap gap-2 shrink-0">
               <button :if="publication.nextStatus" type="button" @click="setStatus(publication.id, publication.nextStatus)" :disabled="busyId() !== 0" :aria-busy="busyId() === publication.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === publication.id && busyAction() === publication.nextStatus ? 'Updating...' : publication.nextLabel }}</button>
               <button :if="publication.canArchive" type="button" @click="setStatus(publication.id, 'archived')" :disabled="busyId() !== 0" :aria-busy="busyId() === publication.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === publication.id && busyAction() === 'archived')">Archive</span>

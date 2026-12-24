@@ -48,6 +48,7 @@ import {
 } from '../../data/sites-query'
 import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
 import type { PageKind, PageView } from '../../data/sites-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const kinds = PAGE_KINDS
 const notServed = NOT_SERVED
@@ -81,6 +82,9 @@ const editingSlug = state('')
 const editingName = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
+const formTop = useRef('formTop')
 /* The form as it was opened, to tell whether anything is unsaved. */
 const formStart = state('')
 const heldForm = derived(() => JSON.stringify([addName(), addSlug(), addBio(), addLinks(), addSeoTitle(), addSeoDescription()]))
@@ -98,7 +102,11 @@ const nextBusy = derived(() => loading() && busySource() === 'next')
 const showEmpty = derived(() => !loading() && !errorText() && pages().length === 0)
 const showList = derived(() => !loading() && !errorText() && pages().length > 0)
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
@@ -108,7 +116,8 @@ async function load(source = 'refresh') {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
-
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       pages.set([])
@@ -116,16 +125,27 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     pages.set(toPageViews(asked, body))
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Pages could not be loaded. Check your connection and try again.')
     pages.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
@@ -249,6 +269,8 @@ function editPage(item: PageView) {
   addError.set('')
   actionError.set('')
   addOpen.set(true)
+  /* The form is above the list, which may be off the screen by now. */
+  void nextTick(() => formTop.current?.focus())
 }
 
 async function addPage() {
@@ -322,6 +344,7 @@ useEventListener('beforeunload', event => holdUnload(event, isDirty()))
 useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
   void load()
 })
 </script>
@@ -339,7 +362,7 @@ onMount(() => {
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">{{ newLabel() }}</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">{{ newLabel() }}</button>
       </div>
     </header>
 
@@ -354,6 +377,7 @@ onMount(() => {
       </template>
     </div>
 
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-page-title">
       <h2 id="add-page-title" class="font-bold text-sm">{{ formTitle() }}</h2>
       <p class="mt-1 text-fg-muted text-xs">{{ formNote() }}</p>
@@ -464,7 +488,7 @@ onMount(() => {
                 </template>
               </ul>
             </div>
-            <div class="flex flex-wrap gap-2 shrink-0">
+            <div :if="access().write" class="flex flex-wrap gap-2 shrink-0">
               <button type="button" @click="editPage(item)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Edit</button>
               <button type="button" @click="setStatus(item.id, item.nextStatus)" :disabled="busyId() !== 0" :aria-busy="busyId() === item.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === item.id ? 'Updating...' : item.nextLabel }}</button>
             </div>
