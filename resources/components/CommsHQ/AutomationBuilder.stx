@@ -63,8 +63,10 @@ import {
 } from '../../data/automations-query'
 import { toSenderOptions, verifiedSendersUrl } from '../../data/campaigns-query'
 import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
-import type { AutomationView, EditorStep } from '../../data/automations-query'
+import { decideErrorMessage, decideUrl, FAILURES_ENDPOINT, failuresLabel, toFailureViews } from '../../data/automations-query'
+import type { AutomationView, EditorStep, FailureView } from '../../data/automations-query'
 import type { SenderOption } from '../../data/campaigns-query'
+import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const howItRuns = HOW_IT_RUNS
 const waitUnits = WAIT_UNITS
@@ -92,6 +94,15 @@ const confirmLimit = state(0)
 const actionNotice = state('')
 /* The automation whose Archive is waiting for its second press. */
 const archiveId = state(0)
+
+/* Messages that could not be sent and wait for somebody to decide. */
+const failures = state<FailureView[]>([])
+const failuresTotal = state(0)
+const canDecide = state(false)
+const failureError = state('')
+const failureNotice = state('')
+/* The message being decided about, and how: `12:send`. */
+const decidingKey = state('')
 
 const addOpen = state(false)
 const addName = state('')
@@ -129,6 +140,8 @@ const stepStart = state('')
 /* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
 const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
+/* What this person may change here. */
+const access = state(NO_ACCESS)
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
@@ -143,10 +156,15 @@ const smsCount = derived(() => `${stepBody().trim().length} of 640 characters.${
 const heldSteps = derived(() => JSON.stringify([editSenderId(), editTrigger(), editSteps()]))
 const heldStep = derived(() => JSON.stringify([stepSubject(), stepBody(), stepAmount(), stepUnit()]))
 const isDirty = derived(() => editId() !== 0 && (heldSteps() !== editStart() || (stepOpen() && heldStep() !== stepStart())))
+const failuresTitle = derived(() => failuresLabel(failures().length, failuresTotal()))
 const enrollText = derived(() => enrollLabel(confirmCount(), confirmLimit()))
 const confirmNote = derived(() => turnOnNote(enrollText() !== ''))
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
@@ -156,6 +174,8 @@ async function load(source = 'refresh') {
       fetch(ACTIVITY_ENDPOINT, { credentials: 'same-origin', headers: { Accept: 'application/json' } }),
     ])
 
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       automations.set([])
@@ -163,19 +183,71 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    if (mine !== latest)
+      return
+    /* The last one on a page went: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
     /* Without activity the list still shows, with nobody able to turn anything on. */
     const activity = toActivity(activityResponse.ok ? await activityResponse.json() : null)
     automations.set(toAutomationViews(body, activity))
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     // A network failure, not a refusal: there is no status to explain.
     errorText.set('Automations could not be loaded. Check your connection and try again.')
     automations.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
+}
+
+/* Quiet when it cannot be read: the list below says what is wrong with the connection. */
+async function loadFailures() {
+  try {
+    const response = await fetch(FAILURES_ENDPOINT, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (!response.ok)
+      return
+    const body = await response.json()
+    failures.set(toFailureViews(body))
+    failuresTotal.set(Number(body?.total) || 0)
+    canDecide.set(body?.can_decide === true)
+  }
+  catch {}
+}
+
+async function decideFailure(id: FailureView['id'], decision: 'send' | 'skip') {
+  if (decidingKey())
+    return
+  decidingKey.set(`${id}:${decision}`)
+  failureError.set('')
+  failureNotice.set('')
+  try {
+    const response = await fetch(decideUrl(id), { method: 'POST', credentials: 'same-origin', headers: writeHeaders(), body: JSON.stringify({ decision }) })
+    if (response.ok)
+      failureNotice.set(decision === 'send' ? 'Trying it again now. If it fails, it comes back here.' : 'Skipped. They go on to the next step.')
+    else
+      failureError.set(decideErrorMessage(response.status))
+    await loadFailures()
+  }
+  catch {
+    failureError.set('That could not be done. Check your connection and try again.')
+  }
+  finally {
+    decidingKey.set('')
+  }
+}
+
+function refresh() {
+  void loadFailures()
+  void load()
 }
 
 function onStatusChange() {
@@ -519,6 +591,8 @@ useEventListener('beforeunload', event => holdUnload(event, isDirty()))
 useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
+  void readWorkspaceAccess().then(value => access.set(value))
+  void loadFailures()
   void load()
 })
 </script>
@@ -532,11 +606,11 @@ onMount(() => {
         <p class="mt-2 max-w-2xl text-fg-muted text-sm">Emails that go out on their own when someone joins, with waits between them. Draft the steps, then turn it on.</p>
       </div>
       <div class="flex gap-2 shrink-0">
-        <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+        <button type="button" @click="refresh()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New automation</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New automation</button>
       </div>
     </header>
 
@@ -668,6 +742,37 @@ onMount(() => {
       </button>
     </section>
 
+    <p :if="failureNotice()" class="mb-5 p-4 text-sm bg-panel border border-line rounded-panel" role="status">{{ failureNotice() }}</p>
+    <section :if="failures().length > 0" class="overflow-hidden mb-5 bg-panel border border-line rounded-panel" aria-labelledby="failures-title">
+      <div class="p-5 border-b border-line">
+        <h2 id="failures-title" class="font-bold">{{ failuresTitle() }}</h2>
+        <p class="mt-1 text-fg-muted text-xs">Each person waits here until you send it again or skip it.</p>
+        <p :if="failureError()" class="mt-2 font-bold text-danger text-sm" role="alert">{{ failureError() }}</p>
+      </div>
+      <ul class="m-0 p-0 divide-line divide-y list-none">
+        <template :for="failure in failures()" :key="failure.id">
+          <li class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between p-5">
+            <div class="min-w-0">
+              <h3 class="font-bold text-sm break-words">{{ failure.title }}</h3>
+              <p class="mt-0.5 break-all text-xs">To {{ failure.to }}. Stopped {{ failure.failedLabel }}.</p>
+              <p class="mt-1 text-xs">{{ failure.why }}</p>
+              <p :if="failure.detail" class="mt-0.5 break-words text-fg-muted text-xs">{{ failure.detail }}</p>
+            </div>
+            <div :if="canDecide()" class="flex flex-wrap gap-2 shrink-0">
+              <button type="button" @click="decideFailure(failure.id, 'send')" :disabled="decidingKey() !== ''" :aria-busy="decidingKey() === failure.id + ':send'" :aria-label="'Send again to ' + failure.to" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                <span :show="decidingKey() !== failure.id + ':send'">Send again</span>
+                <span :show="decidingKey() === failure.id + ':send'" style="display:none">Sending...</span>
+              </button>
+              <button type="button" @click="decideFailure(failure.id, 'skip')" :disabled="decidingKey() !== ''" :aria-busy="decidingKey() === failure.id + ':skip'" :aria-label="'Skip it for ' + failure.to" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                <span :show="decidingKey() !== failure.id + ':skip'">Skip it</span>
+                <span :show="decidingKey() === failure.id + ':skip'" style="display:none">Skipping...</span>
+              </button>
+            </div>
+          </li>
+        </template>
+      </ul>
+    </section>
+
     <section class="overflow-hidden bg-panel border border-line rounded-panel" aria-labelledby="automations-title">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
         <h2 id="automations-title" class="font-bold">Automations</h2>
@@ -693,7 +798,7 @@ onMount(() => {
       <div :if="errorText()" class="p-8 text-center" role="alert">
         <span aria-hidden="true" class="inline-block h-6 w-6 text-danger i-hugeicons-alert-02"></span>
         <p class="mt-3 font-bold text-sm">{{ errorText() }}</p>
-        <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">
+        <button type="button" @click="refresh()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Try again</span>
           <span :show="refreshBusy()" style="display:none">Loading...</span>
         </button>
@@ -716,7 +821,7 @@ onMount(() => {
                 <p :if="automation.activityLabel" class="mt-0.5 text-xs">{{ automation.activityLabel }}</p>
                 <p :if="automation.changesNote" class="mt-1 font-bold text-xs">{{ automation.changesNote }}</p>
               </div>
-              <div class="flex flex-wrap gap-2 shrink-0">
+              <div :if="access().write" class="flex flex-wrap gap-2 shrink-0">
                 <button :if="automation.turnOnLabel" type="button" @click="turnOn(automation.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === automation.id && busyAction() === 'on' ? 'Turning on...' : confirmId() === automation.id ? 'Yes, start sending' : automation.turnOnLabel }}</button>
                 <button :if="confirmId() === automation.id && enrollText()" type="button" @click="turnOn(automation.id, true)" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === automation.id && busyAction() === 'on' ? 'Turning on...' : enrollText() }}</button>
                 <button :if="confirmId() === automation.id" type="button" @click="cancelConfirm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Not yet</button>

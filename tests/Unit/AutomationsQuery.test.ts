@@ -51,6 +51,9 @@ import {
   waitParts,
   waitSeconds,
   withFields,
+  decideErrorMessage,
+  failuresLabel,
+  toFailureViews,
 } from '../../resources/data/automations-query'
 
 function params(url: string): Record<string, string> {
@@ -253,6 +256,17 @@ describe('creating one, and what it says back', () => {
     expect(publishErrorMessage(403)).toContain('admin or owner')
     expect(publishErrorMessage(409)).toContain('Restore')
     expect(publishErrorMessage(500)).toContain('(500)')
+  })
+
+  test('a message that could not be sent says what it was, who for, and whether sending again is safe', () => {
+    const row = { id: 4, automation: 'Welcome', channel: 'email', subject: 'Hello', to: 'ann@example.com', reason: 'UnknownOutcome', detail: 'Interrupted', failed_at: '2026-12-01T10:00:00Z' }
+    expect(toFailureViews({ data: [row] })[0]).toMatchObject({ id: 4, title: '"Hello" from Welcome', to: 'ann@example.com', detail: 'Interrupted' })
+    expect(toFailureViews({ data: [row] })[0]!.why).toContain('may already have arrived')
+    expect(toFailureViews({ data: [{ ...row, channel: 'sms', subject: null, reason: 'Other', to: '' }] })[0]).toMatchObject({ title: 'A text from Welcome', to: 'somebody with no address now', why: 'It could not be sent.' })
+    expect(toFailureViews(null)).toEqual([])
+    expect(failuresLabel(1, 1)).toBe('1 message could not be sent')
+    expect(failuresLabel(50, 1200)).toBe('1,200 messages could not be sent. Showing the newest 50')
+    expect(decideErrorMessage(404)).toBe('Somebody has already decided about that message.')
   })
 
   test('the user-visible text has no em-dash or en-dash', async () => {

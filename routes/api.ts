@@ -33,6 +33,7 @@ route.post('/v1/workspaces/active', 'Actions/Api/V1/SwitchWorkspaceAction').midd
 route.post('/v1/automations/{id}/publish', 'Actions/Api/V1/Automations/PublishAutomationAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/automation-dead-letters/{id}/replay', 'Actions/Api/V1/Automations/ReplayDeadLetterAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 route.get('/v1/automations/activity', 'Actions/Api/V1/Automations/AutomationActivityAction').middleware('auth').middleware('team')
+route.get('/v1/automations/failures', 'Actions/Api/V1/Automations/ListFailedMessagesAction').middleware('auth').middleware('team')
 route.get('/v1/automations/{id}/qualifying', 'Actions/Api/V1/Automations/QualifyingContactsAction').middleware('auth').middleware('team')
 // Changing or deleting a campaign is only for one nobody has been sent.
 route.patch('/campaigns/{id}', 'Actions/Api/V1/Campaigns/UpdateCampaignAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
@@ -83,6 +84,7 @@ route.delete('/v1/sender-domains/{id}', 'Actions/Api/V1/Sending/DeleteSenderDoma
 // Claims the path before the generated create, which stores every sender as
 // pending with no way to change it.
 route.post('/v1/sender-identities', 'Actions/Api/V1/Sending/CreateSenderIdentityAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.delete('/v1/sender-identities/{id}', 'Actions/Api/V1/Sending/DeleteSenderIdentityAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 
 // The earnings ledger is append-only and its columns are not fillable, so
 // the generated API only reads it. A sponsor's payment is recorded here.

@@ -613,3 +613,58 @@ export function publishErrorMessage(status: number, reason?: unknown): string {
     return 'Too many attempts just now. Wait a minute and try again.'
   return `The automation could not be turned on (${status}).`
 }
+
+export const FAILURES_ENDPOINT = '/api/v1/automations/failures'
+
+export function decideUrl(id: number): string {
+  return `/api/v1/automation-dead-letters/${id}/replay`
+}
+
+export interface FailureView {
+  id: number
+  title: string
+  to: string
+  why: string
+  detail: string
+  failedLabel: string
+}
+
+/** Why it stopped, by the reason the runner recorded. The provider's own words follow. */
+const FAILURE_REASONS: Record<string, string> = {
+  UnknownOutcome: 'It may already have arrived. Send it again only if they did not get it.',
+  Rejected: 'The address or number was refused. Sending again helps only once that is put right.',
+  AttemptsExhausted: 'Every attempt failed.',
+  HeldTooLong: 'It waited two weeks for something that was not put right.',
+}
+
+export function toFailureViews(body: { data?: Record<string, unknown>[] } | null | undefined): FailureView[] {
+  return (Array.isArray(body?.data) ? body.data : []).map((row) => {
+    const message = row.channel === 'sms' ? 'A text' : (row.subject ? `"${row.subject}"` : 'An email')
+    return {
+      id: Number(row.id),
+      title: `${message} from ${row.automation}`,
+      to: String(row.to || 'somebody with no address now'),
+      why: FAILURE_REASONS[String(row.reason)] ?? 'It could not be sent.',
+      detail: String(row.detail ?? ''),
+      failedLabel: formatSeen(row.failed_at as string),
+    }
+  })
+}
+
+/** The heading of the list, which stops at a page of them. */
+export function failuresLabel(shown: number, total: number): string {
+  const what = total === 1 ? '1 message could not be sent' : `${formatCount(total)} messages could not be sent`
+  return total > shown ? `${what}. Showing the newest ${shown}` : what
+}
+
+export function decideErrorMessage(status: number): string {
+  if (status === 404)
+    return 'Somebody has already decided about that message.'
+  if (status === 403)
+    return 'Deciding about a failed message requires an admin or owner role.'
+  if (status === 401)
+    return 'Your session has ended. Sign in again to continue.'
+  if (status === 429)
+    return 'Too many attempts just now. Wait a minute and try again.'
+  return `That could not be done (${status}).`
+}

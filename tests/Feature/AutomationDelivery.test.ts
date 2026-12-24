@@ -2,11 +2,13 @@
  * Automation runs, walked by the real job against real tables. Only the mail
  * server and the SMS provider are stood in for.
  */
+import type { Person } from '../support/people'
 import type { FakeMailServer, FakeTwilio } from '../support/workspace'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { refreshDatabase } from '@stacksjs/testing/database'
 import ProcessAutomationRun, { HOLD_DAYS, MAX_SEND_ATTEMPTS } from '../../app/Jobs/ProcessAutomationRun'
 import { sqlRun } from '../../app/Support/sqlRun'
+import { person } from '../support/people'
 import { addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, used, verifyDomain, SETUP_TIMEOUT } from '../support/workspace'
 
 let server: FakeMailServer
@@ -129,5 +131,50 @@ describe('an automation run', () => {
     expect(await work(run)).toEqual({ completed: true })
     expect(twilio.sent).toHaveLength(0)
     expect(server.sent).toHaveLength(1)
+  })
+})
+
+describe('a message that could not be sent', () => {
+  const failed = async (email: string) => {
+    server.answer = () => ({ success: false, message: '550 5.1.1 No such user' })
+    const run = await startRun([mail('a'), mail('b')], await addContact(teamId, { email }))
+    await work(run)
+    server.answer = () => ({ success: true })
+    return { run, letter: Number((await one('SELECT id FROM automation_dead_letters WHERE automation_run_id = ?', [run])).id) }
+  }
+  const listed = async (who: Person) => await (await who.as.get('/api/v1/automations/failures')).json() as any
+  const decide = (who: Person, letter: number, decision: string) => who.as.post(`/api/v1/automation-dead-letters/${letter}/replay`, { decision })
+
+  it('is listed with what it was and who for, to its own workspace', async () => {
+    const { letter } = await failed('listed@example.com')
+    const answer = await listed(await person(teamId, 'member'))
+    expect(answer.can_decide).toBe(false)
+    expect(answer.data.find((row: any) => row.id === letter)).toMatchObject({ automation: 'Welcome', channel: 'email', subject: 'Subject a', to: 'listed@example.com', reason: 'Rejected' })
+    expect(await listed(await person(await makeTeam(), 'owner'))).toMatchObject({ data: [], total: 0 })
+  })
+
+  it('is sent again once, and the person goes on', async () => {
+    const owner = await person(teamId, 'owner')
+    const { run, letter } = await failed('again@example.com')
+    expect((await decide(await person(teamId, 'member'), letter, 'send')).status).toBe(403)
+    expect((await decide(await person(await makeTeam(), 'owner'), letter, 'send')).status).toBe(404)
+    expect((await decide(owner, letter, 'maybe')).status).toBe(422)
+
+    const before = server.sent.length
+    expect((await decide(owner, letter, 'send')).status).toBe(200)
+    expect((await decide(owner, letter, 'send')).status).toBe(404)
+    await work(run)
+    expect((await runRow(run)).status).toBe('completed')
+    expect(server.sent.length - before).toBe(2)
+    expect((await listed(owner)).data.some((row: any) => row.id === letter)).toBe(false)
+  })
+
+  it('can be skipped, and only the next one is sent', async () => {
+    const { run, letter } = await failed('skip@example.com')
+    const before = server.sent.length
+    expect((await decide(await person(teamId, 'admin'), letter, 'skip')).status).toBe(200)
+    await work(run)
+    expect((await runRow(run)).status).toBe('completed')
+    expect(server.sent.length - before).toBe(1)
   })
 })
