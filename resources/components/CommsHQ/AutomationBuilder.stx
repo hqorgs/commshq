@@ -62,6 +62,7 @@ import {
   withFields,
 } from '../../data/automations-query'
 import { toSenderOptions, verifiedSendersUrl } from '../../data/campaigns-query'
+import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
 import type { AutomationView, EditorStep } from '../../data/automations-query'
 import type { SenderOption } from '../../data/campaigns-query'
 
@@ -89,6 +90,8 @@ const confirmId = state(0)
 const confirmCount = state(0)
 const confirmLimit = state(0)
 const actionNotice = state('')
+/* The automation whose Archive is waiting for its second press. */
+const archiveId = state(0)
 
 const addOpen = state(false)
 const addName = state('')
@@ -106,6 +109,8 @@ const editTrigger = state('subscriber_joined')
 const editSaving = state(false)
 const editError = state('')
 const editSaved = state('')
+/* The steps as they were opened or last saved, to tell whether anything is unsaved. */
+const editStart = state('')
 const senders = state<SenderOption[]>([])
 const sendersLoading = state(false)
 const sendersError = state('')
@@ -119,6 +124,7 @@ const stepBody = state('')
 const stepAmount = state('1')
 const stepUnit = state<NonNullable<EditorStep['unit']>>('days')
 const stepProblem = state('')
+const stepStart = state('')
 
 /* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
 const formTop = useRef('formTop')
@@ -134,6 +140,9 @@ const readinessText = derived(() => (readiness() ? `Not ready to turn on. ${read
 const triggerDetail = derived(() => triggers.find(item => item.value === addTrigger())?.detail ?? '')
 const stepTitle = derived(() => `${stepId() ? 'Edit' : 'Add'} ${stepKind() === 'email' ? 'an email' : (stepKind() === 'sms' ? 'a text' : 'a wait')}`)
 const smsCount = derived(() => `${stepBody().trim().length} of 640 characters.${editTrigger() === 'cart_abandoned' ? ' A line linking back to the cart is added at the end.' : ''} A long text is sent as several, each counted against the SMS allowance.`)
+const heldSteps = derived(() => JSON.stringify([editSenderId(), editTrigger(), editSteps()]))
+const heldStep = derived(() => JSON.stringify([stepSubject(), stepBody(), stepAmount(), stepUnit()]))
+const isDirty = derived(() => editId() !== 0 && (heldSteps() !== editStart() || (stepOpen() && heldStep() !== stepStart())))
 const enrollText = derived(() => enrollLabel(confirmCount(), confirmLimit()))
 const confirmNote = derived(() => turnOnNote(enrollText() !== ''))
 
@@ -205,6 +214,7 @@ async function setStatus(id: AutomationView['id'], next: string) {
   busyAction.set(next)
   actionError.set('')
   confirmId.set(0)
+  archiveId.set(0)
   try {
     const response = await fetch(automationUrl(id), {
       method: 'PATCH',
@@ -234,6 +244,7 @@ async function turnOn(id: AutomationView['id'], enrollExisting = false) {
   if (busyId())
     return
   if (confirmId() !== id) {
+    archiveId.set(0)
     confirmId.set(id)
     confirmCount.set(0)
     confirmLimit.set(0)
@@ -279,6 +290,17 @@ async function turnOn(id: AutomationView['id'], enrollExisting = false) {
 
 function cancelConfirm() {
   confirmId.set(0)
+}
+
+function askArchive(id: AutomationView['id']) {
+  confirmId.set(0)
+  actionError.set('')
+  actionNotice.set('')
+  archiveId.set(id)
+}
+
+function cancelArchive() {
+  archiveId.set(0)
 }
 
 function chooseTrigger(value: (typeof TRIGGERS)[number]['value']) {
@@ -348,6 +370,8 @@ async function loadSenders() {
 }
 
 function openEditor(id: AutomationView['id'], name: AutomationView['name'], graph: AutomationView['graph'], trigger: AutomationView['triggerType']) {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
   if (editId() === id) {
     closeEditor()
     return
@@ -360,6 +384,7 @@ function openEditor(id: AutomationView['id'], name: AutomationView['name'], grap
   editSteps.set(read.steps)
   editSenderId.set(read.senderId)
   editTrigger.set(trigger || 'subscriber_joined')
+  editStart.set(heldSteps())
   editError.set('')
   editSaved.set('')
   stepOpen.set(false)
@@ -392,6 +417,7 @@ function startStep(kind: EditorStep['kind']) {
   stepAmount.set('1')
   stepUnit.set('days')
   stepProblem.set('')
+  stepStart.set(heldStep())
 }
 
 function editStep(id: EditorStep['id']) {
@@ -406,6 +432,7 @@ function editStep(id: EditorStep['id']) {
   stepAmount.set(String(step.amount))
   stepUnit.set(step.unit)
   stepProblem.set('')
+  stepStart.set(heldStep())
 }
 
 function chooseUnit(unit: (typeof WAIT_UNITS)[number]['value']) {
@@ -463,6 +490,7 @@ async function saveSteps() {
   editSaved.set('')
   try {
     const payload = graphPayload(editSenderId(), editSteps(), editGraph())
+    const sent = heldSteps()
     const trigger = triggerPayload(editTrigger())
     const response = await fetch(automationUrl(id), {
       method: 'PATCH',
@@ -475,6 +503,7 @@ async function saveSteps() {
       return
     }
     editGraph.set(payload.graph)
+    editStart.set(sent)
     editSaved.set(readiness() ? 'Steps saved as a draft.' : 'Steps saved.')
     await load()
   }
@@ -485,6 +514,9 @@ async function saveSteps() {
     editSaving.set(false)
   }
 }
+
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
   void load()
@@ -516,7 +548,7 @@ onMount(() => {
     <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-automation-title">
       <h2 id="add-automation-title" class="font-bold text-sm">Draft an automation</h2>
-      <p class="mt-1 text-fg-muted text-xs">It is saved as a draft with no steps. The trigger cannot be changed later.</p>
+      <p class="mt-1 text-fg-muted text-xs">It is saved as a draft with no steps. What starts it can be changed while you edit the steps.</p>
       <label class="block mt-4 max-w-xl font-bold text-xs">
         Name
         <input x-model.trim="addName" type="text" autocomplete="off" maxlength="255" class="mt-1 field" placeholder="New subscriber welcome">
@@ -693,10 +725,7 @@ onMount(() => {
                   <span :show="!(busyId() === automation.id && busyAction() === 'paused')">Pause</span>
                   <span :show="busyId() === automation.id && busyAction() === 'paused'" style="display:none">Pausing...</span>
                 </button>
-                <button :if="automation.canArchive" type="button" @click="setStatus(automation.id, 'archived')" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
-                  <span :show="!(busyId() === automation.id && busyAction() === 'archived')">Archive</span>
-                  <span :show="busyId() === automation.id && busyAction() === 'archived'" style="display:none">Archiving...</span>
-                </button>
+                <button :if="automation.canArchive && archiveId() !== automation.id" type="button" @click="askArchive(automation.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Archive</button>
                 <button :if="automation.canRestore" type="button" @click="setStatus(automation.id, 'draft')" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                   <span :show="!(busyId() === automation.id && busyAction() === 'draft')">Restore as draft</span>
                   <span :show="busyId() === automation.id && busyAction() === 'draft'" style="display:none">Restoring...</span>
@@ -704,6 +733,14 @@ onMount(() => {
               </div>
             </div>
             <p :if="confirmId() === automation.id" class="mt-3 text-xs" role="status">{{ confirmNote() }}</p>
+            <div :if="archiveId() === automation.id" class="flex flex-wrap gap-2 items-center mt-3" role="group" aria-label="Confirm archiving">
+              <p class="m-0 mr-2 text-xs"><strong>Archive {{ automation.name }}?</strong> Anybody partway through is stopped for good, even if you restore it later. Pausing holds their place.</p>
+              <button type="button" @click="setStatus(automation.id, 'archived')" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                <span :show="!(busyId() === automation.id && busyAction() === 'archived')">Yes, archive</span>
+                <span :show="busyId() === automation.id && busyAction() === 'archived'" style="display:none">Archiving...</span>
+              </button>
+              <button type="button" @click="cancelArchive()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Keep it</button>
+            </div>
           </article>
         </template>
       </div>

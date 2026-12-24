@@ -62,6 +62,8 @@ const busyKey = state('')
 const busyAction = state('')
 /* The member whose Remove has been pressed once and is waiting for the second. */
 const confirmId = state(0)
+/* What the second press would do to them. */
+const confirmKind = state<'remove' | 'suspend'>('remove')
 
 const addOpen = state(false)
 const addEmail = state('')
@@ -153,9 +155,15 @@ function setRole(id: MemberView['id'], next: MemberView['swapRole']) {
   void change(`member:${id}`, memberUrl(teamId(), id), 'PATCH', { role: next }, 'That member\'s role has changed.')
 }
 
+function askSuspend(id: MemberView['id']) {
+  askRemove(id)
+  confirmKind.set('suspend')
+}
+
 function askRemove(id: MemberView['id']) {
   actionError.set('')
   actionNotice.set('')
+  confirmKind.set('remove')
   confirmId.set(id)
 }
 
@@ -315,7 +323,7 @@ onMount(() => {
             </div>
             <div :if="member.canChange && confirmId() !== member.id" class="flex flex-wrap gap-2 shrink-0">
               <button :if="member.swapRole" type="button" @click="setRole(member.id, member.swapRole)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'member:' + member.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyKey() === 'member:' + member.id && busyAction() === 'role' ? 'Saving...' : member.swapLabel }}</button>
-              <button :if="!member.suspended" type="button" @click="setStatus(member.id, 'suspended')" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'member:' + member.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+              <button :if="!member.suspended" type="button" @click="askSuspend(member.id)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'member:' + member.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyKey() === 'member:' + member.id && busyAction() === 'suspended')">Suspend</span>
                 <span :show="busyKey() === 'member:' + member.id && busyAction() === 'suspended'" style="display:none">Suspending...</span>
               </button>
@@ -328,7 +336,17 @@ onMount(() => {
                 <span :show="busyKey() === 'member:' + member.id && busyAction() === 'delete'" style="display:none">Removing...</span>
               </button>
             </div>
-            <div :if="member.canChange && confirmId() === member.id" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm removal">
+            <div :if="member.canChange && confirmId() === member.id && confirmKind() === 'suspend'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm suspension">
+              <p class="m-0 text-xs"><strong>Suspend {{ member.name }}?</strong> They lose access at once, until you restore it.</p>
+              <div class="flex gap-2">
+                <button type="button" @click="setStatus(member.id, 'suspended')" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'member:' + member.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                  <span :show="!(busyKey() === 'member:' + member.id && busyAction() === 'suspended')">Yes, suspend</span>
+                  <span :show="busyKey() === 'member:' + member.id && busyAction() === 'suspended'" style="display:none">Suspending...</span>
+                </button>
+                <button type="button" @click="cancelRemove()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Keep</button>
+              </div>
+            </div>
+            <div :if="member.canChange && confirmId() === member.id && confirmKind() === 'remove'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm removal">
               <p class="m-0 font-bold text-xs">Remove {{ member.name }} from this workspace?</p>
               <div class="flex gap-2">
                 <button type="button" @click="remove(member.id)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'member:' + member.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
