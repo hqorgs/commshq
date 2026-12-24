@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test'
-import { canGenerateAi, estimateTokens, parseAiPurpose, validAiPrompt, validIdempotencyKey } from '../../app/Support/aiGenerationPolicy'
+import { canGenerateAi, draftProblem, microDollars, parseAiPurpose, validAiPrompt, validIdempotencyKey } from '../../app/Support/aiGenerationPolicy'
 
 describe('AI generation policy', () => {
   it('limits generation and review to publishing roles', () => {
     expect(canGenerateAi('owner')).toBe(true)
     expect(canGenerateAi('admin')).toBe(true)
-    expect(canGenerateAi('editor')).toBe(true)
+    expect(canGenerateAi('member')).toBe(true)
     expect(canGenerateAi('viewer')).toBe(false)
   })
 
@@ -24,8 +24,15 @@ describe('AI generation policy', () => {
     expect(validIdempotencyKey('draft key with spaces')).toBeNull()
   })
 
-  it('uses a stable conservative token estimate', () => {
-    expect(estimateTokens('')).toBe(1)
-    expect(estimateTokens('12345')).toBe(2)
+  it('keeps only an answer the model finished', () => {
+    expect(draftProblem({ content: 'Hello', finishReason: 'end_turn' })).toBeNull()
+    expect(draftProblem({ content: 'Hel', finishReason: 'max_tokens' })).toBe('too_long')
+    expect(draftProblem({ content: '', finishReason: 'refusal' })).toBe('refused')
+    expect(draftProblem({ content: ' ', finishReason: 'end_turn' })).toBe('empty')
+  })
+
+  it('keeps cost in millionths of a dollar', () => {
+    expect(microDollars(0.0123456)).toBe(12_346)
+    expect(microDollars(Number.NaN)).toBe(0)
   })
 })

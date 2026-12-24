@@ -20,6 +20,7 @@ export default defineModel({
     sourceType: { required: true, fillable: false, validation: { rule: schema.string().max(120) }, factory: () => 'CampaignSend' },
     sourceId: { required: false, fillable: false, validation: { rule: schema.string().max(120) }, factory: () => null },
     idempotencyKey: { required: true, fillable: false, guarded: true, validation: { rule: schema.string().max(255) }, factory: faker => faker.string.uuid() },
+    // Millionths of a US dollar, as on AiGeneration.
     providerCost: { required: true, fillable: false, default: 0, validation: { rule: schema.number().min(0) }, factory: () => 0 },
     metadata: { required: true, fillable: false, validation: { rule: schema.json() }, factory: () => JSON.stringify({}) },
     occurredAt: { required: true, fillable: false, validation: { rule: schema.timestamp() }, factory: () => new Date().toISOString() },

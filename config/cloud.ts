@@ -57,7 +57,7 @@ export const tsCloud: TsCloudConfig = {
       logs: { public: false, encryption: true, versioning: false },
     },
     ai: {
-      models: ['anthropic.claude-3-5-sonnet-20241022-v2:0'],
+      models: ['global.anthropic.claude-opus-5-5'],
       allowStreaming: true,
       service: 'ec2',
     },

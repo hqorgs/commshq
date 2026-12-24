@@ -16,7 +16,7 @@ export default new Action({
     const teamId = membership?.teamId ?? null
     const user = await request.user()
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
-    if (!canGenerateAi(membership?.role)) return response.json({ error: 'AI review requires an editor, admin, or owner role' }, 403)
+    if (!canGenerateAi(membership?.role)) return response.json({ error: 'AI review is not open to viewers' }, 403)
 
     const id = Number(request.getParam('id'))
     if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'AI generation id must be a positive integer' }, 422)

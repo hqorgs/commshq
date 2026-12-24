@@ -2,7 +2,8 @@ import type { UsageReservation } from '@stacksjs/newsletter'
 import type { RequestInstance } from '@stacksjs/types'
 import { createHash } from 'node:crypto'
 import { Action } from '@stacksjs/actions'
-import { ask } from '@stacksjs/ai'
+import { bedrock, calculateCostUsd } from '@stacksjs/ai'
+import { ai } from '@stacksjs/config'
 import { db, sqlDateTime } from '@stacksjs/database'
 import { log } from '@stacksjs/logging'
 import { releaseUsage, reserveUsage, UsageQuotaError } from '@stacksjs/newsletter'
@@ -11,21 +12,30 @@ import { response } from '@stacksjs/router'
 import { randomUUIDv7 } from 'bun'
 import AiGeneration from '../../../Models/AiGeneration'
 import UsageMeter from '../../../Models/UsageMeter'
-import { canGenerateAi, estimateTokens, parseAiPurpose, validAiPrompt, validIdempotencyKey } from '../../../Support/aiGenerationPolicy'
+import { canGenerateAi, draftProblem, microDollars, parseAiPurpose, validAiPrompt, validIdempotencyKey } from '../../../Support/aiGenerationPolicy'
 import { updatedRows, usageMeterStore } from '../../../Support/usageMeterStore'
 import { ensureOpenMetersNow } from '../../../Support/usagePeriods'
 import { activeTeam } from '../../../Support/activeTeam'
 
-const MODEL_ID = 'amazon.titan-text-express-v1'
+/** Cloudflare gives up on a request after 100 seconds, so this gives up first and can say why. */
+const PROVIDER_TIMEOUT = 85_000
 
-function instruction(purpose: string, prompt: string, context: string): string {
+const PROBLEMS = {
+  refused: 'The AI model declined this request. Try describing it differently.',
+  too_long: 'The draft was too long to finish. Ask for something shorter.',
+  empty: 'The AI model returned an empty draft',
+} as const
+
+function instructions(purpose: string): string {
   return [
     'You are assisting a communications team. Return a review-ready draft only.',
     'Do not claim it was approved, published, or sent. Do not invent audience facts.',
     `Task: ${purpose}.`,
-    context ? `Approved workspace context:\n${context}` : '',
-    `Request:\n${prompt}`,
-  ].filter(Boolean).join('\n\n')
+  ].join('\n')
+}
+
+function userMessage(prompt: string, context: string): string {
+  return [context ? `Approved workspace context:\n${context}` : '', `Request:\n${prompt}`].filter(Boolean).join('\n\n')
 }
 
 function scopedKey(teamId: number, key: string): string {
@@ -61,7 +71,7 @@ export default new Action({
     const teamId = membership?.teamId ?? null
     const user = await request.user()
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
-    if (!canGenerateAi(membership?.role)) return response.json({ error: 'AI drafting requires an editor, admin, or owner role' }, 403)
+    if (!canGenerateAi(membership?.role)) return response.json({ error: 'AI drafting is not open to viewers' }, 403)
 
     const purpose = parseAiPurpose(request.get('purpose'))
     const prompt = validAiPrompt(request.get('prompt'))
@@ -76,7 +86,12 @@ export default new Action({
     const replay = await existingResponse(teamId, idempotencyKey)
     if (replay) return replay
 
-    const providerInput = instruction(purpose, prompt, context)
+    const { model, region, maxTokens } = ai.drivers?.bedrock ?? {}
+    if (!model) {
+      log.error('[commshq:ai] No drafting model: set drivers.bedrock.model in config/ai.ts')
+      return response.json({ error: 'AI drafting is not set up' }, 503)
+    }
+
     let generation
     try {
       generation = await AiGeneration.forceCreate({
@@ -84,18 +99,18 @@ export default new Action({
         user_id: Number(user.id),
         purpose,
         idempotencyKey,
-        model: MODEL_ID,
+        model,
         promptHash: createHash('sha256').update(prompt).digest('hex'),
         provenance: JSON.stringify({
           provider: 'bedrock',
-          model: MODEL_ID,
+          model,
           purpose,
           contextHash: context ? createHash('sha256').update(context).digest('hex') : null,
           requestedBy: Number(user.id),
           requiresHumanApproval: true,
         }),
         output: '',
-        inputTokens: estimateTokens(providerInput),
+        inputTokens: 0,
         outputTokens: 0,
         cost: 0,
         status: 'generating',
@@ -139,8 +154,26 @@ export default new Action({
 
     let providerCompleted = false
     try {
-      const output = String(await ask(providerInput, { modelId: MODEL_ID, maxTokenCount: 1_200, temperature: 0.25, topP: 0.9 })).trim()
-      if (!output) throw new Error('Bedrock returned an empty draft')
+      const answer = await bedrock.chat([{ role: 'user', content: userMessage(prompt, context) }], {
+        system: instructions(purpose),
+        model,
+        maxTokens,
+        driverConfig: { region },
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT),
+      })
+      const spent = {
+        input_tokens: answer.usage?.promptTokens ?? 0,
+        output_tokens: answer.usage?.completionTokens ?? 0,
+        cost: microDollars(answer.usage ? calculateCostUsd(model, answer.usage) : 0),
+      }
+      const problem = draftProblem(answer)
+      if (problem) {
+        // Not a draft, so it does not use up the workspace's allowance. What it cost is still kept.
+        await AiGeneration.forceUpdate(generation.id, { status: 'failed', failureReason: problem, inputTokens: spent.input_tokens, outputTokens: spent.output_tokens, cost: spent.cost })
+        await releaseUsage(store, reservation)
+        return response.json({ error: PROBLEMS[problem] }, problem === 'empty' ? 502 : 422)
+      }
+      const output = answer.content.trim()
       providerCompleted = true
 
       const completedAt = sqlDateTime()
@@ -148,7 +181,7 @@ export default new Action({
         const trx = rawTrx as unknown as typeof db
         const updated = await trx
           .updateTable('ai_generations')
-          .set({ output, output_tokens: estimateTokens(output), status: 'draft', failure_reason: null, updated_at: completedAt })
+          .set({ output, ...spent, status: 'draft', failure_reason: null, updated_at: completedAt })
           .where('id', '=', Number(generation.id))
           .where('team_id', '=', teamId)
           .where('status', '=', 'generating')
@@ -165,8 +198,8 @@ export default new Action({
           source_type: 'AiGeneration',
           source_id: String(generation.id),
           idempotency_key: `ai-generation:${teamId}:${generation.uuid || generation.id}`,
-          provider_cost: 0,
-          metadata: JSON.stringify({ provider: 'bedrock', model: MODEL_ID }),
+          provider_cost: spent.cost,
+          metadata: JSON.stringify({ provider: 'bedrock', model }),
           occurred_at: completedAt,
           created_at: completedAt,
           updated_at: completedAt,
