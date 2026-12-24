@@ -1,10 +1,10 @@
 /** The campaign endpoints, asked over HTTP by people at each role. */
 import type { Person } from '../support/people'
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { refreshDatabase } from '@stacksjs/testing/database'
 import { sqlRun } from '../../app/Support/sqlRun'
 import { person } from '../support/people'
-import { addContact, insert, makeTeam, now, one, setAllowance, verifyDomain, SETUP_TIMEOUT } from '../support/workspace'
+import { addContact, fakeMailServer, insert, makeTeam, now, one, setAllowance, SETUP_TIMEOUT, used, verifyDomain } from '../support/workspace'
 
 let teamId: number
 let owner: Person
@@ -94,5 +94,89 @@ describe('sending a campaign', () => {
 
     const trail = await sqlRun('SELECT action FROM audit_events WHERE subject_type = ? AND subject_id = ? ORDER BY id', ['Campaign', String(id)])
     expect(trail.map(row => row.action)).toEqual(['campaign.scheduled', 'campaign.paused', 'campaign.cancelled'])
+  })
+})
+
+describe('changing a campaign', () => {
+  it('changes a draft, by anybody who can write one', async () => {
+    const id = await makeCampaign()
+    const audienceId = await insert('audiences', { team_id: teamId, name: 'Readers' })
+    const at = now(7_200_000)
+    const response = await member.as.patch(`/api/campaigns/${id}`, { subject: 'Better', text: 'New words', segment_definition: JSON.stringify({ audienceId }), scheduled_at: at })
+    expect(response.status).toBe(200)
+    const row = await one('SELECT * FROM campaigns WHERE id = ?', [id])
+    expect(row).toMatchObject({ name: 'News', subject: 'Better', text: 'New words' })
+    expect(JSON.parse(row.segment_definition)).toEqual({ audienceId })
+    expect(new Date(row.scheduled_at).toISOString()).toBe(at)
+    expect((await member.as.patch(`/api/campaigns/${id}`, { segment_definition: null, scheduled_at: null })).status).toBe(200)
+    expect(await one('SELECT segment_definition, scheduled_at FROM campaigns WHERE id = ?', [id])).toEqual({ segment_definition: null, scheduled_at: null })
+    expect((await viewer.as.patch(`/api/campaigns/${id}`, { subject: 'No' })).status).toBe(403)
+  })
+
+  it('refuses what could not be sent, and somebody else\'s audience', async () => {
+    const id = await makeCampaign()
+    const audienceId = await insert('audiences', { team_id: await makeTeam(), name: 'Theirs' })
+    for (const change of [{}, { name: 'ab' }, { text: ' ' }, { type: 'push' }, { from_address: 'not an address' }, { scheduled_at: 'soon' }, { segment_definition: { audienceId } }, { segment_definition: { audienceId: -1 } }])
+      expect((await member.as.patch(`/api/campaigns/${id}`, change)).status).toBe(422)
+    expect(await one('SELECT name, subject, text FROM campaigns WHERE id = ?', [id])).toEqual({ name: 'News', subject: 'Hello', text: 'Hi.' })
+  })
+
+  it('leaves one that has gone out as it was', async () => {
+    for (const values of [{ status: 'sending' }, { status: 'sent' }, { status: 'scheduled' }, { status: 'paused', snapshot_at: now() }]) {
+      const id = await makeCampaign(values)
+      expect((await owner.as.patch(`/api/campaigns/${id}`, { text: 'Changed' })).status).toBe(409)
+      expect((await owner.as.delete(`/api/campaigns/${id}`)).status).toBe(409)
+      expect((await one('SELECT text FROM campaigns WHERE id = ?', [id])).text).toBe('Hi.')
+    }
+  })
+
+  it('deletes one nobody was sent, in its own workspace only', async () => {
+    const id = await makeCampaign()
+    const stranger = await person(await makeTeam(), 'owner')
+    expect((await stranger.as.delete(`/api/campaigns/${id}`)).status).toBe(404)
+    expect((await stranger.as.patch(`/api/campaigns/${id}`, { text: 'Mine' })).status).toBe(404)
+    expect((await member.as.delete(`/api/campaigns/${id}`)).status).toBe(200)
+    expect(await one('SELECT id FROM campaigns WHERE id = ?', [id])).toBeUndefined()
+    // There is no way around it in bulk.
+    expect((await owner.as.post('/api/campaigns/bulk-delete', { ids: [await makeCampaign({ status: 'sent' })] })).status).toBeGreaterThanOrEqual(404)
+  })
+})
+
+describe('looking at a campaign before it goes', () => {
+  let server: ReturnType<typeof fakeMailServer>
+  beforeEach(() => { server = fakeMailServer() })
+  afterEach(() => server.restore())
+
+  it('shows an email as its reader gets it, and stores nothing', async () => {
+    const response = await member.as.post('/api/v1/campaigns/preview', { type: 'email', text: 'One <b>two</b>\n\nThree' })
+    expect(response.status).toBe(200)
+    const { data } = await response.json<{ data: { html: string, text: string, hasMailingAddress: boolean } }>()
+    expect(data.html).toContain('<p>One &lt;b&gt;two&lt;/b&gt;</p>')
+    expect(data.html).toContain('Unsubscribe')
+    expect(data.html).toContain('1 Test Street<br>Los Angeles')
+    expect(data.hasMailingAddress).toBe(true)
+    expect(await (await member.as.post('/api/v1/campaigns/preview', { type: 'sms', text: 'x'.repeat(200) })).json()).toEqual({ data: { type: 'sms', text: 'x'.repeat(200), segments: 2 } })
+    expect((await member.as.post('/api/v1/campaigns/preview', { text: '' })).status).toBe(422)
+    expect(server.sent).toEqual([])
+  })
+
+  it('sends a test to whoever asks, and only to them', async () => {
+    const id = await makeCampaign()
+    const response = await member.as.post(`/api/v1/campaigns/${id}/test`, { to: 'victim@example.com', email: 'victim@example.com' })
+    expect(response.status).toBe(200)
+    const { email } = await one('SELECT email FROM users WHERE id = ?', [member.id])
+    expect(await response.json()).toEqual({ sentTo: email })
+    expect(server.sent.map(mail => [mail.to, mail.subject])).toEqual([[email, '[Test] Hello']])
+    expect(server.sent[0]!.headers).not.toHaveProperty('List-Unsubscribe')
+    expect(await statusOf(id)).toBe('draft')
+    expect(await used(teamId, 'emails')).toBe(1)
+  })
+
+  it('gives the allowance back when a test does not go, and says why one cannot', async () => {
+    server.answer = () => ({ success: false, message: '451 try later' })
+    expect((await member.as.post(`/api/v1/campaigns/${await makeCampaign()}/test`)).status).toBe(502)
+    expect(await used(teamId, 'emails')).toBe(0)
+    expect((await member.as.post(`/api/v1/campaigns/${await makeCampaign({ from_address: 'me@elsewhere.example' })}/test`)).status).toBe(422)
+    expect((await member.as.post(`/api/v1/campaigns/${await makeCampaign({ type: 'sms' })}/test`)).status).toBe(422)
   })
 })

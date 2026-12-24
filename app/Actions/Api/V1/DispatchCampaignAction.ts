@@ -1,32 +1,13 @@
 import type { RequestInstance } from '@stacksjs/types'
-import type { CampaignRecord } from '../../../Support/campaignDelivery'
 import { Action } from '@stacksjs/actions'
 import { job } from '@stacksjs/queue'
 import { response } from '@stacksjs/router'
 import { countAudience, moveCampaign } from '../../../Support/campaignDelivery'
+import { sendProblem } from '../../../Support/campaignMessage'
 import { auditCampaign, campaignCaller } from '../../../Support/campaignRequest'
 import { quotaReason, remainingAllowance } from '../../../Support/emailDelivery'
-import { marketingSender, NEEDS_MAILING_ADDRESS } from '../../../Support/marketingMail'
 
 const DISPATCHABLE = ['draft', 'scheduled', 'paused']
-
-/** Why a campaign cannot go out as it is, or null. Said before anything is queued, while there is somebody to tell. */
-async function sendProblem(campaign: CampaignRecord): Promise<string | null> {
-  if (!campaign.text.trim() && !campaign.template.trim())
-    return 'This campaign has no message'
-  if (campaign.channel === 'sms')
-    return null
-  if (!campaign.subject.trim())
-    return 'This campaign has no subject line'
-  if (!campaign.fromAddress)
-    return 'Choose who this campaign is from. Add a sender at a verified domain on the Sending page first'
-  const sender = await marketingSender(campaign.teamId, campaign.fromAddress)
-  if (!sender)
-    return `The domain of ${campaign.fromAddress} is not verified, so nothing can be sent from it. Verify it on the Sending page`
-  if (!sender.mailingAddress)
-    return NEEDS_MAILING_ADDRESS
-  return null
-}
 
 /**
  * Send a campaign, now or at the time it is scheduled for, and go on with one

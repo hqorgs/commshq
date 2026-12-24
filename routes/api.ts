@@ -34,6 +34,11 @@ route.post('/v1/automations/{id}/publish', 'Actions/Api/V1/Automations/PublishAu
 route.post('/v1/automation-dead-letters/{id}/replay', 'Actions/Api/V1/Automations/ReplayDeadLetterAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 route.get('/v1/automations/activity', 'Actions/Api/V1/Automations/AutomationActivityAction').middleware('auth').middleware('team')
 route.get('/v1/automations/{id}/qualifying', 'Actions/Api/V1/Automations/QualifyingContactsAction').middleware('auth').middleware('team')
+// Changing or deleting a campaign is only for one nobody has been sent.
+route.patch('/campaigns/{id}', 'Actions/Api/V1/Campaigns/UpdateCampaignAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.delete('/campaigns/{id}', 'Actions/Api/V1/Campaigns/DeleteCampaignAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.post('/v1/campaigns/preview', 'Actions/Api/V1/Campaigns/PreviewCampaignAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.post('/v1/campaigns/{id}/test', 'Actions/Api/V1/Campaigns/TestCampaignAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
 route.post('/v1/campaigns/{id}/dispatch', 'Actions/Api/V1/DispatchCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/campaigns/{id}/pause', 'Actions/Api/V1/Campaigns/PauseCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/campaigns/{id}/cancel', 'Actions/Api/V1/Campaigns/CancelCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')

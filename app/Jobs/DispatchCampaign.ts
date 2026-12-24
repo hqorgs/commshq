@@ -3,9 +3,8 @@ import type { MarketingSender } from '../Support/marketingMail'
 import { config } from '@stacksjs/config'
 import { log } from '@stacksjs/logging'
 import { Job } from '@stacksjs/queue'
-import { withUnsubscribe } from '../Mail/unsubscribe'
-import { messageHtml } from '../Support/automationGraph'
 import { campaignProgress, claimDelivery, deferRecipient, dueRecipients, findCampaign, iso, markFailed, markSent, moveCampaign, recordAttempt, settleRecipient, snapshotAudience, unclaimDelivery } from '../Support/campaignDelivery'
+import { campaignEmail } from '../Support/campaignMessage'
 import { namedTimezone } from '../Support/contactTimezone'
 import { consentingRecipients, quotaReason, releaseDelivery, reserveDelivery } from '../Support/emailDelivery'
 import { isPermanentRefusal, marketingSender, marketingStanding, sendMarketingMail } from '../Support/marketingMail'
@@ -33,7 +32,7 @@ type Result = 'sent' | 'suppressed' | 'failed' | 'deferred' | 'no-allowance'
 /** A message and its way out, for one person. */
 function emailFor(campaign: CampaignRecord, contactId: number, mailingAddress: string | null): { html: string, text: string, headers: Record<string, string> } {
   const token = createPublicToken({ teamId: campaign.teamId, contactId, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
-  return withUnsubscribe(campaign.template || messageHtml(campaign.text), campaign.text, publicUrl(`/unsubscribe/${token}`), mailingAddress)
+  return campaignEmail(campaign, publicUrl(`/unsubscribe/${token}`), mailingAddress)
 }
 
 /**
