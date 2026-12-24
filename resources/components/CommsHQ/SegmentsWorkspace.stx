@@ -123,19 +123,27 @@ async function loadAudiences() {
   catch {}
 }
 
+/* Only the newest request may fill the list: a filter changed while one was on its way makes that one old. */
+let latest = 0
+
 async function load(source = 'refresh') {
+  const mine = ++latest
   busySource.set(source)
   loading.set(true)
   errorText.set('')
   confirmId.set(0)
   try {
     const response = await fetch(segmentsUrl({ page: page() }), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (mine !== latest)
+      return
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       segments.set([])
       return
     }
     const body = await response.json()
+    if (mine !== latest)
+      return
     /* The last one on a page was deleted: the page before is the end now. */
     if ((body?.data ?? []).length === 0 && page() > 1) {
       page.update(value => value - 1)
@@ -149,11 +157,14 @@ async function load(source = 'refresh') {
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
+    if (mine !== latest)
+      return
     errorText.set('Segments could not be loaded. Check your connection and try again.')
     segments.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === latest)
+      loading.set(false)
   }
 }
 
