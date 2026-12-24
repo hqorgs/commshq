@@ -29,7 +29,11 @@ import {
   toAlertView,
   toMentionView,
   toMentionViews,
+  rulePayload,
+  ruleDraftError,
+  ruleTogglePayload,
   toProfileView,
+  toRuleViews,
   triageUrl,
 } from '../../resources/data/reputation-query'
 import { supportedPlatforms } from '../../app/Support/reputationProviders'
@@ -80,19 +84,44 @@ describe('which platforms can be added', () => {
 
 describe('a monitored profile', () => {
   test('one that has never synced says so, with no poll date', () => {
-    const view = toProfileView({ id: 3, platform: 'yelp', display_name: 'Harbor Cafe', status: 'unconfigured', location_label: 'Pier 4' }, 'en-US')
+    const view = toProfileView({ id: 3, platform: 'yelp', display_name: 'Harbor Cafe', status: 'active', location_label: 'Pier 4' }, 'en-US')
     expect(view.statusLabel).toBe('Waiting for first sync')
     expect(view.lastPolledLabel).toBe('-')
     expect(view.detail).toBe('Pier 4')
     expect(view.error).toBe('')
   })
 
-  test('the connector error is shown only while the profile is failing', () => {
+  test('it says why its last check failed, and what its button does about it', () => {
     const failing = { id: 4, platform: 'yelp', display_name: 'Harbor Cafe', status: 'error', last_error: 'Credential rejected' }
-    expect(toProfileView(failing).error).toBe('Credential rejected')
-    // A stale error on a profile that has since recovered is history, not state.
-    expect(toProfileView({ ...failing, status: 'active' }).error).toBe('')
+    expect(toProfileView(failing)).toMatchObject({ error: 'Credential rejected', statusLabel: 'Stopped', next: 'active', nextLabel: 'Check again' })
+    // A check that works clears the error, so one on a running profile is its latest.
+    expect(toProfileView({ ...failing, status: 'active' })).toMatchObject({ error: 'Credential rejected', next: 'paused', nextLabel: 'Pause' })
+    expect(toProfileView({ ...failing, status: 'paused' })).toMatchObject({ error: '', next: 'active', nextLabel: 'Resume' })
     expect(profileStatusLabel('active')).toBe('Monitoring')
+  })
+})
+
+describe('an alert rule', () => {
+  const row = { id: 5, name: 'Bad day', metric: 'negative_mention_count', comparator: 'gte', threshold: '3.00', window_minutes: 1440, minimum_sample_size: 2, cooldown_minutes: 60, platforms: '["yelp"]', channels: ['database', 'email', 'sms'], severity: 'critical', status: 'active' }
+
+  test('it reads as a sentence, whichever way its lists arrive', () => {
+    expect(toRuleViews({ data: [row] })[0]).toMatchObject({ name: 'Bad day', paused: false, detail: 'Negative mentions at or above 3 over the last day. Critical, emailed to owners and admins.' })
+    expect(toRuleViews({ data: [{ ...row, metric: 'average_rating', comparator: 'lte', threshold: 4.2, window_minutes: 180, channels: '["database"]' }] })[0]!.detail).toBe('Average rating at or below 4.2 over the last 3 hours. Critical, shown here only.')
+    expect(toRuleViews(null)).toEqual([])
+  })
+
+  test('pausing it changes nothing else about it', () => {
+    expect(ruleTogglePayload(row)).toEqual({ name: 'Bad day', metric: 'negative_mention_count', comparator: 'gte', threshold: 3, windowMinutes: 1440, minimumSampleSize: 2, cooldownMinutes: 60, platforms: ['yelp'], channels: ['database', 'email'], severity: 'critical', status: 'paused' })
+  })
+
+  test('a draft is refused for what the server would refuse, or silently overwrite', () => {
+    const draft = { name: 'Low rating', metric: 'average_rating', threshold: '4.2', window: '10080', severity: 'info', email: false }
+    expect(ruleDraftError(draft)).toBe('')
+    expect(rulePayload(draft)).toMatchObject({ comparator: 'lte', threshold: 4.2, windowMinutes: 10080, channels: ['database'] })
+    expect(ruleDraftError(draft, ['low RATING'])).toContain('already has that name')
+    expect(ruleDraftError({ ...draft, threshold: '6' })).toContain('between 1 and 5')
+    expect(ruleDraftError({ ...draft, metric: 'mention_volume', threshold: '2.5' })).toContain('whole number')
+    expect(ruleDraftError({ ...draft, threshold: '' })).toContain('what number')
   })
 })
 

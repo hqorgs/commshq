@@ -13,6 +13,9 @@
  *   POST /api/v1/reputation-mentions/{id}/triage    TriageMentionAction
  *   GET  /api/v1/reputation-alerts             list (useApi, read-only)
  *   POST /api/v1/reputation-alerts/{id}/decision    AcknowledgeAlertAction
+ *   PATCH, DELETE /api/v1/monitored-profiles/{id}   Update, DeleteMonitoredProfileAction
+ *   GET  /api/v1/reputation-alert-rules        list (useApi, read-only)
+ *   POST /api/v1/reputation-alert-rules        UpsertAlertRuleAction, by name
  *
  * Every route sits behind `auth` and `team`. The write actions also check the
  * member's role, so a 403 on a write is a role answer and is worded as one.
@@ -23,6 +26,7 @@ import { formatCount } from './workspace-summary'
 export const PROFILES_ENDPOINT = '/api/v1/monitored-profiles'
 export const MENTIONS_ENDPOINT = '/api/v1/reputation-mentions'
 export const ALERTS_ENDPOINT = '/api/v1/reputation-alerts'
+export const RULES_ENDPOINT = '/api/v1/reputation-alert-rules'
 
 export const MENTIONS_PER_PAGE = 25
 
@@ -79,10 +83,8 @@ export function sentimentLabel(sentiment?: string | null): string {
 const PROFILE_STATUS_LABELS: Record<string, string> = {
   active: 'Monitoring',
   paused: 'Paused',
-  // The action's own comment: the first sync decides whether the credential
-  // works, and until then the profile is reported as not yet configured.
-  unconfigured: 'Waiting for first sync',
-  error: 'Failing',
+  unconfigured: 'Not connected',
+  error: 'Stopped',
 }
 
 export function profileStatusLabel(status?: string | null): string {
@@ -166,8 +168,11 @@ export interface ProfileView {
   detail: string
   statusLabel: string
   lastPolledLabel: string
-  /** The connector's last error, shown only while the profile is failing. */
+  /** Why it is not being checked, or why the last check failed. */
   error: string
+  /** What its button does next: pause a running profile, or check any other again. */
+  next: 'paused' | 'active'
+  nextLabel: string
 }
 
 export function toProfileView(row: ProfileRow, locale?: string): ProfileView {
@@ -176,9 +181,12 @@ export function toProfileView(row: ProfileRow, locale?: string): ProfileView {
     name: (row.display_name || '').trim() || `Profile ${row.id}`,
     platformLabel: platformLabel(row.platform),
     detail: (row.location_label || row.handle || '').trim(),
-    statusLabel: profileStatusLabel(row.status),
+    // Running and never checked yet is waiting, not monitoring.
+    statusLabel: row.status === 'active' && !row.last_polled_at ? 'Waiting for first sync' : profileStatusLabel(row.status),
     lastPolledLabel: formatSeen(row.last_polled_at, locale),
-    error: row.status === 'error' ? (row.last_error || '').trim() : '',
+    error: row.status === 'paused' ? '' : (row.last_error || '').trim(),
+    next: row.status === 'active' ? 'paused' : 'active',
+    nextLabel: row.status === 'active' ? 'Pause' : row.status === 'paused' ? 'Resume' : 'Check again',
   }
 }
 
@@ -372,4 +380,145 @@ export function actionErrorMessage(status: number): string {
   if (status === 401)
     return 'Your session has ended. Sign in again to continue.'
   return `That could not be saved (${status}).`
+}
+
+export function profileUrl(id: number): string {
+  return `${PROFILES_ENDPOINT}/${Math.trunc(Number(id))}`
+}
+
+/** Rules by name, which is unique in a workspace and is what saving goes by. */
+export function rulesUrl(): string {
+  return `${RULES_ENDPOINT}?${new URLSearchParams({ per_page: '100', sort: 'name' }).toString()}`
+}
+
+export const RULE_METRICS = [
+  { value: 'negative_mention_count', label: 'Negative mentions' },
+  { value: 'unanswered_negative_count', label: 'Unanswered negative mentions' },
+  { value: 'mention_volume', label: 'All mentions' },
+  { value: 'average_rating', label: 'Average rating' },
+] as const
+
+export const RULE_WINDOWS = [
+  { value: '60', label: 'the last hour' },
+  { value: '1440', label: 'the last day' },
+  { value: '10080', label: 'the last 7 days' },
+  { value: '43200', label: 'the last 30 days' },
+] as const
+
+export const RULE_SEVERITIES = [
+  { value: 'info', label: 'Info' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'critical', label: 'Critical' },
+] as const
+
+export interface RuleRow {
+  id: number
+  name?: string | null
+  metric?: string | null
+  comparator?: string | null
+  threshold?: number | string | null
+  window_minutes?: number | null
+  minimum_sample_size?: number | null
+  cooldown_minutes?: number | null
+  platforms?: unknown
+  channels?: unknown
+  severity?: string | null
+  status?: string | null
+}
+
+export interface RuleView {
+  id: number
+  name: string
+  detail: string
+  paused: boolean
+  row: RuleRow
+}
+
+function windowLabel(minutes: unknown): string {
+  const value = Math.max(1, Math.trunc(Number(minutes) || 1440))
+  const known = RULE_WINDOWS.find(item => item.value === String(value))
+  if (known)
+    return known.label
+  return value % 60 === 0 ? `the last ${value / 60} hours` : `the last ${value} minutes`
+}
+
+/** A JSON list, which arrives as text from one database and as a list from the other. */
+function listOf(value: unknown): string[] {
+  let list = value
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value)
+    }
+    catch {
+      return []
+    }
+  }
+  return Array.isArray(list) ? list.map(String) : []
+}
+
+export function toRuleViews(body: { data?: RuleRow[] } | null | undefined): RuleView[] {
+  return (body?.data ?? []).map(row => ({
+    id: row.id,
+    name: (row.name || '').trim() || `Rule ${row.id}`,
+    detail: `${metricLabel(row.metric)} ${row.comparator === 'lte' ? 'at or below' : 'at or above'} ${plainNumber(row.threshold)} over ${windowLabel(row.window_minutes)}. ${titleCase(String(row.severity || 'warning'))}${listOf(row.channels).includes('email') ? ', emailed to owners and admins' : ', shown here only'}.`,
+    paused: row.status === 'paused',
+    row,
+  }))
+}
+
+export interface RuleDraft {
+  name?: string
+  metric?: string
+  threshold?: string | number
+  window?: string
+  severity?: string
+  email?: boolean
+}
+
+export function ruleDraftError(draft: RuleDraft, existing: string[] = []): string {
+  const name = (draft.name ?? '').trim()
+  if (!name)
+    return 'A rule needs a name.'
+  if (name.length > 120)
+    return 'A rule name can be at most 120 characters.'
+  // Saving goes by name, so this would quietly overwrite the other rule.
+  if (existing.some(item => item.toLowerCase() === name.toLowerCase()))
+    return 'Another rule already has that name.'
+  const threshold = Number(draft.threshold)
+  if (String(draft.threshold ?? '').trim() === '' || !Number.isFinite(threshold))
+    return 'Say what number should raise the alert.'
+  if (draft.metric === 'average_rating')
+    return threshold >= 1 && threshold <= 5 ? '' : 'An average rating is between 1 and 5.'
+  return Number.isInteger(threshold) && threshold >= 1 ? '' : 'A count has to be a whole number, 1 or more.'
+}
+
+/** A rating alerts when it falls to the number; a count when it climbs to it. */
+export function rulePayload(draft: RuleDraft): Record<string, unknown> {
+  return {
+    name: (draft.name ?? '').trim(),
+    metric: draft.metric,
+    comparator: draft.metric === 'average_rating' ? 'lte' : 'gte',
+    threshold: Number(draft.threshold),
+    windowMinutes: Number(draft.window) || 1440,
+    severity: draft.severity || 'warning',
+    channels: draft.email === false ? ['database'] : ['database', 'email'],
+    status: 'active',
+  }
+}
+
+/** The same rule with its status turned over. Saving replaces every field, so every field is sent. */
+export function ruleTogglePayload(row: RuleRow): Record<string, unknown> {
+  return {
+    name: row.name,
+    metric: row.metric,
+    comparator: row.comparator,
+    threshold: Number(row.threshold),
+    windowMinutes: Number(row.window_minutes),
+    minimumSampleSize: Number(row.minimum_sample_size) || 1,
+    cooldownMinutes: Number(row.cooldown_minutes) || 360,
+    platforms: listOf(row.platforms),
+    channels: listOf(row.channels).filter(channel => channel === 'database' || channel === 'email'),
+    severity: row.severity,
+    status: row.status === 'paused' ? 'active' : 'paused',
+  }
 }

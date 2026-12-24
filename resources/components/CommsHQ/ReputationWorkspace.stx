@@ -1,10 +1,13 @@
 <script server>
 /* Fixed lists from the module, rendered here rather than looped in the
  * browser, so both selects are usable in the first paint. */
-import { CONNECTOR_PLATFORMS, MENTION_SENTIMENTS } from '../../data/reputation-query'
+import { CONNECTOR_PLATFORMS, MENTION_SENTIMENTS, RULE_METRICS, RULE_SEVERITIES, RULE_WINDOWS } from '../../data/reputation-query'
 
 export const platformOptions = CONNECTOR_PLATFORMS
 export const sentimentOptions = MENTION_SENTIMENTS
+export const metricOptions = RULE_METRICS
+export const windowOptions = RULE_WINDOWS
+export const severityOptions = RULE_SEVERITIES
 </script>
 
 <script client>
@@ -17,7 +20,7 @@ export const sentimentOptions = MENTION_SENTIMENTS
  * was the `reputation` area of `WorkspaceSurface`, a set of literals, so none
  * of that work could be reached from the dashboard.
  *
- * Three lists are read together and the page waits for all three, so the
+ * Four lists are read together and the page waits for all of them, so the
  * alerts do not land ahead of the mentions that caused them. Every route is
  * scoped to the caller's team by the `team` middleware; no team id is sent.
  *
@@ -39,16 +42,24 @@ import {
   PROFILES_ENDPOINT,
   profileSaveErrorMessage,
   profilesUrl,
+  profileUrl,
+  ruleDraftError,
+  rulePayload,
+  RULES_ENDPOINT,
+  rulesUrl,
+  ruleTogglePayload,
   toAlertViews,
   toMentionViews,
   toProfileViews,
+  toRuleViews,
   triageUrl,
 } from '../../data/reputation-query'
-import type { AlertView, MentionView, ProfileView } from '../../data/reputation-query'
+import type { AlertView, MentionView, ProfileView, RuleView } from '../../data/reputation-query'
 
 const profiles = state<ProfileView[]>([])
 const mentions = state<MentionView[]>([])
 const alerts = state<AlertView[]>([])
+const rules = state<RuleView[]>([])
 const hasMore = state(false)
 const page = state(1)
 const sentiment = state('')
@@ -71,6 +82,19 @@ const addExternalId = state('')
 const saving = state(false)
 const addError = state('')
 
+/* The profile whose Remove has been pressed once and is waiting for the second. */
+const confirmId = state(0)
+
+const ruleOpen = state(false)
+const ruleName = state('')
+const ruleMetric = state('negative_mention_count')
+const ruleThreshold = state('3')
+const ruleWindow = state('1440')
+const ruleSeverity = state('warning')
+const ruleEmail = state(true)
+const ruleSaving = state(false)
+const ruleError = state('')
+
 const csrfToken = useCookie('X-CSRF-Token')
 
 const prevBusy = derived(() => loading() && pagerSource() === 'prev')
@@ -80,6 +104,8 @@ const showNoProfiles = derived(() => ready() && profiles().length === 0)
 const showProfiles = derived(() => ready() && profiles().length > 0)
 const showNoAlerts = derived(() => ready() && alerts().length === 0)
 const showAlerts = derived(() => ready() && alerts().length > 0)
+const showNoRules = derived(() => ready() && rules().length === 0)
+const showRules = derived(() => ready() && rules().length > 0)
 const showNoMentions = derived(() => ready() && mentions().length === 0)
 const showMentions = derived(() => ready() && mentions().length > 0)
 
@@ -93,6 +119,7 @@ async function load(source = '') {
       fetch(profilesUrl(), options),
       fetch(alertsUrl(), options),
       fetch(mentionsUrl({ page: page(), perPage: MENTIONS_PER_PAGE, sentiment: sentiment() }), options),
+      fetch(rulesUrl(), options),
     ])
 
     const failed = responses.find(response => !response.ok)
@@ -101,13 +128,15 @@ async function load(source = '') {
       profiles.set([])
       alerts.set([])
       mentions.set([])
+      rules.set([])
       return
     }
 
-    const [profileBody, alertBody, mentionBody] = await Promise.all(responses.map(response => response.json()))
+    const [profileBody, alertBody, mentionBody, ruleBody] = await Promise.all(responses.map(response => response.json()))
     profiles.set(toProfileViews(profileBody))
     alerts.set(toAlertViews(alertBody))
     mentions.set(toMentionViews(mentionBody))
+    rules.set(toRuleViews(ruleBody))
     hasMore.set(mentionBody?.has_more_pages === true)
   }
   catch {
@@ -116,6 +145,7 @@ async function load(source = '') {
     profiles.set([])
     alerts.set([])
     mentions.set([])
+    rules.set([])
   }
   finally {
     loading.set(false)
@@ -141,15 +171,15 @@ function previousPage() {
   void load('prev')
 }
 
-async function send(key: string, url: string, body: { status?: string, decision?: string }) {
+async function send(key: string, url: string, body: Record<string, unknown>, method = 'POST') {
   if (busyKey())
     return
   busyKey.set(key)
-  busyAction.set(String(body?.status ?? body?.decision ?? ''))
+  busyAction.set(String(body.status ?? body.decision ?? ''))
   actionError.set('')
   try {
     const response = await fetch(url, {
-      method: 'POST',
+      method,
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
@@ -180,6 +210,56 @@ function triage(id: MentionView['id'], status: string) {
 
 function decide(id: AlertView['id'], decision: string) {
   void send(`alert:${id}`, decisionUrl(id), { decision })
+}
+
+function setProfile(profile: ProfileView) {
+  void send(`profile:${profile.id}`, profileUrl(profile.id), { status: profile.next }, 'PATCH')
+}
+
+async function removeProfile(id: ProfileView['id']) {
+  await send(`profile:${id}`, profileUrl(id), {}, 'DELETE')
+  confirmId.set(0)
+}
+
+function toggleRule(rule: RuleView) {
+  void send(`rule:${rule.id}`, RULES_ENDPOINT, ruleTogglePayload(rule.row))
+}
+
+function toggleRuleForm() {
+  ruleOpen.update(value => !value)
+  ruleError.set('')
+}
+
+async function addRule() {
+  const draft = { name: ruleName(), metric: ruleMetric(), threshold: ruleThreshold(), window: ruleWindow(), severity: ruleSeverity(), email: ruleEmail() }
+  const problem = ruleDraftError(draft, rules().map(rule => rule.name))
+  if (problem) {
+    ruleError.set(problem)
+    return
+  }
+  ruleSaving.set(true)
+  ruleError.set('')
+  try {
+    const response = await fetch(RULES_ENDPOINT, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() || '' },
+      body: JSON.stringify(rulePayload(draft)),
+    })
+    if (!response.ok) {
+      ruleError.set(response.status === 403 ? 'Only a workspace owner or admin can add a rule.' : actionErrorMessage(response.status))
+      return
+    }
+    ruleName.set('')
+    ruleOpen.set(false)
+    await load()
+  }
+  catch {
+    ruleError.set('The rule could not be saved. Check your connection and try again.')
+  }
+  finally {
+    ruleSaving.set(false)
+  }
 }
 
 function toggleAdd() {
@@ -323,6 +403,77 @@ onMount(() => {
       </div>
     </section>
 
+    <section :if="ready()" class="overflow-hidden mb-5 bg-panel border border-line rounded-panel" aria-labelledby="rules-title">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
+        <h2 id="rules-title" class="font-bold">Alert rules</h2>
+        <button type="button" @click="toggleRuleForm()" :aria-expanded="ruleOpen()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Add a rule</button>
+      </div>
+      <form :if="ruleOpen()" @submit.prevent="addRule()" class="p-5 border-b border-line">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label class="block font-bold text-xs">
+            Name
+            <input x-model.trim="ruleName" type="text" autocomplete="off" maxlength="120" class="mt-1 field" placeholder="Bad week">
+          </label>
+          <label class="block font-bold text-xs">
+            Watch
+            <select x-model="ruleMetric" class="mt-1 field field-select">
+              @foreach(metricOptions as option)
+                <option value="{{ option.value }}">{{ option.label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="block font-bold text-xs">
+            <span :show="ruleMetric() !== 'average_rating'">Alert when it reaches</span>
+            <span :show="ruleMetric() === 'average_rating'" style="display:none">Alert when it falls to</span>
+            <input x-model="ruleThreshold" type="number" inputmode="decimal" min="1" step="any" class="mt-1 field">
+          </label>
+          <label class="block font-bold text-xs">
+            Within
+            <select x-model="ruleWindow" class="mt-1 field field-select">
+              @foreach(windowOptions as option)
+                <option value="{{ option.value }}">{{ option.label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="block font-bold text-xs">
+            Severity
+            <select x-model="ruleSeverity" class="mt-1 field field-select">
+              @foreach(severityOptions as option)
+                <option value="{{ option.value }}">{{ option.label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="flex items-center gap-2 self-end min-h-11 font-bold text-xs">
+            <input x-model="ruleEmail" type="checkbox">
+            Email owners and admins
+          </label>
+        </div>
+        <p :if="ruleError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ ruleError() }}</p>
+        <div class="flex gap-2 mt-4">
+          <button type="submit" :disabled="ruleSaving()" :aria-busy="ruleSaving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!ruleSaving()">Save rule</span>
+            <span :show="ruleSaving()" style="display:none">Saving...</span>
+          </button>
+          <button type="button" @click="toggleRuleForm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Cancel</button>
+        </div>
+      </form>
+      <p :if="showNoRules()" class="p-5 text-fg-muted text-sm">No rules yet, so nothing raises an alert. Add one to hear about a bad day while it is happening.</p>
+      <div :if="showRules()" class="divide-line divide-y">
+        <template :for="rule in rules()" :key="rule.id">
+          <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
+            <div>
+              <h3 class="font-bold text-sm">{{ rule.name }}<span :if="rule.paused" class="font-normal text-fg-muted">, paused</span></h3>
+              <p class="mt-0.5 text-fg-muted text-xs">{{ rule.detail }}</p>
+            </div>
+            <button type="button" @click="toggleRule(rule)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'rule:' + rule.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+              <span :show="busyKey() !== 'rule:' + rule.id">{{ rule.paused ? 'Resume' : 'Pause' }}</span>
+              <span :show="busyKey() === 'rule:' + rule.id" style="display:none">Saving...</span>
+            </button>
+          </article>
+        </template>
+      </div>
+    </section>
+
     <section :if="ready()" class="overflow-hidden mb-5 bg-panel border border-line rounded-panel" aria-labelledby="mentions-title">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
         <h2 id="mentions-title" class="font-bold">Reviews and mentions</h2>
@@ -391,7 +542,26 @@ onMount(() => {
               <p class="mt-0.5 text-fg-muted text-xs">{{ profile.platformLabel }}<span :if="profile.detail">, {{ profile.detail }}</span></p>
               <p :if="profile.error" class="mt-1 font-bold text-danger text-xs">{{ profile.error }}</p>
             </div>
-            <p class="text-fg-muted text-xs sm:text-right">{{ profile.statusLabel }}. Last synced {{ profile.lastPolledLabel }}.</p>
+            <div class="flex flex-col gap-2 sm:items-end shrink-0">
+              <p class="m-0 text-fg-muted text-xs">{{ profile.statusLabel }}. Last synced {{ profile.lastPolledLabel }}.</p>
+              <div :if="confirmId() !== profile.id" class="flex flex-wrap gap-2">
+                <button type="button" @click="setProfile(profile)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'profile:' + profile.id" :aria-label="profile.nextLabel + ' ' + profile.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                  <span :show="busyKey() !== 'profile:' + profile.id">{{ profile.nextLabel }}</span>
+                  <span :show="busyKey() === 'profile:' + profile.id" style="display:none">Saving...</span>
+                </button>
+                <button type="button" @click="confirmId.set(profile.id)" :aria-label="'Remove ' + profile.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Remove</button>
+              </div>
+              <div :if="confirmId() === profile.id" class="flex flex-col gap-2" role="group" aria-label="Confirm removal">
+                <p class="m-0 font-bold text-xs">Remove it and every mention collected from it?</p>
+                <div class="flex gap-2">
+                  <button type="button" @click="removeProfile(profile.id)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'profile:' + profile.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                    <span :show="busyKey() !== 'profile:' + profile.id">Yes, remove it</span>
+                    <span :show="busyKey() === 'profile:' + profile.id" style="display:none">Removing...</span>
+                  </button>
+                  <button type="button" @click="confirmId.set(0)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Keep it</button>
+                </div>
+              </div>
+            </div>
           </article>
         </template>
       </div>
