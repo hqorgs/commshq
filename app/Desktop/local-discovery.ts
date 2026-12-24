@@ -471,6 +471,35 @@ function jsonResponse(data: unknown, status = 200): Response {
   })
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+/**
+ * Only the app may ask. The agent answers with read keys and listens on this
+ * Mac's loopback address, which every page in every browser can also reach: a
+ * page can post to it outright, and can read from it by pointing a name of its
+ * own here. A browser says where a request comes from, and the app's own
+ * requests carry no foreign origin.
+ */
+export function isAppRequest(request: Request): boolean {
+  if (!LOOPBACK_HOSTS.has(new URL(request.url).hostname.toLowerCase()))
+    return false
+  const host = request.headers.get('host')
+  if (host && !LOOPBACK_HOSTS.has(host.replace(/:\d+$/, '').toLowerCase()))
+    return false
+  const site = request.headers.get('sec-fetch-site')
+  if (site && site !== 'same-origin' && site !== 'none')
+    return false
+  const origin = request.headers.get('origin')
+  if (!origin)
+    return true
+  try {
+    return new URL(origin).host === (host ?? new URL(request.url).host)
+  }
+  catch {
+    return false
+  }
+}
+
 export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, options?: {
   dataDir?: string
   stacksRegistryPath?: string
@@ -649,6 +678,8 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
   }
 
   return async function handleNativeDesktopAgent(request: Request): Promise<Response> {
+    if (!isAppRequest(request))
+      return jsonResponse({ error: 'forbidden' }, 403)
     const url = new URL(request.url)
 
     if (request.method === 'GET' && url.pathname === '/__desktop/local-projects') {
@@ -657,61 +688,6 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
 
     if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/rescan') {
       return jsonResponse(buildSnapshot(true))
-    }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/select') {
-      const payload = await request.json().catch(() => null) as { id?: string } | null
-      const id = String(payload?.id ?? '').trim()
-      if (!id)
-        return jsonResponse({ error: 'Profile id is required.' }, 400)
-      const snapshot = buildSnapshot(false)
-      if (!snapshot.profiles.some(p => p.id === id))
-        return jsonResponse({ error: 'Profile not found.' }, 404)
-      const saved = readSavedStore()
-      saved.activeId = id
-      writeSecureJson(profilesPath(), saved)
-      return jsonResponse(buildSnapshot(false))
-    }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/save') {
-      const payload = await request.json().catch(() => null) as {
-        url?: string
-        readKey?: string
-        project?: string
-        name?: string
-      } | null
-      const readKey = String(payload?.readKey ?? '').trim()
-      const project = String(payload?.project ?? '').trim() || undefined
-      if (!readKey)
-        return jsonResponse({ error: 'Read key is required.' }, 400)
-      if (spec.requireProject && !project)
-        return jsonResponse({ error: 'Project ID is required.' }, 400)
-      let host: string
-      try {
-        host = normalizeHostUrl(payload?.url, spec.defaultUrl)
-      }
-      catch (err) {
-        return jsonResponse({ error: err instanceof Error ? err.message : 'Invalid URL.' }, 400)
-      }
-      const name = String(payload?.name ?? '').trim() || project || spec.defaultName
-      const id = makeProfileId(spec.service, host, project, name)
-      const saved = readSavedStore()
-      const entry = {
-        id,
-        name,
-        url: host,
-        readKey,
-        ...(project ? { project } : {}),
-        updatedAt: new Date().toISOString(),
-      }
-      const idx = saved.profiles.findIndex(p => p.id === id || (p.url === host && (p.project || '') === (project || '')))
-      if (idx >= 0)
-        saved.profiles[idx] = entry
-      else
-        saved.profiles.push(entry)
-      saved.activeId = entry.id
-      writeSecureJson(profilesPath(), saved)
-      return jsonResponse({ ok: true, profile: { ...entry, source: 'saved' }, snapshot: buildSnapshot(false) })
     }
 
     if (request.method === 'DELETE' && url.pathname === '/__desktop/local-projects') {
@@ -737,7 +713,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         ...(payload?.resetRoots ? { scanRoots: defaultScanRoots() } : (Array.isArray(payload?.scanRoots) ? { scanRoots: payload.scanRoots } : {})),
         ...(typeof payload?.refreshIntervalSec === 'number' ? { refreshIntervalSec: payload.refreshIntervalSec } : {}),
       })
-      return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
+      return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(false) })
     }
 
     return jsonResponse({ error: 'not_found' }, 404)
