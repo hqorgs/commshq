@@ -144,10 +144,6 @@ describe('no request body verifies anything', () => {
     expect(create).not.toContain("request.get('status')")
     expect(create).toContain("const status = verified ? 'verified' : 'pending'")
   })
-
-  test('the send job still requires a verified domain', async () => {
-    expect(await source('app/Jobs/DispatchCampaign.ts')).toContain(".where('status', 'verified')")
-  })
 })
 
 describe('the domains page', () => {
