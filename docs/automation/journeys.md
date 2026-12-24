@@ -31,4 +31,11 @@ Turning an automation on keeps that version of it. Changes after that are a draf
 
 ## While it runs
 
-The page shows who is on which step. Consent is checked before every message, so somebody who opts out gets nothing further. A step that cannot be sent is tried again, and is then listed with the reason.
+The page shows who is on which step. Consent is checked before every message, so somebody who opts out gets nothing further. A step that cannot be sent is tried again up to five times.
+
+## When a message cannot be sent
+
+It is listed at the top of the page with who it was for and why it stopped, and that person waits. An owner or admin decides:
+
+- **Send again** tries it once more, and they go on from there. When the reason is that it may already have arrived, send it only if they did not get it.
+- **Skip it** leaves that message out, and they go on to the next step.
