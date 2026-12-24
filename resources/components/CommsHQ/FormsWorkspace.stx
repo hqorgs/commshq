@@ -99,6 +99,8 @@ const origin = state('')
 const confirmId = state(0)
 const actionNotice = state('')
 
+/* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
+const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
@@ -269,6 +271,7 @@ function openSettings(id: FormView['id']) {
   setSites.set(settings.sites)
   setError.set('')
   editId.set(id)
+  void nextTick(() => formTop.current?.focus())
 }
 
 function openCode(id: FormView['id']) {
@@ -276,6 +279,7 @@ function openCode(id: FormView['id']) {
     return
   copyNote.set('')
   codeId.set(id)
+  void nextTick(() => formTop.current?.focus())
 }
 
 async function copyCode() {
@@ -402,6 +406,7 @@ onMount(() => {
       </div>
     </header>
 
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-form-title">
       <h2 id="add-form-title" class="font-bold text-sm">Build a form</h2>
       <p class="mt-1 text-fg-muted text-xs">It is saved as a draft that asks for an email address. Choose what else it asks in its settings. It accepts no signups until you activate it.</p>

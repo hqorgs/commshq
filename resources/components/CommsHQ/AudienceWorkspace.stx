@@ -72,6 +72,8 @@ const fileUrl = state('')
 const fileName = state('')
 const fileLink = useRef('fileLink')
 
+/* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
+const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
@@ -217,6 +219,7 @@ function openEdit(contact: ContactView) {
   fill(contact)
   editing.set(contact)
   panel.set('edit')
+  void nextTick(() => formTop.current?.focus())
 }
 
 function togglePick(id: number) {
@@ -422,6 +425,7 @@ onDestroy(() => {
     <p :if="actionError()" class="mb-5 p-4 font-bold text-danger text-sm bg-panel border border-line rounded-panel" role="alert">{{ actionError() }}</p>
     <p :if="notice()" class="mb-5 p-4 font-bold text-sm bg-panel border border-line rounded-panel" role="status">{{ notice() }}</p>
 
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="panel() === 'add'" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-contact-title">
       <h2 id="add-contact-title" class="font-bold text-sm">Add a contact</h2>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">

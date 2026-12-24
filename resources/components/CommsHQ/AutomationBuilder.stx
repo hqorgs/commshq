@@ -120,6 +120,8 @@ const stepAmount = state('1')
 const stepUnit = state<NonNullable<EditorStep['unit']>>('days')
 const stepProblem = state('')
 
+/* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
+const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
@@ -352,6 +354,7 @@ function openEditor(id: AutomationView['id'], name: AutomationView['name'], grap
   }
   const read = toEditorSteps(graph)
   editId.set(id)
+  void nextTick(() => formTop.current?.focus())
   editName.set(name)
   editGraph.set(graph)
   editSteps.set(read.steps)
@@ -510,6 +513,7 @@ onMount(() => {
       <span>{{ howItRuns }}</span>
     </p>
 
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-automation-title">
       <h2 id="add-automation-title" class="font-bold text-sm">Draft an automation</h2>
       <p class="mt-1 text-fg-muted text-xs">It is saved as a draft with no steps. The trigger cannot be changed later.</p>

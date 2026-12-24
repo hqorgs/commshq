@@ -61,6 +61,8 @@ const deletingId = state(0)
 const saving = state(false)
 const addError = state('')
 
+/* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
+const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
 
 const isEmail = derived(() => addChannel() === 'email')
@@ -139,6 +141,7 @@ function openForm(id: number, draft: TemplateView['draft']) {
   addError.set('')
   notice.set('')
   addOpen.set(true)
+  void nextTick(() => formTop.current?.focus())
 }
 
 function startNew() {
@@ -262,6 +265,7 @@ onMount(() => {
       </div>
     </header>
 
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-template-title">
       <h2 id="add-template-title" class="font-bold text-sm">{{ editId() ? 'Change this template' : 'Create a template' }}</h2>
       <p class="mt-1 text-fg-muted text-xs">Leave a blank line between paragraphs. The unsubscribe link and your postal address are added when an email is sent.</p>
