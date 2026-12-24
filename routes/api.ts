@@ -123,3 +123,7 @@ route.post('/webhooks/{provider}/{endpoint}', 'Actions/Webhooks/IngestWebhookAct
 // Launch the site with `./buddy launch`. Maintenance mode (503 page,
 // distinct cookie + state file) is the separate `./buddy down` /
 // `./buddy up` pair.
+
+// The native Mac app's updates. The framework serves the web view app's at /api/updates.
+route.get('/updates/native/{platform}/{arch}', 'Actions/Desktop/NativeUpdateFeedAction')
+route.get('/updates/native/files/{channel}/{target}/{version}/{file}', 'Actions/Desktop/NativeUpdateArtifactAction')

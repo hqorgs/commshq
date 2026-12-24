@@ -57,6 +57,8 @@ export const actions = {
   'Actions/Api/V1/WorkspaceAnalyticsAction': '../../../app/Actions/Api/V1/WorkspaceAnalyticsAction.ts',
   'Actions/Api/V1/WorkspaceSetupAction': '../../../app/Actions/Api/V1/WorkspaceSetupAction.ts',
   'Actions/Api/V1/WorkspaceSummaryAction': '../../../app/Actions/Api/V1/WorkspaceSummaryAction.ts',
+  'Actions/Desktop/NativeUpdateArtifactAction': '../../../app/Actions/Desktop/NativeUpdateArtifactAction.ts',
+  'Actions/Desktop/NativeUpdateFeedAction': '../../../app/Actions/Desktop/NativeUpdateFeedAction.ts',
   'Actions/Hq/AppSignupFormAction': '../../../app/Actions/Hq/AppSignupFormAction.ts',
   'Actions/Hq/ApproveConnectAction': '../../../app/Actions/Hq/ApproveConnectAction.ts',
   'Actions/Hq/PollConnectAction': '../../../app/Actions/Hq/PollConnectAction.ts',

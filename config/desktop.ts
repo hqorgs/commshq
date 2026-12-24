@@ -34,8 +34,11 @@ const config: DesktopConfig = {
           },
         }),
     urlSchemes: ['commshq'],
+    // Its own feed: the web view app publishes Mac releases under the same
+    // platform and architecture, and would otherwise be offered to this one.
     updates: {
-      feedUrl: 'https://commshq.org/api/updates',
+      feedUrl: 'https://commshq.org/api/updates/native',
+      prefix: 'desktop-updates-native',
       publicKeys: {
         main: 'ed25519-public:MCowBQYDK2VwAyEA4fHKlPkqhRApiA9SzsyO3W3Y2nzvuq_rY4QoVTECTvc',
       },
