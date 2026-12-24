@@ -283,6 +283,7 @@ declare global {
   const ResumeAutomationRuns: typeof import('../../../app/Jobs/ResumeAutomationRuns')['default']
   const RetryFailedWebhooks: typeof import('../../../app/Jobs/RetryFailedWebhooks')['default']
   const SendAppMail: typeof import('../../../app/Jobs/SendAppMail')['default']
+  const SendSmsOptIn: typeof import('../../../app/Jobs/SendSmsOptIn')['default']
   const SyncMonitoredProfile: typeof import('../../../app/Jobs/SyncMonitoredProfile')['default']
   const PruneAnalyticsEventsJob: typeof import('@stacksjs/defaults/app/Jobs/Analytics/PruneAnalyticsEventsJob.ts')['default']
   const RollupDailyAnalyticsJob: typeof import('@stacksjs/defaults/app/Jobs/Analytics/RollupDailyAnalyticsJob.ts')['default']

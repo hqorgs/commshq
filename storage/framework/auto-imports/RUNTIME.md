@@ -150,7 +150,7 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/jobs.ts` | `PruneModelsJob`, `PruneQuarantinedFilesJob`, `PruneQueryLogsJob`, `PruneRetainedDataJob`, `PublishScheduledPagesJob` |
 | `auto-imports/jobs.ts` | `PurgeCdnJob`, `RelayOutboxJob`, `ReleaseExpiredHoldsJob`, `ResumeAutomationRuns`, `ResumeSleepingWorkflowsJob` |
 | `auto-imports/jobs.ts` | `RetryFailedWebhooks`, `RollupDailyAnalyticsJob`, `ScanStagedUploadJob`, `ScanStorageFileJob`, `SendAppMail`, `SendCampaignJob` |
-| `auto-imports/jobs.ts` | `SendEmailJob`, `SendNotificationJob`, `SendPasswordResetEmailJob`, `SyncMonitoredProfile`, `SyncSearchIndexJob` |
+| `auto-imports/jobs.ts` | `SendEmailJob`, `SendNotificationJob`, `SendPasswordResetEmailJob`, `SendSmsOptIn`, `SyncMonitoredProfile`, `SyncSearchIndexJob` |
 | `auto-imports/jobs.ts` | `TagStorageMediaJob`, `TranscodeStorageVideoJob` |
 | `auto-imports/controllers.ts` | `ComingSoonController`, `QueryController` |
 

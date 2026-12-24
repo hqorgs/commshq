@@ -10,6 +10,7 @@ export { default as ProcessWebhookEvent } from '../../../app/Jobs/ProcessWebhook
 export { default as ResumeAutomationRuns } from '../../../app/Jobs/ResumeAutomationRuns'
 export { default as RetryFailedWebhooks } from '../../../app/Jobs/RetryFailedWebhooks'
 export { default as SendAppMail } from '../../../app/Jobs/SendAppMail'
+export { default as SendSmsOptIn } from '../../../app/Jobs/SendSmsOptIn'
 export { default as SyncMonitoredProfile } from '../../../app/Jobs/SyncMonitoredProfile'
 export { default as PruneAnalyticsEventsJob } from '@stacksjs/defaults/app/Jobs/Analytics/PruneAnalyticsEventsJob.ts'
 export { default as RollupDailyAnalyticsJob } from '@stacksjs/defaults/app/Jobs/Analytics/RollupDailyAnalyticsJob.ts'

@@ -216,6 +216,7 @@
     "SendEmailJob": true,
     "SendNotificationJob": true,
     "SendPasswordResetEmailJob": true,
+    "SendSmsOptIn": true,
     "SenderDomain": true,
     "SenderDomainKey": true,
     "SenderIdentity": true,
