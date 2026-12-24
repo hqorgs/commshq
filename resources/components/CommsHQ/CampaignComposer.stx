@@ -11,33 +11,28 @@ export const statusOptions = CAMPAIGN_STATUSES
 /**
  * Campaigns, reading and writing through the application's own API.
  *
- * Sending was already real: `POST /api/v1/campaigns/{id}/dispatch` snapshots
- * the audience and queues the job that delivers it, checking consent for each
- * recipient. There was no way to see or write a campaign. This page was a
- * static composer: a "Sunday Dispatch" draft, an audience snapshot of 24,816,
- * 312 suppressed and a best send window, none of it read from anywhere.
- *
  * It lists campaigns from `GET /api/campaigns`, creates them as drafts, and
- * sends, pauses or cancels them. Creating never sends. Send is two presses:
- * the first names who it goes to, the second does it, because a send cannot
- * be taken back once the job has started.
+ * sends, pauses, resumes, cancels or retries them. Creating never sends.
+ * Sending and cancelling are two presses each: the first says what will
+ * happen, the second does it, because neither can be taken back.
  *
- * There are no open or click rates, no audience size and no scheduling;
- * `campaigns-query.ts` records why.
+ * A campaign that stopped says why, in the words the sender recorded.
+ *
+ * There are no open or click rates and no scheduling; `campaigns-query.ts`
+ * records why.
  *
  * Writes carry the CSRF token explicitly, read with `useCookie`, the
  * composable, since a client script may not reach for the DOM itself.
  */
 import {
+  actionDoneMessage,
+  actionErrorMessage,
   audiencesUrl,
+  campaignActionUrl,
   campaignPayload,
   CAMPAIGNS_ENDPOINT,
   CAMPAIGNS_PER_PAGE,
   campaignsUrl,
-  campaignUrl,
-  dispatchErrorMessage,
-  dispatchResultMessage,
-  dispatchUrl,
   draftError,
   listErrorMessage,
   saveErrorMessage,
@@ -46,7 +41,7 @@ import {
   toSenderOptions,
   verifiedSendersUrl,
 } from '../../data/campaigns-query'
-import type { AudienceOption, CampaignView, SenderOption } from '../../data/campaigns-query'
+import type { AudienceOption, CampaignAction, CampaignView, SenderOption } from '../../data/campaigns-query'
 
 const campaigns = state<CampaignView[]>([])
 const audiences = state<AudienceOption[]>([])
@@ -65,8 +60,9 @@ const busySource = state('refresh')
 const busyId = state(0)
 /** Which action the busy row is running, so only that button reads busy. */
 const busyAction = state('')
-/* The campaign whose Send has been pressed once and is waiting for the second. */
+/* The campaign waiting for a second press, and what that press will do. */
 const confirmId = state(0)
+const confirmAction = state<CampaignAction>('dispatch')
 
 const addOpen = state(false)
 const addName = state('')
@@ -98,13 +94,15 @@ async function loadAudiences() {
   catch {}
 }
 
-/* Verified senders for the From picker. A failure leaves the workspace
- * default as the only choice, which is what an unset From means anyway. */
+/* Verified senders for the From picker. With only one there is nothing to
+ * choose, so it is chosen. */
 async function loadSenders() {
   try {
     const response = await fetch(verifiedSendersUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (response.ok)
       fromSenders.set(toSenderOptions(await response.json()))
+    if (fromSenders().length === 1)
+      addSender.set(fromSenders()[0].id)
   }
   catch {}
 }
@@ -167,67 +165,41 @@ function writeHeaders() {
   }
 }
 
-async function setStatus(id: CampaignView['id'], next: string) {
-  if (busyId())
-    return
-  busyId.set(id)
-  busyAction.set(next)
+function ask(id: CampaignView['id'], action: CampaignAction) {
   actionError.set('')
   actionNotice.set('')
-  try {
-    const response = await fetch(campaignUrl(id), {
-      method: 'PATCH',
-      credentials: 'same-origin',
-      headers: writeHeaders(),
-      body: JSON.stringify({ status: next }),
-    })
-
-    if (!response.ok)
-      actionError.set(saveErrorMessage(response.status))
-    /* Read again either way: on a 404 the list on screen is the stale thing. */
-    await load()
-  }
-  catch {
-    actionError.set('That change could not be saved. Check your connection and try again.')
-  }
-  finally {
-    busyId.set(0)
-    busyAction.set('')
-  }
-}
-
-function askSend(id: CampaignView['id']) {
-  actionError.set('')
-  actionNotice.set('')
+  confirmAction.set(action)
   confirmId.set(id)
 }
 
-function cancelSend() {
+function dismissConfirm() {
   confirmId.set(0)
 }
 
-async function send(id: CampaignView['id']) {
-  if (busyId() || confirmId() !== id)
+/* Sending and cancelling cannot be taken back, so each is asked about first. */
+async function act(id: CampaignView['id'], action: CampaignAction) {
+  if (busyId())
     return
   busyId.set(id)
-  busyAction.set('send')
+  busyAction.set(action)
   actionError.set('')
   actionNotice.set('')
   try {
-    const response = await fetch(dispatchUrl(id), {
+    const response = await fetch(campaignActionUrl(id, action), {
       method: 'POST',
       credentials: 'same-origin',
       headers: writeHeaders(),
     })
-
+    const body = await response.json().catch(() => null)
     if (response.ok)
-      actionNotice.set(dispatchResultMessage(await response.json()))
+      actionNotice.set(actionDoneMessage(action, body))
     else
-      actionError.set(dispatchErrorMessage(response.status))
+      actionError.set(actionErrorMessage(action, response.status, body?.error))
+    /* Read again either way: when it is refused, the list on screen is the stale thing. */
     await load()
   }
   catch {
-    actionError.set('The campaign could not be sent. Check your connection and try again.')
+    actionError.set('That could not be done. Check your connection and try again.')
   }
   finally {
     busyId.set(0)
@@ -353,12 +325,12 @@ onMount(async () => {
       <fieldset :if="isEmail()" class="mt-3">
         <legend class="font-bold text-xs">From</legend>
         <div class="flex flex-wrap gap-2 mt-2">
-          <button type="button" @click="pickSender(0)" :aria-pressed="addSender() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">The workspace default address</button>
+          <button type="button" @click="pickSender(0)" :aria-pressed="addSender() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">Choose later</button>
           <template :for="sender in fromSenders()" :key="sender.id">
             <button type="button" @click="pickSender(sender.id)" :aria-pressed="addSender() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
           </template>
         </div>
-        <p :if="fromSenders().length === 0" class="mt-2 text-fg-muted text-xs">No verified senders yet. Add one on the Senders page once its domain is verified on the Domains page.</p>
+        <p :if="fromSenders().length === 0" class="mt-2 text-fg-muted text-xs">No verified senders yet, so this can be saved but not sent. Verify a domain on the Domains page, then add a sender on the Senders page.</p>
       </fieldset>
       <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
       <div class="flex gap-2 mt-4">
@@ -415,33 +387,48 @@ onMount(async () => {
           <article class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ campaign.name }}</h3>
-              <p class="mt-0.5 text-fg-muted text-xs">{{ campaign.channelLabel }}, {{ campaign.statusLabel }}. {{ campaign.whenLabel }}.</p>
+              <p class="mt-0.5 text-fg-muted text-xs">{{ campaign.channelLabel }}, {{ campaign.statusLabel }}. {{ campaign.whenLabel }}.<span :if="campaign.progressLabel"> {{ campaign.progressLabel }}.</span></p>
+              <p :if="campaign.reason" class="mt-0.5 font-bold text-xs">{{ campaign.reason }}.</p>
               <p class="mt-0.5 text-xs">{{ campaign.summary }}</p>
               <p class="mt-0.5 text-fg-muted text-xs">To: {{ campaign.audienceLabel }}</p>
               <p :if="campaign.fromLabel" class="mt-0.5 break-all text-fg-muted text-xs">From: {{ campaign.fromLabel }}</p>
             </div>
             <div :if="confirmId() !== campaign.id" class="flex flex-wrap gap-2 shrink-0">
-              <button :if="campaign.canSend" type="button" @click="askSend(campaign.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
-                <span :show="!(busyId() === campaign.id && busyAction() === 'send')">Send</span>
-                <span :show="busyId() === campaign.id && busyAction() === 'send'" style="display:none">Sending...</span>
+              <button :if="campaign.canSend" type="button" @click="ask(campaign.id, 'dispatch')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'dispatch'" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                <span :show="!(busyId() === campaign.id && busyAction() === 'dispatch')">{{ campaign.sendLabel }}</span>
+                <span :show="busyId() === campaign.id && busyAction() === 'dispatch'" style="display:none">Sending...</span>
               </button>
-              <button :if="campaign.canPause" type="button" @click="setStatus(campaign.id, 'paused')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
-                <span :show="!(busyId() === campaign.id && busyAction() === 'paused')">Pause</span>
-                <span :show="busyId() === campaign.id && busyAction() === 'paused'" style="display:none">Pausing...</span>
+              <button :if="campaign.canRetry" type="button" @click="act(campaign.id, 'retry')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'retry'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                <span :show="!(busyId() === campaign.id && busyAction() === 'retry')">Retry failed</span>
+                <span :show="busyId() === campaign.id && busyAction() === 'retry'" style="display:none">Retrying...</span>
               </button>
-              <button :if="campaign.canCancel" type="button" @click="setStatus(campaign.id, 'cancelled')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
-                <span :show="!(busyId() === campaign.id && busyAction() === 'cancelled')">Cancel campaign</span>
-                <span :show="busyId() === campaign.id && busyAction() === 'cancelled'" style="display:none">Cancelling...</span>
+              <button :if="campaign.canPause" type="button" @click="act(campaign.id, 'pause')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'pause'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                <span :show="!(busyId() === campaign.id && busyAction() === 'pause')">Pause</span>
+                <span :show="busyId() === campaign.id && busyAction() === 'pause'" style="display:none">Pausing...</span>
+              </button>
+              <button :if="campaign.canCancel" type="button" @click="ask(campaign.id, 'cancel')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'cancel'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                <span :show="!(busyId() === campaign.id && busyAction() === 'cancel')">Cancel campaign</span>
+                <span :show="busyId() === campaign.id && busyAction() === 'cancel'" style="display:none">Cancelling...</span>
               </button>
             </div>
-            <div :if="confirmId() === campaign.id" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm send">
-              <p class="m-0 font-bold text-xs">Send now to: {{ campaign.audienceLabel }}?</p>
+            <div :if="confirmId() === campaign.id && confirmAction() === 'dispatch'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm send">
+              <p class="m-0 font-bold text-xs">{{ campaign.sendQuestion }}</p>
               <div class="flex gap-2">
-                <button type="button" @click="send(campaign.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
-                  <span :show="!(busyId() === campaign.id && busyAction() === 'send')">Yes, send it</span>
-                  <span :show="busyId() === campaign.id && busyAction() === 'send'" style="display:none">Sending...</span>
+                <button type="button" @click="act(campaign.id, 'dispatch')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'dispatch'" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                  <span :show="!(busyId() === campaign.id && busyAction() === 'dispatch')">{{ campaign.sendAnswer }}</span>
+                  <span :show="busyId() === campaign.id && busyAction() === 'dispatch'" style="display:none">Sending...</span>
                 </button>
-                <button type="button" @click="cancelSend()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Not yet</button>
+                <button type="button" @click="dismissConfirm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Not yet</button>
+              </div>
+            </div>
+            <div :if="confirmId() === campaign.id && confirmAction() === 'cancel'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm cancelling">
+              <p class="m-0 font-bold text-xs">Cancel for good? It cannot be sent after this.</p>
+              <div class="flex gap-2">
+                <button type="button" @click="act(campaign.id, 'cancel')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'cancel'" class="px-4 min-h-11 font-bold text-danger text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                  <span :show="!(busyId() === campaign.id && busyAction() === 'cancel')">Yes, cancel it</span>
+                  <span :show="busyId() === campaign.id && busyAction() === 'cancel'" style="display:none">Cancelling...</span>
+                </button>
+                <button type="button" @click="dismissConfirm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Keep it</button>
               </div>
             </div>
           </article>

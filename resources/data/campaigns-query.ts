@@ -1,25 +1,20 @@
 /**
  * Reading, creating and sending campaigns through the application's own API.
  *
- * Sending was already real: `POST /api/v1/campaigns/{id}/dispatch` snapshots
- * the audience into `campaign_recipients` and queues the `DispatchCampaign`
- * job, which checks consent and suppression per recipient before anything
- * leaves. What was missing was any way to see or create a campaign: the page
- * was a static composer showing a "Sunday Dispatch" draft, an audience
- * snapshot of 24,816 and a best send window, none of it read from anywhere.
+ * `POST /api/v1/campaigns/{id}/dispatch` starts the `DispatchCampaign` job,
+ * which writes down who the campaign goes to and checks consent and
+ * suppression per recipient before anything leaves. Pausing, cancelling and
+ * retrying are actions beside it: `status` cannot be written directly.
  *
- * `Campaign` is the framework's model, not one of the app's, and generated
- * APIs default to the app's own models. `config/security.ts` names it, which
- * publishes its CRUD at `/api/campaigns` behind `auth` and `team`. That is
- * why this endpoint has no `v1` segment while the dispatch route beside it
- * does: one is generated from the framework model, the other is the app's.
+ * The CRUD is generated from `app/Models/Campaign.ts`, which keeps the
+ * framework model's `/api/campaigns`. That is why this endpoint has no `v1`
+ * segment while the actions do.
  *
  * ## What the page does not show
  *
- * No open, click or conversion rate, no audience size and no sent count. The
- * columns exist on the row, but nothing in the send path writes them: the job
- * records each delivery in `campaign_sends` and sets the status, and that is
- * all. Showing the columns would show zeroes that read as results.
+ * No open, click or conversion rate. The columns exist on the row, but nothing
+ * measures them, and showing them would show zeroes that read as results. How
+ * many it goes to and how many have gone are the sender's own counts.
  *
  * No scheduling either. The dispatch action honours `scheduled_at`, but the
  * page would have to settle which timezone a typed time is in, and a send at
@@ -61,15 +56,17 @@ export const CAMPAIGN_STATUSES = [
   { value: 'failed', label: 'Failed' },
 ] as const
 
-/** The statuses `DispatchCampaignAction` accepts; anything else is a 409. */
-export const DISPATCHABLE_STATUSES = ['draft', 'scheduled', 'paused'] as const
+/** The statuses a send is offered from. A scheduled campaign goes by itself. */
+export const DISPATCHABLE_STATUSES = ['draft', 'paused'] as const
 /** A send in flight or waiting can be held; the job stops between recipients. */
 export const PAUSABLE_STATUSES = ['scheduled', 'sending'] as const
+/** A finished campaign can be offered again to the people it did not reach. */
+export const RETRYABLE_STATUSES = ['sent', 'failed'] as const
 /** Anything not already finished can be called off. */
 export const CANCELLABLE_STATUSES = ['draft', 'scheduled', 'sending', 'paused'] as const
 
 export const EVERY_CONTACT_LABEL = 'Every active contact'
-export const DEFAULT_SENDER_LABEL = 'The workspace default address'
+export const NO_SENDER_LABEL = 'Nobody yet. Choose a sender before you send it'
 
 function titleCase(value: string): string {
   const spaced = value.replace(/[_-]+/g, ' ').trim()
@@ -108,8 +105,11 @@ export function campaignUrl(id: number): string {
   return `${CAMPAIGNS_ENDPOINT}/${Math.trunc(Number(id))}`
 }
 
-export function dispatchUrl(id: number): string {
-  return `${CAMPAIGN_DISPATCH_PREFIX}/${Math.trunc(Number(id))}/dispatch`
+/** What can be done to a campaign. Its status changes only through these, never by writing the field. */
+export type CampaignAction = 'dispatch' | 'pause' | 'cancel' | 'retry'
+
+export function campaignActionUrl(id: number, action: CampaignAction): string {
+  return `${CAMPAIGN_DISPATCH_PREFIX}/${Math.trunc(Number(id))}/${action}`
 }
 
 export function audiencesUrl(): string {
@@ -211,6 +211,9 @@ export interface CampaignRow {
   name?: string | null
   type?: string | null
   status?: string | null
+  status_reason?: string | null
+  audience_size?: number | null
+  sent_count?: number | null
   subject?: string | null
   text?: string | null
   segment_definition?: unknown
@@ -227,15 +230,24 @@ export interface CampaignView {
   channelLabel: string
   status: string
   statusLabel: string
+  /** Why it is paused, waiting or failed, or what went wrong with some of it. */
+  reason: string
   /** The subject for email, the opening of the message for SMS. */
   summary: string
   audienceLabel: string
   /** Who an email comes from. Empty for SMS, which has no From line here. */
   fromLabel: string
   whenLabel: string
+  /** How far a send has got. Empty before it starts. */
+  progressLabel: string
   canSend: boolean
+  /** The words on the send button, its question and its answer: sending, scheduling or going on. */
+  sendLabel: string
+  sendQuestion: string
+  sendAnswer: string
   canPause: boolean
   canCancel: boolean
+  canRetry: boolean
 }
 
 const SUMMARY_MAX = 120
@@ -256,15 +268,18 @@ function whenLabelOf(row: CampaignRow, locale?: string): string {
   return `Last changed ${formatSeen(row.updated_at, locale)}`
 }
 
-/**
- * With no From on the row the job falls back to the configured default
- * address, and still requires that address's domain to be one the team has
- * verified. The label says which of the two a campaign will use.
- */
+function progressLabelOf(row: CampaignRow, status: string): string {
+  const total = Number(row.audience_size) || 0
+  if (total === 0 || ['draft', 'scheduled'].includes(status))
+    return ''
+  return `${Number(row.sent_count) || 0} of ${total} sent`
+}
+
+/** Who an email comes from. One with no sender cannot be sent, and the label says so. */
 function fromLabelOf(row: CampaignRow): string {
   const address = (row.from_address || '').trim()
   if (!address)
-    return DEFAULT_SENDER_LABEL
+    return NO_SENDER_LABEL
   return fromLine((row.from_name || '').trim(), address)
 }
 
@@ -274,21 +289,31 @@ export function toCampaignView(row: CampaignRow, audiences: AudienceOption[] = [
   const audienceId = audienceIdOf(row.segment_definition)
   const audience = audienceId ? audiences.find(item => item.id === audienceId) : undefined
 
+  const audienceLabel = audienceId ? (audience ? audience.name : `Audience ${audienceId}`) : EVERY_CONTACT_LABEL
+  const later = status !== 'paused' && !!row.scheduled_at && new Date(row.scheduled_at).getTime() > Date.now()
+
   return {
     id: row.id,
     name: (row.name || '').trim() || `Campaign ${row.id}`,
     channelLabel: channelLabel(row.type),
     status,
     statusLabel: statusLabel(status),
+    reason: (row.status_reason || '').trim(),
     summary: summaryOf(row),
     // An id with no matching name is an audience that was deleted, or one
     // past the picker's first page. Named by its id rather than guessed at.
-    audienceLabel: audienceId ? (audience ? audience.name : `Audience ${audienceId}`) : EVERY_CONTACT_LABEL,
+    audienceLabel,
     fromLabel: row.type === 'sms' ? '' : fromLabelOf(row),
     whenLabel: whenLabelOf(row, locale),
+    progressLabel: progressLabelOf(row, status),
     canSend: (DISPATCHABLE_STATUSES as readonly string[]).includes(status),
+    sendLabel: status === 'paused' ? 'Resume' : later ? 'Schedule' : 'Send',
+    sendQuestion: status === 'paused' ? `Go on sending to: ${audienceLabel}?` : later ? `Send to ${audienceLabel} on ${formatSeen(row.scheduled_at, locale)}?` : `Send now to: ${audienceLabel}?`,
+    sendAnswer: status === 'paused' ? 'Yes, go on' : later ? 'Yes, schedule it' : 'Yes, send it',
     canPause: (PAUSABLE_STATUSES as readonly string[]).includes(status),
     canCancel: (CANCELLABLE_STATUSES as readonly string[]).includes(status),
+    // Only when the sender said some of it did not arrive.
+    canRetry: (RETRYABLE_STATUSES as readonly string[]).includes(status) && /could (?:not )?be delivered/.test(row.status_reason || ''),
   }
 }
 
@@ -303,7 +328,7 @@ export interface CampaignDraft {
   subject?: string
   text?: string
   audienceId?: string | number
-  /** The sender picked for an email, or none for the workspace default. */
+  /** The sender picked for an email, or none when it is to be chosen later. */
   sender?: { name: string, address: string, replyTo?: string } | null
 }
 
@@ -328,7 +353,6 @@ export function draftError(draft: CampaignDraft): string {
 export interface CampaignPayload {
   name: string
   type: 'email' | 'sms'
-  status: 'draft'
   subject?: string
   text: string
   segment_definition?: string
@@ -340,7 +364,7 @@ export interface CampaignPayload {
 /**
  * The request body for a new campaign.
  *
- * Always a draft: creating a campaign never sends it, and sending is its own
+ * It carries no status: a new campaign is a draft, creating one never sends it, and sending is its own
  * confirmed step on the list. An SMS carries no subject. With no audience the
  * `segment_definition` is left out, which the dispatch action reads as every
  * active contact, so the page says exactly that where the audience would be.
@@ -352,13 +376,12 @@ export function campaignPayload(draft: CampaignDraft): CampaignPayload {
   const payload: CampaignPayload = {
     name: (draft.name ?? '').trim(),
     type,
-    status: 'draft',
     text: (draft.text ?? '').trim(),
   }
   if (type === 'email') {
     payload.subject = (draft.subject ?? '').trim()
-    // Left out entirely when no sender is picked, so the row holds no From
-    // and the job's own default applies. Never sent for SMS.
+    // Left out when no sender is picked: a draft may wait for one, and
+    // sending refuses it until it has one. Never sent for SMS.
     const address = (draft.sender?.address ?? '').trim()
     if (address) {
       payload.from_address = address
@@ -377,8 +400,10 @@ export function campaignPayload(draft: CampaignDraft): CampaignPayload {
 /** What the dispatch action answered with, in words. */
 export function dispatchResultMessage(body: { queued?: number | null, status?: string | null } | null | undefined): string {
   const queued = Math.max(0, Number(body?.queued) || 0)
+  if (body?.status === 'scheduled')
+    return 'Scheduled. Who it goes to is read when its time comes, so people who join before then are included.'
   if (queued === 0)
-    return 'Nothing was queued: no active contact in that audience has an address for this channel, or all of them were queued before.'
+    return 'Sending to whoever is left on its list.'
   return `Queued for ${queued} ${queued === 1 ? 'recipient' : 'recipients'}. Each one is checked for consent before it is sent.`
 }
 
@@ -408,17 +433,43 @@ export function saveErrorMessage(status: number): string {
   return `The campaign could not be saved (${status}).`
 }
 
-/** What to tell someone when a send was refused. 409 is a status it cannot send from. */
-export function dispatchErrorMessage(status: number): string {
-  if (status === 409)
-    return 'That campaign can no longer be sent from its current status. The list has been refreshed.'
-  if (status === 404)
-    return 'That campaign no longer exists. The list has been refreshed.'
-  if (status === 429)
-    return 'Too many sends just now. Wait a minute and try again.'
+/** What each action is called when it did not work. */
+const ACTION_FAILED: Record<CampaignAction, string> = {
+  dispatch: 'The campaign could not be sent',
+  pause: 'The campaign could not be paused',
+  cancel: 'The campaign could not be cancelled',
+  retry: 'The campaign could not be retried',
+}
+
+/**
+ * What to tell someone when an action on a campaign was refused.
+ *
+ * The API says why in words written for the person reading, a domain that is
+ * not verified or an allowance that is spent, so its reason is shown wherever
+ * it gives one. A lapsed session and a rate limit are answered before the
+ * action runs, and are explained here.
+ */
+export function actionErrorMessage(action: CampaignAction, status: number, reason?: unknown): string {
   if (status === 401)
-    return 'Your session has ended. Sign in again to send this campaign.'
-  if (status === 403)
-    return 'That request was refused. Reload the page and try again.'
-  return `The campaign could not be sent (${status}).`
+    return `Your session has ended. Sign in again. ${ACTION_FAILED[action]}.`
+  if (status === 429)
+    return 'Too many requests just now. Wait a minute and try again.'
+  if (status < 500 && typeof reason === 'string' && reason.trim())
+    return `${reason.trim().replace(/\.$/, '')}.`
+  return `${ACTION_FAILED[action]} (${status}).`
+}
+
+/** What to say when an action other than sending worked. */
+export function actionDoneMessage(action: CampaignAction, body?: { queued?: number | null, notSent?: number | null } | null): string {
+  if (action === 'pause')
+    return 'Paused. Press Send to go on from where it stopped.'
+  if (action === 'cancel') {
+    const left = Math.max(0, Number(body?.notSent) || 0)
+    return left > 0 ? `Cancelled. ${left} ${left === 1 ? 'person was' : 'people were'} not written to.` : 'Cancelled.'
+  }
+  if (action === 'retry') {
+    const queued = Math.max(0, Number(body?.queued) || 0)
+    return `Trying ${queued} ${queued === 1 ? 'recipient' : 'recipients'} again.`
+  }
+  return dispatchResultMessage(body)
 }

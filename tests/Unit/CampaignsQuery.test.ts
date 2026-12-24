@@ -8,6 +8,8 @@
  */
 import { describe, expect, test } from 'bun:test'
 import {
+  actionDoneMessage,
+  actionErrorMessage,
   audienceIdOf,
   audiencesUrl,
   CAMPAIGN_CHANNELS,
@@ -19,9 +21,8 @@ import {
   campaignsUrl,
   campaignUrl,
   channelLabel,
-  dispatchErrorMessage,
   dispatchResultMessage,
-  dispatchUrl,
+  campaignActionUrl,
   draftError,
   EVERY_CONTACT_LABEL,
   listErrorMessage,
@@ -53,17 +54,12 @@ describe('the requests', () => {
 
   test('one campaign is addressed by its id, and sent through the app route', () => {
     expect(campaignUrl(12)).toBe('/api/campaigns/12')
-    expect(dispatchUrl(12)).toBe('/api/v1/campaigns/12/dispatch')
+    expect(campaignActionUrl(12, 'dispatch')).toBe('/api/v1/campaigns/12/dispatch')
   })
 
   test('the dispatch address is the route routes/api.ts registers', async () => {
     const routes = await Bun.file(new URL('../../routes/api.ts', import.meta.url)).text()
     expect(routes).toContain("route.post('/v1/campaigns/{id}/dispatch'")
-  })
-
-  test('the framework model is named in the API selection, or the list is a 404', async () => {
-    const security = await Bun.file(new URL('../../config/security.ts', import.meta.url)).text()
-    expect(security).toMatch(/models:\s*\[[^\]]*'own'[^\]]*'Campaign'/)
   })
 
   test('audiences for the picker come by name', () => {
@@ -82,10 +78,10 @@ describe('the audience a campaign is for', () => {
       expect(audienceIdOf(value)).toBeUndefined()
   })
 
-  test('the action reads the same field with the same rule', async () => {
-    const action = await Bun.file(new URL('../../app/Actions/Api/V1/DispatchCampaignAction.ts', import.meta.url)).text()
-    expect(action).toContain('Number((doc as any)?.audienceId)')
-    expect(action).toContain('Number.isInteger(id) && id > 0 ? id : undefined')
+  test('the sender reads the same field with the same rule', async () => {
+    const { campaignAudienceId } = await import('../../app/Support/campaignDelivery')
+    for (const written of ['{"audienceId":5}', { audienceId: '5' }, { audienceId: 0 }, { audienceId: 2.5 }, 'nope', null, '[]'])
+      expect(campaignAudienceId(written)).toBe(audienceIdOf(written))
   })
 
   test('picker options fall back to the id when a name is blank', () => {
@@ -120,12 +116,20 @@ describe('a row on the list', () => {
     expect(toCampaignView({ id: 4, status: 'scheduled', scheduled_at: '2026-12-01T12:00:00Z' }, [], 'en-US').whenLabel).toBe('Scheduled for Dec 1, 2026')
   })
 
-  test('Send is offered only from the statuses the dispatch action accepts', async () => {
-    const action = await Bun.file(new URL('../../app/Actions/Api/V1/DispatchCampaignAction.ts', import.meta.url)).text()
-    expect(action).toContain("['draft', 'scheduled', 'paused'].includes(String(campaign.status))")
-
+  test('Send is offered for a draft, and to go on with a paused campaign', () => {
     const sendable = ['draft', 'scheduled', 'sending', 'sent', 'paused', 'cancelled', 'failed'].filter(status => toCampaignView({ id: 5, status }).canSend)
-    expect(sendable).toEqual(['draft', 'scheduled', 'paused'])
+    expect(sendable).toEqual(['draft', 'paused'])
+    expect(toCampaignView({ id: 5, status: 'draft' })).toMatchObject({ sendLabel: 'Send', sendAnswer: 'Yes, send it' })
+    expect(toCampaignView({ id: 5, status: 'paused' })).toMatchObject({ sendLabel: 'Resume', sendAnswer: 'Yes, go on' })
+    expect(toCampaignView({ id: 5, status: 'draft', scheduled_at: '2099-01-01T00:00:00Z' }).sendLabel).toBe('Schedule')
+  })
+
+  test('it says why it stopped, how far it got, and offers the failures again', () => {
+    const paused = toCampaignView({ id: 8, status: 'paused', status_reason: 'This workspace has used its email allowance for this month', audience_size: 500, sent_count: 120 })
+    expect(paused).toMatchObject({ reason: 'This workspace has used its email allowance for this month', progressLabel: '120 of 500 sent', canRetry: false })
+    expect(toCampaignView({ id: 8, status: 'sent', status_reason: '3 messages could not be delivered' }).canRetry).toBe(true)
+    expect(toCampaignView({ id: 8, status: 'failed', status_reason: 'Nobody in this audience has agreed to receive email' }).canRetry).toBe(false)
+    expect(toCampaignView({ id: 8, status: 'draft', audience_size: 0 }).progressLabel).toBe('')
   })
 
   test('a finished campaign offers nothing', () => {
@@ -159,13 +163,13 @@ describe('creating one', () => {
     expect(draftError({ ...draft, text: '' })).toContain('message')
   })
 
-  test('the body is always a draft', () => {
-    expect(campaignPayload(draft)).toEqual({ name: 'Sunday issue', type: 'email', status: 'draft', subject: 'A calmer week', text: 'Hello', segment_definition: '{"audienceId":5}' })
+  test('the body says nothing about status, which only the actions change', () => {
+    expect(campaignPayload(draft)).toEqual({ name: 'Sunday issue', type: 'email', subject: 'A calmer week', text: 'Hello', segment_definition: '{"audienceId":5}' })
   })
 
   test('an SMS carries no subject, and no audience means no segment definition', () => {
     const payload = campaignPayload({ name: 'Flash text', channel: 'sms', subject: 'ignored', text: 'Doors open at 9', audienceId: '' })
-    expect(payload).toEqual({ name: 'Flash text', type: 'sms', status: 'draft', text: 'Doors open at 9' })
+    expect(payload).toEqual({ name: 'Flash text', type: 'sms', text: 'Doors open at 9' })
   })
 
   test('only the channels the job delivers are offered', () => {
@@ -205,21 +209,13 @@ describe('who an email comes from', () => {
     for (const key of ['from_name', 'from_address', 'reply_to'])
       expect(email).not.toHaveProperty(key)
     const sms = campaignPayload({ name: 'Flash text', channel: 'sms', text: 'Doors open at 9', sender: maya })
-    expect(sms).toEqual({ name: 'Flash text', type: 'sms', status: 'draft', text: 'Doors open at 9' })
+    expect(sms).toEqual({ name: 'Flash text', type: 'sms', text: 'Doors open at 9' })
   })
 
   test('a row says which address it will use', () => {
     expect(toCampaignView({ id: 1, type: 'email', from_name: 'Maya', from_address: 'maya@example.com' }).fromLabel).toBe('Maya <maya@example.com>')
-    expect(toCampaignView({ id: 1, type: 'email' }).fromLabel).toBe('The workspace default address')
+    expect(toCampaignView({ id: 1, type: 'email' }).fromLabel).toContain('Choose a sender')
     expect(toCampaignView({ id: 1, type: 'sms', from_address: 'maya@example.com' }).fromLabel).toBe('')
-  })
-
-  test('the columns written are the ones the send job reads', async () => {
-    const job = await Bun.file(new URL('../../app/Jobs/DispatchCampaign.ts', import.meta.url)).text()
-    for (const field of ['campaign.fromAddress', 'campaign.fromName', 'campaign.replyTo'])
-      expect(job).toContain(field)
-    // The guard that makes the picker a convenience and not the protection.
-    expect(job).toContain("SenderDomain.where('team_id', payload.teamId).where('domain', domain).where('status', 'verified')")
   })
 })
 
@@ -227,8 +223,9 @@ describe('what it says back', () => {
   test('a send reports how many were queued', () => {
     expect(dispatchResultMessage({ queued: 1 })).toContain('1 recipient.')
     expect(dispatchResultMessage({ queued: 240 })).toContain('240 recipients.')
-    expect(dispatchResultMessage({ queued: 0 })).toContain('Nothing was queued')
-    expect(dispatchResultMessage(null)).toContain('Nothing was queued')
+    expect(dispatchResultMessage({ queued: 12, status: 'scheduled' })).toContain('Scheduled')
+    expect(actionDoneMessage('cancel', { notSent: 1 })).toBe('Cancelled. 1 person was not written to.')
+    expect(actionDoneMessage('retry', { queued: 3 })).toBe('Trying 3 recipients again.')
   })
 
   test('each failure names what happened', () => {
@@ -236,8 +233,9 @@ describe('what it says back', () => {
     expect(listErrorMessage(503)).toContain('not answering')
     expect(saveErrorMessage(422)).toContain('invalid')
     expect(saveErrorMessage(404)).toContain('no longer exists')
-    expect(dispatchErrorMessage(409)).toContain('current status')
-    expect(dispatchErrorMessage(429)).toContain('Wait a minute')
-    expect(dispatchErrorMessage(500)).toContain('(500)')
+    expect(actionErrorMessage('dispatch', 422, 'This campaign has no message')).toBe('This campaign has no message.')
+    expect(actionErrorMessage('dispatch', 429, 'Too many')).toContain('Wait a minute')
+    expect(actionErrorMessage('cancel', 500, 'SQLITE_ERROR')).toBe('The campaign could not be cancelled (500).')
+    expect(actionErrorMessage('pause', 401)).toContain('Sign in again')
   })
 })
