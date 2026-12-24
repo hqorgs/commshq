@@ -103,6 +103,12 @@ route.delete('/v1/teams/{id}/invitations/{invitationId}', 'Actions/Api/V1/Team/R
 route.patch('/v1/teams/{id}/members/{memberId}', 'Actions/Api/V1/Team/UpdateTeamMemberAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 route.delete('/v1/teams/{id}/members/{memberId}', 'Actions/Api/V1/Team/RemoveTeamMemberAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 
+// A workspace's own plan. Payment and cards are on Stripe's pages; what Stripe
+// then reports, at the webhook below, is the only thing that changes a plan.
+route.get('/v1/billing', 'Actions/Api/V1/Billing/ShowBillingAction').middleware('auth').middleware('team')
+route.post('/v1/billing/plan', 'Actions/Api/V1/Billing/ChoosePlanAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+route.post('/v1/billing/portal', 'Actions/Api/V1/Billing/OpenBillingPortalAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+
 // A provider's webhook carries no CommsHQ cookie to pair a CSRF token with,
 // so the check refused every one of them with a 403. The signature, verified
 // against the endpoint's secret, is what authenticates the caller.
@@ -110,6 +116,10 @@ route.delete('/v1/teams/{id}/members/{memberId}', 'Actions/Api/V1/Team/RemoveTea
 // text. Named ahead of the pattern below, whose endpoints belong to workspaces.
 route.post('/webhooks/twilio/inbound', 'Actions/Webhooks/TwilioInboundAction').skipCsrf().rateLimit(600, 'minute')
 route.post('/webhooks/twilio/status', 'Actions/Webhooks/TwilioStatusAction').skipCsrf().rateLimit(3000, 'minute')
+
+// CommsHQ's own Stripe account, for the plans workspaces buy. A workspace's
+// store has an endpoint of its own, below.
+route.post('/webhooks/stripe', 'Actions/Webhooks/StripeBillingAction').skipCsrf().rateLimit(600, 'minute')
 
 route.post('/webhooks/{provider}/{endpoint}', 'Actions/Webhooks/IngestWebhookAction').skipCsrf().rateLimit(300, 'minute')
 

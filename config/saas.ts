@@ -31,10 +31,10 @@ export interface CommsHQSaasConfig extends SaasConfig {
 
 export default {
   plans: [
-    { productName: 'CommsHQ Free', description: 'Start publishing and sending to your first audience.', pricing: [{ key: 'commshq_free_monthly', price: 0, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { productName: 'CommsHQ Creator', description: 'Automations, paid content, referrals, and custom domains for independent creators.', pricing: [{ key: 'commshq_creator_monthly', price: 2900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { productName: 'CommsHQ Business', description: 'SMS, commerce automation, experiments, sponsorships, and advanced analytics.', pricing: [{ key: 'commshq_business_monthly', price: 9900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
-    { productName: 'CommsHQ Enterprise', description: 'Custom limits, retention, security controls, support, and usage terms.', pricing: [], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'free', free: true, productName: 'CommsHQ Free', description: 'Start publishing and sending to your first audience.', pricing: [{ key: 'commshq_free_monthly', price: 0, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'creator', productName: 'CommsHQ Creator', description: 'Automations, paid content, referrals, and custom domains for independent creators.', pricing: [{ key: 'commshq_creator_monthly', price: 2900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'business', productName: 'CommsHQ Business', description: 'SMS, commerce automation, experiments, sponsorships, and advanced analytics.', pricing: [{ key: 'commshq_business_monthly', price: 9900, interval: 'month', currency: 'usd' }], metadata: { createdBy: 'commshq', version: '1.0.0' } },
+    { key: 'enterprise', productName: 'CommsHQ Enterprise', description: 'Custom limits, retention, security controls, support, and usage terms.', pricing: [], metadata: { createdBy: 'commshq', version: '1.0.0' } },
   ],
   limits: {
     free: { seats: 1, contacts: 1000, emailsPerMonth: 10000, publications: 1, customDomains: 0, aiGenerations: 0, sms: false, automations: false, commerceAutomation: false, experiments: false, advancedAnalytics: false, platformFeeBasisPoints: 500 },
@@ -48,6 +48,16 @@ export default {
     smsMarkupBasisPoints: 1500,
     aiMarkupBasisPoints: 2000,
     networkFeeBasisPoints: 1000,
+  },
+  // Plans are changed on the billing page, which knows what each one allows.
+  portal: {
+    headline: 'Your CommsHQ workspace',
+    returnUrl: 'https://commshq.org/dashboard/commshq/billing',
+    privacyPolicyUrl: 'https://commshq.org/privacy',
+    termsOfServiceUrl: 'https://commshq.org/terms',
+    cancel: 'at_period_end',
+    customerUpdate: ['email', 'name', 'address', 'tax_id'],
+    subscriptionUpdate: false,
   },
   webhook: { endpoint: 'https://commshq.org/api/webhooks/stripe', secret: String(env.STRIPE_WEBHOOK_SECRET || '') },
   currencies: ['usd'],
