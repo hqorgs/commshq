@@ -28,6 +28,7 @@ import {
   settingsSaveError,
   toSettingsView,
 } from '../../data/settings-query'
+import { holdNavigation, holdUnload } from '../../data/unsaved-work'
 
 const saved = state(toSettingsView(null))
 const name = state('')
@@ -124,6 +125,10 @@ function reset() {
   saveError.set('')
   saveNotice.set('')
 }
+
+const isDirty = derived(() => showForm() && canEdit() && dirty())
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
   void load()

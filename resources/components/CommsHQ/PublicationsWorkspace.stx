@@ -36,6 +36,7 @@ import {
   saveErrorMessage,
   toPublicationViews,
 } from '../../data/publications-query'
+import { holdNavigation, holdUnload } from '../../data/unsaved-work'
 import type { PublicationView } from '../../data/publications-query'
 
 const publications = state<PublicationView[]>([])
@@ -62,6 +63,7 @@ const saving = state(false)
 const addError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+const isDirty = derived(() => addOpen() && !!(addName() || addSlug() || addDescription()))
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
@@ -198,6 +200,9 @@ async function addPublication() {
     saving.set(false)
   }
 }
+
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
   void load()

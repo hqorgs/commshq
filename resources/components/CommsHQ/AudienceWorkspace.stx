@@ -30,6 +30,7 @@ import {
   toContactViews,
   toImportReport,
 } from '../../data/contacts-query'
+import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
 import type { AudienceView, ContactView, ImportReport } from '../../data/contacts-query'
 
 const contacts = state<ContactView[]>([])
@@ -75,6 +76,10 @@ const fileLink = useRef('fileLink')
 /* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
 const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
+/* The person's details as the form opened, to tell whether anything is unsaved. */
+const formStart = state('')
+const heldForm = derived(() => JSON.stringify([email(), phone(), firstName(), lastName()]))
+const isDirty = derived(() => (panel() === 'add' || panel() === 'edit') && heldForm() !== formStart())
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
@@ -196,10 +201,13 @@ function fill(contact: ContactView | null) {
   phone.set(contact?.phone ?? '')
   firstName.set(contact?.firstName ?? '')
   lastName.set(contact?.lastName ?? '')
+  formStart.set(heldForm())
   agreed.set(false)
 }
 
 function openPanel(name: string) {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
   const open = panel() === name
   closePanel()
   notice.set('')
@@ -213,6 +221,8 @@ function openPanel(name: string) {
 }
 
 function openEdit(contact: ContactView) {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
   closePanel()
   notice.set('')
   actionError.set('')
@@ -389,6 +399,9 @@ async function changeMembers(id: number, change: 'add' | 'remove') {
   notice.set(change === 'add' ? `${Number(data.added) || 0} added to ${name}.` : `${Number(data.removed) || 0} removed from ${name}. They are still contacts.`)
   reload()
 }
+
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
   reload()

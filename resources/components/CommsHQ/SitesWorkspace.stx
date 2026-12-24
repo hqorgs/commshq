@@ -46,6 +46,7 @@ import {
   statusPayload,
   toPageViews,
 } from '../../data/sites-query'
+import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
 import type { PageKind, PageView } from '../../data/sites-query'
 
 const kinds = PAGE_KINDS
@@ -80,6 +81,10 @@ const editingSlug = state('')
 const editingName = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
+/* The form as it was opened, to tell whether anything is unsaved. */
+const formStart = state('')
+const heldForm = derived(() => JSON.stringify([addName(), addSlug(), addBio(), addLinks(), addSeoTitle(), addSeoDescription()]))
+const isDirty = derived(() => addOpen() && heldForm() !== formStart())
 
 const isLink = derived(() => kind() === 'link')
 const kindLabel = derived(() => kindOf(kind()).label)
@@ -198,6 +203,9 @@ function fillForm(draft: typeof EMPTY_DRAFT) {
   addSeoDescription.set(draft.seoDescription)
 }
 
+/* What a form with nothing in it holds, which is what a new page starts from. */
+const BLANK_FORM = JSON.stringify(['', '', '', '', '', ''])
+
 const EMPTY_DRAFT = { name: '', slug: '', bio: '', links: '', seoTitle: '', seoDescription: '' }
 
 function closeForm() {
@@ -217,6 +225,8 @@ function toggleAdd() {
     closeForm()
     return
   }
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
   if (editingId())
     fillForm(EMPTY_DRAFT)
   editingId.set(0)
@@ -224,13 +234,15 @@ function toggleAdd() {
   editingName.set('')
   addError.set('')
   actionError.set('')
+  formStart.set(BLANK_FORM)
   addOpen.set(true)
 }
 
 function editPage(item: PageView) {
-  if (saving())
+  if (saving() || (isDirty() && !confirm(UNSAVED_QUESTION)))
     return
   fillForm(item.draft)
+  formStart.set(heldForm())
   editingId.set(item.id)
   editingSlug.set(item.draft.slug)
   editingName.set(item.name)
@@ -305,6 +317,9 @@ async function addPage() {
     saving.set(false)
   }
 }
+
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
 
 onMount(() => {
   void load()
