@@ -1,6 +1,6 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
-import { response } from '@stacksjs/router'
+import { clientAddress, response } from '@stacksjs/router'
 import AiGeneration from '../../../Models/AiGeneration'
 import AuditEvent from '../../../Models/AuditEvent'
 import { canGenerateAi } from '../../../Support/aiGenerationPolicy'
@@ -40,7 +40,7 @@ export default new Action({
       subjectType: 'AiGeneration',
       subjectId: String(generation.id),
       metadata: JSON.stringify({ purpose: generation.purpose, model: generation.model }),
-      ipAddress: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || undefined,
+      ipAddress: clientAddress(request as unknown as Request) ?? undefined,
       occurredAt: decidedAt,
     })
 
