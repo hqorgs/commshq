@@ -6,11 +6,11 @@ import { response } from '@stacksjs/router'
 import Audience from '../../../Models/Audience'
 import AutomationStepRun from '../../../Models/AutomationStepRun'
 import Contact from '../../../Models/Contact'
-import Earning from '../../../Models/Earning'
 import MessageTemplate from '../../../Models/MessageTemplate'
 import Publication from '../../../Models/Publication'
 import Segment from '../../../Models/Segment'
 import UsageMeter from '../../../Models/UsageMeter'
+import { sqlRun } from '../../../Support/sqlRun'
 import { ensureOpenMetersNow } from '../../../Support/usagePeriods'
 import { activeTeamId } from '../../../Support/activeTeam'
 
@@ -25,7 +25,7 @@ export default new Action({
     // The page shows what is left of this month, so this month has to be there.
     await ensureOpenMetersNow(teamId)
 
-    const [workspace, contacts, campaigns, publications, activeRuns, recentEarnings, usage, audiences, segments, templates] = await Promise.all([
+    const [workspace, contacts, campaigns, publications, activeRuns, earned, usage, audiences, segments, templates] = await Promise.all([
       /*
        * The workspace's own name, so the page does not have to guess it. The
        * command center greeted every account as "Sunday Paper Co.", a company
@@ -37,7 +37,7 @@ export default new Action({
       Campaign.where('team_id', teamId).count(),
       Publication.where('team_id', teamId).where('status', 'active').count(),
       AutomationStepRun.where('team_id', teamId).where('status', 'running').count(),
-      Earning.where('team_id', teamId).orderByDesc('occurredAt').limit(20).get(),
+      sqlRun('SELECT COALESCE(SUM(net_amount), 0) AS total FROM earnings WHERE team_id = ?', [teamId]),
       UsageMeter.where('team_id', teamId).orderByDesc('periodStart').get(),
       /*
        * The library: what this workspace has to work with, as opposed to what
@@ -57,7 +57,7 @@ export default new Action({
         campaigns,
         publications,
         activeRuns,
-        attributedRevenue: recentEarnings.reduce((sum: number, item: { netAmount?: unknown }) => sum + Number(item.netAmount || 0), 0),
+        attributedRevenue: Number(earned[0]?.total ?? 0),
         library: { audiences, segments, templates },
         usage,
       },
