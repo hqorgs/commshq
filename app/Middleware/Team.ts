@@ -3,6 +3,9 @@ import { HttpError } from '@stacksjs/error-handling'
 import { Middleware } from '@stacksjs/router'
 import { activeTeam } from '../Support/activeTeam'
 import { ensureSignupWorkspace } from '../Support/signupWorkspace'
+import { isReadOnlyRole } from '../Support/teamAccess'
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
  * Team Middleware
@@ -19,8 +22,12 @@ import { ensureSignupWorkspace } from '../Support/signupWorkspace'
  * An account that has never belonged to a workspace gets its own here, on
  * its first request: see `app/Support/signupWorkspace.ts`.
  *
- * Parameterized use (`middleware('team:owner')`) reads the role from the
+ * Parameterized use (`middleware('team:owner,admin')`) reads the role from the
  * membership row for the same reason: `user.team_role` is never populated here.
+ *
+ * A viewer may only read. The generated model routes check which workspace a
+ * row is in and not who is asking, so without this a viewer could rewrite any
+ * contact, campaign or form in it.
  */
 export default new Middleware({
   name: 'team',
@@ -44,8 +51,14 @@ export default new Middleware({
     if (!membership)
       throw new HttpError(403, 'You must belong to a team to access this resource.')
 
-    const requiredRole = (request as any)._middlewareParams?.team
-    if (requiredRole && String(membership.role) !== String(requiredRole))
-      throw new HttpError(403, `This action requires the '${requiredRole}' team role.`)
+    const allowed = String((request as any)._middlewareParams?.team ?? '').split(',').map(role => role.trim()).filter(Boolean)
+    if (allowed.length > 0) {
+      if (!allowed.includes(membership.role))
+        throw new HttpError(403, `This action requires the '${allowed.join('\' or \'')}' team role.`)
+      return
+    }
+
+    if (isReadOnlyRole(membership.role) && !READ_METHODS.has(request.method.toUpperCase()))
+      throw new HttpError(403, `A ${membership.role} can look at this workspace but not change it. Ask an owner or admin for another role.`)
   },
 })

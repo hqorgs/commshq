@@ -26,6 +26,13 @@ export function canManageTeam(role: unknown): boolean {
   return ['owner', 'admin'].includes(String(role || '').toLowerCase())
 }
 
+/** Roles that may look at everything in a workspace and change nothing. */
+const READ_ONLY_ROLES = ['viewer']
+
+export function isReadOnlyRole(role: unknown): boolean {
+  return READ_ONLY_ROLES.includes(String(role || '').toLowerCase())
+}
+
 export function isOwner(role: unknown): boolean {
   return String(role || '').toLowerCase() === 'owner'
 }
