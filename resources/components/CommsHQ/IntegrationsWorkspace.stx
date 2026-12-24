@@ -3,7 +3,7 @@
  * browser, so the select is usable in the first paint. */
 import { CONNECTORS } from '../../data/integrations-query'
 
-export const connectorOptions = CONNECTORS
+export const connectorOptions = CONNECTORS.filter(connector => !connector.signIn)
 </script>
 
 <script client>
@@ -36,6 +36,8 @@ import {
   CREDENTIALS_ENDPOINT,
   credentialsUrl,
   credentialUrl,
+  GOOGLE_CONNECT_ENDPOINT,
+  googleResultMessage,
   listErrorMessage,
   toConnectorViews,
 } from '../../data/integrations-query'
@@ -52,7 +54,8 @@ const busyId = state(0)
 const confirmId = state(0)
 
 const addOpen = state(false)
-const addProvider = state('google_business')
+const signingIn = state(false)
+const addProvider = state('yelp')
 const addValue = state('')
 const saving = state(false)
 const addError = state('')
@@ -99,6 +102,33 @@ function openFor(provider: ConnectorView['provider']) {
   actionError.set('')
   actionNotice.set('')
   addOpen.set(true)
+}
+
+async function signIn() {
+  if (signingIn())
+    return
+  signingIn.set(true)
+  actionError.set('')
+  actionNotice.set('')
+  try {
+    const response = await fetch(GOOGLE_CONNECT_ENDPOINT, { method: 'POST', credentials: 'same-origin', headers: writeHeaders(), body: '{}' })
+    if (response.ok) {
+      navigate((await response.json()).data.url, { reload: true })
+      return
+    }
+    actionError.set(response.status === 503 ? 'Google sign-in is not set up on this server yet.' : credentialErrorMessage(response.status))
+  }
+  catch {
+    actionError.set('Google could not be reached. Check your connection and try again.')
+  }
+  signingIn.set(false)
+}
+
+function connect(connector: ConnectorView) {
+  if (connector.signIn)
+    void signIn()
+  else
+    openFor(connector.provider)
 }
 
 function closeAdd() {
@@ -173,6 +203,9 @@ async function remove(id: ConnectorView['credentialId']) {
 }
 
 onMount(() => {
+  const result = googleResultMessage(useSearchParams().get('google'))
+  if (result)
+    (result.ok ? actionNotice : actionError).set(result.text)
   void load()
 })
 </script>
@@ -255,8 +288,8 @@ onMount(() => {
               <p class="mt-0.5 text-fg-muted text-xs">{{ connector.hint }}</p>
             </div>
             <div :if="confirmId() === 0 || confirmId() !== connector.credentialId" class="flex flex-wrap gap-2 shrink-0">
-              <button :if="!connector.connected" type="button" @click="openFor(connector.provider)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Connect</button>
-              <button :if="connector.connected" type="button" @click="openFor(connector.provider)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Replace credential</button>
+              <button :if="!connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in with Google' : 'Connect' }}</button>
+              <button :if="connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in again' : 'Replace credential' }}</button>
               <button :if="connector.connected" type="button" @click="askRemove(connector.credentialId)" :disabled="busyId() !== 0" :aria-busy="busyId() === connector.credentialId" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === connector.credentialId)">Remove</span>
                 <span :show="busyId() === connector.credentialId" style="display:none">Removing...</span>

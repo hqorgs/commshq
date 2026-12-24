@@ -1,4 +1,5 @@
 import type { FetchMentionsInput, FetchMentionsResult, NormalizedMention, ReputationProvider } from './reputationProviderTypes'
+import { googleAccessToken } from './googleBusinessAuth'
 import { readJson } from './reputationProviderTypes'
 
 const ENDPOINT = 'https://mybusiness.googleapis.com/v4'
@@ -17,9 +18,9 @@ const STAR_RATINGS: Record<string, number> = {
  *
  * `externalId` is the full resource name Google addresses reviews by,
  * `accounts/{account}/locations/{location}`, because a location id alone is
- * not routable. The credential holds an OAuth access token for the
- * `business.manage` scope; refreshing it is the connector's job, so a 401 here
- * surfaces as a non-retryable error and pauses the profile.
+ * not routable. The credential is the refresh token Google hands over when an
+ * owner connects the account; `authorize` trades it for an access token, which
+ * lasts an hour, at the start of every sync.
  *
  * @see https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
  */
@@ -27,7 +28,8 @@ export function googleBusinessProvider(): ReputationProvider {
   return {
     platform: 'google_business',
     credentialProvider: 'google_business',
-    credentialHint: 'Store an OAuth access token with the business.manage scope, and set the profile identifier to accounts/{account}/locations/{location}.',
+    credentialHint: 'Sign in with the Google account that manages the listing. The profile identifier is accounts/{account}/locations/{location}.',
+    authorize: googleAccessToken,
 
     async fetchMentions(input: FetchMentionsInput): Promise<FetchMentionsResult> {
       const resource = input.externalId.trim().replace(/^\/+|\/+$/g, '')
@@ -53,8 +55,11 @@ export function googleBusinessProvider(): ReputationProvider {
 
         const created = String(review?.createTime || review?.updateTime || '').trim()
         const postedAt = created ? new Date(created).toISOString() : new Date().toISOString()
-        if (sinceMs !== null && Date.parse(postedAt) < sinceMs) {
-          // Results are newest-first, so the first older row means the rest are older too.
+        const updatedAt = review?.updateTime ? new Date(String(review.updateTime)).toISOString() : postedAt
+        if (sinceMs !== null && Date.parse(updatedAt) < sinceMs) {
+          // Newest change first, so the first older row means the rest are older
+          // too. By when it changed, not when it was posted: an old review edited
+          // today comes first and says nothing about the ones after it.
           reachedSince = true
           break
         }
@@ -69,7 +74,8 @@ export function googleBusinessProvider(): ReputationProvider {
           url: review?.name ? `https://business.google.com/reviews/${encodeURIComponent(String(review.name))}` : null,
           language: null,
           postedAt,
-          // The reply, when present, is what marks a review as already handled.
+          updatedAt,
+          repliedAt: review?.reviewReply?.comment ? new Date(String(review.reviewReply.updateTime || updatedAt)).toISOString() : null,
           raw: review as Record<string, unknown>,
         })
       }

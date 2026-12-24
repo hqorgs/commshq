@@ -17,6 +17,8 @@ export interface Connector {
   platform: string
   /** What to store, in the provider's own words. */
   hint: string
+  /** Connected by signing in at the service, not by pasting a key. */
+  signIn: boolean
 }
 
 export function connectors(): Connector[] {
@@ -27,7 +29,7 @@ export function connectors(): Connector[] {
     if (!provider || seen.has(provider.credentialProvider))
       continue
     seen.add(provider.credentialProvider)
-    list.push({ provider: provider.credentialProvider, platform: provider.platform, hint: provider.credentialHint })
+    list.push({ provider: provider.credentialProvider, platform: provider.platform, hint: provider.credentialHint, signIn: Boolean(provider.authorize) })
   }
   return list
 }

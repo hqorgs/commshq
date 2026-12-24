@@ -12,6 +12,10 @@ export interface NormalizedMention {
   url: string | null
   language: string | null
   postedAt: string
+  /** When the provider last changed it: an edited review comes back under its old posting date. */
+  updatedAt?: string
+  /** When the business answered it at the provider, if it has. */
+  repliedAt?: string | null
   raw: Record<string, unknown>
 }
 
@@ -19,9 +23,9 @@ export interface FetchMentionsInput {
   /** The provider-side identifier of the listing or handle being polled. */
   externalId: string
   handle: string | null
-  /** Opaque provider cursor persisted between polls; null on a first sync. */
+  /** The provider's token for the next page of this sync, null for the first. */
   cursor: string | null
-  /** Only mentions posted at or after this instant are wanted. */
+  /** Only mentions posted or changed at or after this instant are wanted. */
   since: string | null
   limit: number
   /** Decrypted credential material for the workspace. */
@@ -30,7 +34,7 @@ export interface FetchMentionsInput {
 
 export interface FetchMentionsResult {
   mentions: NormalizedMention[]
-  /** Cursor to persist for the next poll, or null when the provider has no paging state. */
+  /** The next page, or null when there is nothing older worth asking for. */
   cursor: string | null
 }
 
@@ -40,6 +44,8 @@ export interface ReputationProvider {
   credentialProvider: string
   /** Operator-facing description of what the credential must contain. */
   credentialHint: string
+  /** Turn the stored credential into what a request carries. Without it, the credential is that. */
+  authorize?: (secret: string) => Promise<string>
   fetchMentions: (input: FetchMentionsInput) => Promise<FetchMentionsResult>
 }
 

@@ -48,7 +48,9 @@ describe('what can be connected', () => {
     const server = connectors()
     expect(CONNECTORS.map(item => item.provider).sort()).toEqual(server.map(item => item.provider).sort())
     for (const connector of CONNECTORS)
-      expect(connector.hint).toBe(server.find(item => item.provider === connector.provider)?.hint ?? '')
+      expect(server.find(item => item.provider === connector.provider)).toMatchObject({ hint: connector.hint, signIn: connector.signIn })
+    // Google is signed in to; there is no key to paste.
+    expect(credentialDraftError({ provider: 'google_business', value: 'abcdefgh' })).toContain('Choose the service')
   })
 
   test('only owners and admins change connections', () => {
@@ -89,11 +91,11 @@ describe('a stored secret never comes back', () => {
   })
 
   test('the store action writes through the encrypting create and answers without it', async () => {
-    const store = await source('app/Actions/Api/V1/Integrations/StoreIntegrationCredentialAction.ts')
+    const store = await source('app/Support/integrationCredentials.ts')
     expect(store).toContain('IntegrationCredential.forceCreate(')
     expect(store).toContain('encryptedValue: secret')
     // Nothing in the answer or the audit trail is the secret or the row.
-    const answer = store.slice(store.lastIndexOf('return response.json('))
+    const answer = store.slice(store.lastIndexOf('return {'))
     expect(answer).not.toContain('secret,')
     expect(answer).not.toMatch(/data: created\b|created\./)
     expect(answer).not.toContain('encrypted')
@@ -105,13 +107,13 @@ describe('a stored secret never comes back', () => {
     const routes = await source('routes/api.ts')
     expect(routes).toContain("route.post('/v1/integration-credentials', 'Actions/Api/V1/Integrations/StoreIntegrationCredentialAction')")
     expect(routes).toContain("route.delete('/v1/integration-credentials/{id}', 'Actions/Api/V1/Integrations/DeleteIntegrationCredentialAction')")
-    for (const file of ['StoreIntegrationCredentialAction', 'DeleteIntegrationCredentialAction'])
+    for (const file of ['StoreIntegrationCredentialAction', 'DeleteIntegrationCredentialAction', 'ConnectGoogleAction', 'GoogleCallbackAction'])
       expect(await source(`app/Actions/Api/V1/Integrations/${file}.ts`)).toContain('canManageIntegrations(membership?.role)')
   })
 
   test('one credential per service, under the name the lookup expects', async () => {
     expect(CONNECTION_NAME).toBe('Default connection')
-    const store = await source('app/Actions/Api/V1/Integrations/StoreIntegrationCredentialAction.ts')
+    const store = await source('app/Support/integrationCredentials.ts')
     expect(store).toContain(".where('id' as any, '!=', id)")
   })
 })

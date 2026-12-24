@@ -42,6 +42,8 @@ route.post('/v1/ai/generate', 'Actions/Api/V1/GenerateAiDraftAction').middleware
 route.post('/v1/ai-generations/{id}/decision', 'Actions/Api/V1/DecideAiDraftAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 
 route.post('/v1/monitored-profiles', 'Actions/Api/V1/Reputation/CreateMonitoredProfileAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.patch('/v1/monitored-profiles/{id}', 'Actions/Api/V1/Reputation/UpdateMonitoredProfileAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.delete('/v1/monitored-profiles/{id}', 'Actions/Api/V1/Reputation/DeleteMonitoredProfileAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/reputation-alert-rules', 'Actions/Api/V1/Reputation/UpsertAlertRuleAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/reputation-alerts/{id}/decision', 'Actions/Api/V1/Reputation/AcknowledgeAlertAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
 route.post('/v1/reputation-mentions/{id}/triage', 'Actions/Api/V1/Reputation/TriageMentionAction').middleware('auth').middleware('team').rateLimit(120, 'minute')
@@ -65,6 +67,9 @@ route.post('/v1/earnings/{id}/reverse', 'Actions/Api/V1/Monetization/ReverseEarn
 // Credentials are stored encrypted and never returned; the generated API
 // only reads them.
 route.post('/v1/integration-credentials', 'Actions/Api/V1/Integrations/StoreIntegrationCredentialAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+// Google's tokens last an hour, so its account is connected by signing in.
+route.post('/v1/integrations/google/connect', 'Actions/Api/V1/Integrations/ConnectGoogleAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
+route.get('/v1/integrations/google/callback', 'Actions/Api/V1/Integrations/GoogleCallbackAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.delete('/v1/integration-credentials/{id}', 'Actions/Api/V1/Integrations/DeleteIntegrationCredentialAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 
 // A store is a commerce connection and the webhook endpoint its orders

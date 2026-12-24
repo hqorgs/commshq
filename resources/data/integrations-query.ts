@@ -40,15 +40,30 @@ export const CONNECTORS = [
     provider: 'google_business',
     label: 'Google Business',
     purpose: 'Reads the reviews on your Google Business listings for the Reputation page.',
-    hint: 'Store an OAuth access token with the business.manage scope, and set the profile identifier to accounts/{account}/locations/{location}.',
+    hint: 'Sign in with the Google account that manages the listing. The profile identifier is accounts/{account}/locations/{location}.',
+    signIn: true,
   },
   {
     provider: 'yelp',
     label: 'Yelp',
     purpose: 'Reads the reviews on your Yelp listings for the Reputation page.',
     hint: 'Store a Yelp Fusion API key as the credential value.',
+    signIn: false,
   },
 ] as const
+
+export const GOOGLE_CONNECT_ENDPOINT = '/api/v1/integrations/google/connect'
+
+/** What came of signing in with Google, from the address it sent the browser back to. */
+export function googleResultMessage(result: string | null | undefined): { ok: boolean, text: string } | null {
+  if (result === 'connected')
+    return { ok: true, text: 'Google Business is connected. Its profiles on the Reputation page will be checked on the next sync.' }
+  if (result === 'cancelled')
+    return { ok: false, text: 'Google was not connected, because access was not given.' }
+  if (result === 'failed')
+    return { ok: false, text: 'Google could not be connected. Start again from here, signed in as an owner or admin.' }
+  return null
+}
 
 export function credentialsUrl(): string {
   const params = new URLSearchParams()
@@ -74,6 +89,7 @@ export interface ConnectorView {
   label: string
   purpose: string
   hint: string
+  signIn: boolean
   connected: boolean
   /** The stored credential's id, 0 when there is none. */
   credentialId: number
@@ -103,6 +119,7 @@ export function toConnectorViews(body: { data?: CredentialRow[] } | null | undef
       label: connector.label,
       purpose: connector.purpose,
       hint: connector.hint,
+      signIn: connector.signIn,
       connected: Boolean(row),
       credentialId: row ? Number(row.id) : 0,
       standing,
@@ -116,7 +133,7 @@ export function connectorLabel(provider?: string | null): string {
 
 /** Why a credential cannot be stored, by the rule the server applies. */
 export function credentialDraftError(draft: { provider?: string, value?: string }): string {
-  if (!CONNECTORS.some(item => item.provider === draft.provider))
+  if (!CONNECTORS.some(item => item.provider === draft.provider && !item.signIn))
     return 'Choose the service this credential is for.'
   const value = (draft.value ?? '').trim()
   if (!value)

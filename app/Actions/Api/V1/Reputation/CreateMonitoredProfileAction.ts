@@ -50,9 +50,10 @@ export default new Action({
         externalId,
         locationLabel,
         profileUrl,
-        // The first sync decides whether the credential works; until then the
-        // profile is honestly reported as not yet configured.
-        status: 'unconfigured',
+        // Due now. Only active profiles are polled, and it is the first sync
+        // that finds out whether there is a credential and whether it works;
+        // created as anything else, a profile was never looked at.
+        status: 'active',
         pollIntervalMinutes,
         nextPollAt: new Date().toISOString(),
         consecutiveFailures: 0,
