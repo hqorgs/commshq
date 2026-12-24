@@ -1,31 +1,34 @@
 ---
-title: Versioned journeys
-description: Publish automation graphs and operate step runs, approvals, retries, and dead letters.
+title: Automations
+description: Send a series after a signup, a purchase or an abandoned cart.
 ---
 
-# Versioned journeys
+# Automations
 
-An automation journey is stored as a graph. Publishing creates an immutable version with a version number, graph, checksum, publisher, and publication time. Runs should retain the version that started them even after the automation is edited.
+An automation has one trigger and up to 20 steps, carried out in order.
 
-## Typical nodes
+## Triggers
 
-- Entry trigger from a form, tag, commerce event, schedule, or provider event
-- Condition or segment check
-- Wait until a time or for a duration
-- Send email or SMS
-- Update a contact, tag, audience, or entitlement
-- Request approval before a sensitive action
-- Exit, failure, or recovery path
+| Trigger | When |
+| --- | --- |
+| Confirmed signup | Somebody confirms on a form, or signs up to one without double opt-in |
+| Purchase | A contact's order arrives from a connected store |
+| Abandoned cart | A contact leaves a Shopify checkout for an hour without ordering |
 
-## Execution records
+One contact goes through an automation once.
 
-Automation step runs expose which node is running, complete, waiting, failed, or retried. Dead-letter records preserve work that exceeded retry policy. Approvals record the decision and actor for steps that require human control.
+## Steps
 
-## Design guidance
+- Send an email
+- Send a text
+- Wait, from 1 hour to 30 days
 
-- Make every side effect idempotent.
-- Put a ceiling on retries and wait duration.
-- Add explicit exits for unsubscribed or suppressed contacts.
-- Re-check consent immediately before communication.
-- Publish a new version for every graph change.
-- Keep a manual recovery path for failed steps.
+There are no branches, conditions or approval steps.
+
+## Turning it on
+
+Turning an automation on keeps that version of it. Changes after that are a draft until you turn it on again, and people already on their way finish the version they began. Turning one on needs a verified sender, and a postal address in Settings.
+
+## While it runs
+
+The page shows who is on which step. Consent is checked before every message, so somebody who opts out gets nothing further. A step that cannot be sent is tried again, and is then listed with the reason.

@@ -1,32 +1,38 @@
 ---
 title: Contacts and consent
-description: Model identities, channels, consent, preferences, and suppression safely.
+description: Who is on the list, what they agreed to, and how opting out works.
 ---
 
 # Contacts and consent
 
-A contact can have an email address, phone number, name, status, source, custom properties, identities, tags, and engagement time. Email uniqueness is scoped to the team.
+A contact has an email address, a phone number, or both, with a name, a status and where it came from. An email address appears once in a workspace.
 
 ## Contact states
 
 | Status | Meaning |
 | --- | --- |
-| `active` | Eligible for communication when consent and campaign rules allow it |
-| `pending` | Waiting for confirmation, commonly during double opt-in |
-| `unsubscribed` | Opted out of marketing communication |
-| `suppressed` | Blocked because of policy, provider feedback, or operational decision |
-| `archived` | Retained but removed from active use |
+| `active` | Can be written to, on the channels they agreed to |
+| `pending` | Signed up and has not confirmed yet |
+| `unsubscribed` | Asked not to be written to |
+| `suppressed` | Bounced, complained, or was blocked by the workspace |
+| `archived` | Kept, and never written to |
 
-## Consent lifecycle
+## Consent
 
-Public signup forms record whether consent was requested or confirmed, along with purpose, source, jurisdiction, policy version, proof, IP address, and time. A double opt-in form queues a confirmation email with a signed token that expires after 48 hours.
+Every yes and every no is added to a history with its channel, source, policy version, proof and time. Entries are never edited. Email and SMS are agreed to separately, so somebody can be on the list for one and not the other.
 
-Preference and unsubscribe links also use signed public tokens. Preserve the event history instead of replacing it with a single boolean. This provides evidence of how and when a contact's permission changed.
+Consent is checked for each person as each message leaves, not only when a campaign is created. Somebody who opts out while a campaign is going out gets nothing further.
 
-## Data minimization
+A form with double opt-in sends a confirmation link that works for 48 hours. The link opens a page with a button, because mail scanners open links by themselves and must not confirm on somebody's behalf.
 
-Store only data needed for segmentation, personalization, delivery, or a documented business process. Use custom fields for stable structured data, tags for lightweight classification, and properties for limited integration metadata. Do not place credentials or payment details in contact properties.
+## Opting out
 
-## Identity and merge
+- Every email has an unsubscribe link and the one-press header that mail apps turn into a button.
+- The preferences page lets a reader choose email, SMS, both or neither.
+- Replying `STOP` to a text ends texts. `START` begins them again.
 
-Contact identities map provider or channel identifiers to one contact. Merge records should retain provenance so the team can explain why identities were combined and reverse mistakes through a controlled process.
+An opt-out survives imports, edits and erasure. Only a new yes from the person ends it.
+
+## Requests about somebody's data
+
+An admin or the owner can download everything held about one contact, and can erase them. Erasing is permanent. What is kept is the record that the address opted out, so that it is not written to again.

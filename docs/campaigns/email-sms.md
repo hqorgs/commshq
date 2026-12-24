@@ -1,39 +1,38 @@
 ---
 title: Email and SMS campaigns
-description: Prepare, schedule, dispatch, and pause campaign delivery.
+description: Write, check, schedule and send a campaign.
 ---
 
 # Email and SMS campaigns
 
-Campaigns coordinate a message, recipient selection, schedule, and delivery state. Email requires an address and sender identity. SMS requires a phone number and a configured provider.
+## Before the first one
 
-## Dispatch behavior
+- **Email:** verify a sending domain, add a sender at it, and fill in the postal address under Settings. The law requires that address in marketing email.
+- **SMS:** texts go through Twilio, configured on the server.
 
-`POST /api/v1/campaigns/{id}/dispatch` accepts campaigns in `draft`, `scheduled`, or `paused` state. It:
+## Writing
 
-1. Resolves the active team and campaign.
-2. Selects active contacts.
-3. Chooses email or phone based on campaign type.
-4. Creates one recipient snapshot per contact if it does not already exist.
-5. Hashes the address and assigns an idempotency key.
-6. Marks the campaign `scheduled` or `sending`.
-7. Queues `DispatchCampaign` on the `campaigns` queue.
+Type the message as plain text. A blank line starts a new paragraph. The email is made from it, with a plain-text version beside it. Save a message you send often as a template.
 
-The endpoint responds with status `202` and the queued recipient count.
+## Checking
 
-## Templates and blocks
+Preview shows the finished message. For a text, it shows how many message parts it takes. A test goes only to you, and counts toward the monthly allowance.
 
-Message templates and blocks separate reusable content from an individual campaign. Keep transactional and marketing content distinct, version important templates, and preview personalization with missing optional fields.
+## Sending
 
-## SMS compliance
+Sending needs an admin or the owner. When a campaign starts, CommsHQ writes down who it is for and then works through them. A campaign can be:
 
-Honor opt-out keywords and channel-specific consent. The Twilio webhook path can return compliance XML for inbound messages. Do not send SMS to a contact without a valid phone number and the required permission for the intended purpose.
+- scheduled for a time in a time zone you choose
+- paused while it is going out, and resumed where it stopped
+- cancelled, which leaves out everybody not reached yet
+- edited or deleted, until it has been sent
 
-## Safe launch checklist
+Texts are held between 8pm and 8am where the reader is, or in the campaign's time zone where that is not known.
 
-- Confirm sender identity and reply handling.
-- Validate links, unsubscribe, and preference URLs.
-- Test desktop, mobile, plain-text, and missing-field output.
-- Estimate the eligible audience before dispatch.
-- Confirm queues and provider credentials are healthy.
-- Start with an internal or limited audience.
+## Over the API
+
+```http
+POST /api/v1/campaigns/{id}/dispatch
+```
+
+Accepts a campaign in `draft`, `scheduled` or `paused`, and answers `202`.

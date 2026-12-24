@@ -1,31 +1,21 @@
 ---
-title: AI drafts and approvals
-description: Generate draft content while keeping publication decisions with the team.
+title: AI drafts
+description: Ask for a draft, and decide whether to use it.
 ---
 
-# AI drafts and approvals
+# AI drafts
 
-CommsHQ can generate draft content through an authenticated, team-scoped endpoint:
+Say what a campaign is about, and CommsHQ asks a Claude model on Amazon Bedrock for a draft. The draft waits for a person to accept it or turn it down, and an accepted one goes into the campaign form to be edited.
+
+- A plan includes a number of drafts a month. The next one is refused, never billed.
+- The draft, the model that wrote it and the decision are kept. What you typed to ask for it is not.
+- Viewers cannot ask for drafts or decide on them.
+
+A draft can be wrong. Check its facts, and do not put secrets or customers' details in the request.
+
+## Over the API
 
 ```http
 POST /api/v1/ai/generate
-Authorization: Bearer <token>
-```
-
-Generated content is recorded as an AI generation rather than silently replacing a campaign or publication. A separate decision endpoint accepts or rejects the result:
-
-```http
 POST /api/v1/ai-generations/{id}/decision
-Authorization: Bearer <token>
 ```
-
-## Review workflow
-
-1. Provide a specific brief, audience, channel, and constraints.
-2. Generate a draft.
-3. Review factual claims, tone, links, personalization, and compliance language.
-4. Accept or reject the stored generation.
-5. Preview the final message in the actual channel.
-6. Publish or dispatch through the normal controlled workflow.
-
-AI output is untrusted draft material. Do not place secrets, full customer records, or credentials in prompts. A human remains responsible for factual accuracy, brand voice, consent, and the final send.

@@ -1,17 +1,20 @@
 # CommsHQ
 
-CommsHQ is a creator-first communications, publishing, automation, and commerce marketing platform built with Stacks.
+CommsHQ sends email and texts to people who agreed to hear from you, and keeps the list, the forms, the automations and the store orders in one workspace. It is built with Stacks.
 
 [Website](https://commshq.org) | [Documentation](https://commshq.org/docs) | [Issues](https://github.com/hqorgs/commshq/issues)
 
 ## Product areas
 
-- Consent-aware audiences, segments, custom fields, and imports
-- Email and SMS campaigns with experiments and delivery reporting
-- Versioned automation journeys with retries and approvals
-- Publications, sites, forms, gated resources, podcasts, and feeds
-- Commerce event ingestion, attribution, recovery, and monetization
-- Workspace billing, usage, audit, compliance, and integrations
+- Contacts, audiences, segments, consent history, imports and exports
+- Email and SMS campaigns with templates, tests, scheduling and delivery results
+- Automations after a signup, a purchase or an abandoned cart
+- Signup forms for your own site
+- Orders from Shopify and WooCommerce, and the revenue that followed an email
+- Google Business and Yelp reviews, with alerts
+- AI drafts, sponsors and earnings, billing and usage
+
+Public pages, paid subscriptions, podcasts and split tests are [not here yet](docs/introduction.md).
 
 ## Development
 

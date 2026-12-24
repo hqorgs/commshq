@@ -21,7 +21,7 @@ const config: BunPressOptions = {
       ogImage: 'https://commshq.org/og.png',
       twitterImage: 'https://commshq.org/og.png',
       twitterCard: 'summary_large_image',
-      description: 'Audience, campaigns, publishing, automations, commerce, reputation, and developer documentation.',
+      description: 'Contacts, campaigns, automations, signup forms, stores, reviews and the API.',
       author: 'CommsHQ',
     },
     syntaxHighlightTheme: 'github-dark',
@@ -46,35 +46,34 @@ const config: BunPressOptions = {
           text: 'Campaigns',
           items: [
             { text: 'Email and SMS', link: '/campaigns/email-sms' },
-            { text: 'Experiments and delivery', link: '/campaigns/experiments-delivery' },
+            { text: 'Delivery', link: '/campaigns/delivery' },
           ],
         },
         {
           text: 'Publishing',
           items: [
             { text: 'Publications and pages', link: '/publishing/publications-pages' },
-            { text: 'Forms and gated resources', link: '/publishing/forms-resources' },
-            { text: 'Podcasts and feeds', link: '/publishing/podcasts-feeds' },
+            { text: 'Signup forms', link: '/publishing/forms' },
           ],
         },
         {
           text: 'Automation and AI',
           items: [
-            { text: 'Versioned journeys', link: '/automation/journeys' },
-            { text: 'AI drafts and approvals', link: '/automation/ai-drafts' },
+            { text: 'Automations', link: '/automation/journeys' },
+            { text: 'AI drafts', link: '/automation/ai-drafts' },
           ],
         },
         {
           text: 'Commerce',
           items: [
-            { text: 'Events and attribution', link: '/commerce/events-attribution' },
-            { text: 'Recovery and monetization', link: '/commerce/recovery-monetization' },
+            { text: 'Store orders and revenue', link: '/commerce/events-attribution' },
+            { text: 'Sponsors and earnings', link: '/commerce/sponsors-earnings' },
           ],
         },
         {
           text: 'Reputation',
           items: [
-            { text: 'Monitoring and triage', link: '/reputation/monitoring' },
+            { text: 'Reviews and alerts', link: '/reputation/monitoring' },
           ],
         },
         {

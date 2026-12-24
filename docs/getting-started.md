@@ -24,19 +24,18 @@ bun install
 
 Set `COMMSHQ_OWNER_PASSWORD` to a password you choose in your local `.env` before running `./buddy seed`. You can also set `COMMSHQ_OWNER_EMAIL`; otherwise the owner seeder uses `chris@stacksjs.com`. Without the password, the owner seeder skips account and workspace creation outside production, so there is no owner account to sign in with. In production it fails instead of creating an account with an empty password.
 
-The model seeders can create sample records, but they do not replace the owner bootstrap or prove that every workflow below is connected in the dashboard. Start by signing in with the owner account you configured, then inspect the seeded workspace and available API surfaces.
+The seeders also create sample records, so the dashboard has something to show.
 
 `./buddy migrate:fresh --seed` drops every table. Use it only when you deliberately want to reset a disposable development database, not as the normal setup path for an existing checkout.
 
 ## Learn one complete flow
 
-1. Select the active team workspace.
-2. Create or inspect a contact with an email address and active consent.
-3. Add the contact to an audience or define a matching segment.
-4. Prepare an email campaign with a sender identity and template.
-5. Dispatch the campaign and inspect recipient and delivery records.
-6. Submit a public form to see double opt-in and preference handling.
-7. Configure a signed webhook endpoint and send a provider test event.
+1. Sign in with the owner account you configured.
+2. Follow the setup list on the command center: a sending domain, a sender, and the postal address in Settings.
+3. Add yourself as a contact, or sign up through a form.
+4. Write a campaign, preview it, and send yourself a test.
+5. Send it, and watch the results on the campaign.
+6. Turn on an automation that starts from a confirmed signup, and sign up again with another address.
 
 ## Validate a change
 

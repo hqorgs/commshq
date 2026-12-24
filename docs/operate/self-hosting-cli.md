@@ -9,7 +9,7 @@ description: Deploy CommsHQ with PostgreSQL, Redis, queues, scheduling, and prov
 
 The production cloud configuration runs a Stacks frontend and API with PostgreSQL, Redis-backed cache and queues, a scheduler, TLS, private uploads, public assets, and log storage.
 
-Queue workers listen for campaign, automation, mail, SMS, commerce, integration, and default work. Keep the scheduler running for due campaigns, profile polling, alert evaluation, and retry jobs.
+Queue workers listen for campaign, automation, mail, SMS, commerce, integration, and default work. Keep the scheduler running: it starts scheduled campaigns, moves automations along, reads returned mail, fetches reviews and retries failed webhooks.
 
 ## Common commands
 

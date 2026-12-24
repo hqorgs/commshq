@@ -1,32 +1,34 @@
 ---
 title: Security and compliance
-description: Protect credentials, preserve consent, and operate auditable communication workflows.
+description: How data is kept apart, protected and recorded.
 ---
 
 # Security and compliance
 
-## Team isolation
+## Workspaces
 
-Application APIs require both authentication and active team context. New endpoints must scope every query and mutation to the team resolved from the request. Do not accept a client-supplied team id as authorization.
+Every request needs a signed-in user and an active workspace, and only reads and changes that workspace. An id from another workspace is answered as if it did not exist.
+
+## Roles
+
+| Role | Can |
+| --- | --- |
+| Viewer | Look at everything, change nothing |
+| Member | Write drafts, contacts, forms and segments |
+| Admin | Also send, connect services, export, erase, invite and manage the plan |
+| Owner | Also invite admins |
 
 ## Credentials
 
-Integration credentials and webhook secrets are encrypted and hidden by their models. Keep database, mail, provider, AI, and cloud credentials in encrypted environment configuration. Never return decrypted secrets through an API.
+Store, review-site and webhook secrets are encrypted when they are saved and are never returned by the API. Configuration for the server itself belongs in the encrypted environment files.
 
-## Consent and suppression
+## Records
 
-Re-check consent and suppression immediately before delivery, not only when a campaign is created. Record consent source, purpose, policy version, proof, jurisdiction, and time. Honor preference and unsubscribe changes across every relevant channel.
+Sending, billing, exports, erasures and changes to settings are written down with who did them and when. Consent has its own history, described under [Contacts and consent](/audience/contacts-consent).
 
-## Auditing and requests
+## If you run it yourself
 
-Audit events should record material administrative actions. Data-request records should coordinate access, correction, export, and deletion workflows. Retention policies should define what is retained, for how long, and the legal or operational basis.
-
-## Recommended controls
-
-- Use least-privilege provider credentials.
-- Verify every inbound webhook signature.
-- Rate limit public forms and authentication.
-- Hash addresses in delivery records where the clear value is unnecessary.
-- Encrypt private exports and remove temporary copies.
-- Keep durable queues and inspect dead letters.
-- Review team access, senders, integrations, and public forms regularly.
+- Give each provider's key only the access it needs.
+- Keep the queue worker and the scheduler running, since bounces and opt-outs are processed by them.
+- Back the database up, and test restoring it.
+- Look over who has access, and which services are connected, from time to time.

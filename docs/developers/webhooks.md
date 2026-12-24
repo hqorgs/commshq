@@ -1,38 +1,35 @@
 ---
 title: Webhooks
-description: Configure, sign, deduplicate, process, and retry provider events.
+description: How messages from stores, carriers and payments are checked and processed.
 ---
 
 # Webhooks
 
-Inbound webhooks use this endpoint:
+CommsHQ receives webhooks. It does not send any to your systems yet.
 
-```http
-POST /api/webhooks/{provider}/{endpointUuid}
-```
+## Addresses
 
-Supported providers are `twilio`, `stripe`, `shopify`, `woocommerce`, `mail`, and `generic`.
+| Path | From |
+| --- | --- |
+| `POST /api/webhooks/{provider}/{endpointUuid}` | A connected store. The Commerce page shows the address |
+| `POST /api/webhooks/twilio/inbound` | Twilio, for replies such as `STOP` |
+| `POST /api/webhooks/twilio/status` | Twilio, for delivery reports |
+| `POST /api/webhooks/stripe` | Stripe, for this workspace's own CommsHQ plan |
 
-## Verification
+## What happens to one
 
-Each endpoint stores an encrypted secret. CommsHQ verifies the provider-specific signature against the raw body before accepting the event. Stripe and Twilio use their expected signature formats. Shopify, WooCommerce, mail, and generic endpoints use the configured HMAC behavior.
+1. The signature is checked against the exact bytes that arrived.
+2. The provider's event id is looked up. One that was seen before is accepted and not processed again.
+3. The event is stored and queued, and the provider gets its answer at once.
+4. An event that fails is tried again by a scheduled job.
 
-## Deduplication
-
-CommsHQ extracts a provider event id from the expected header or payload field. A repeated provider and event id returns an accepted duplicate response without storing or processing the work again.
-
-## Processing
-
-Valid events are stored with the verified payload and queued as `ProcessWebhookEvent` on the `integrations` queue. Processing and retries happen outside the provider request so the endpoint can respond promptly.
-
-## Response codes
+## Answers from a store's address
 
 | Status | Meaning |
 | --- | --- |
-| `202` | Accepted or already accepted as a duplicate |
-| `400` | Invalid payload |
-| `401` | Invalid signature |
-| `404` | Unsupported provider or inactive endpoint |
-| `422` | Provider event id missing |
-
-Store a provider's exact raw request body for signature verification. Parsing and then serializing JSON can change bytes and invalidate an otherwise correct signature.
+| `202` | Accepted, or accepted before |
+| `400` | The body could not be read |
+| `401` | The signature is wrong |
+| `404` | No active endpoint at this address |
+| `413` | Larger than 1 MB |
+| `422` | The provider's event id is missing |

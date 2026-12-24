@@ -1,33 +1,37 @@
 ---
 title: Segments and imports
-description: Build reusable audiences and operate safe data movement.
+description: Describe a group in rules, and bring a list in or take it out.
 ---
 
 # Segments and imports
 
-Segments turn contact data and activity into reusable audiences. A segment has a name, description, match type, estimated count, refresh time, and one or more rules.
+## Audiences and segments
 
-## Match behavior
+An audience is a list you put people in. A segment is a description: whoever matches its rules is in it, counted as you look.
 
-- `all` requires every rule to match.
-- `any` includes a contact when at least one rule matches.
+A segment has up to 10 rules and matches either all of them or any of them. A segment with no rules contains nobody.
 
-Prefer stable attributes and explicit consent state in campaign segments. Avoid rules that depend on frequently changing free-form properties unless the refresh process and timing are understood.
+| Rule | Asks |
+| --- | --- |
+| Audience | Is, or is not, in one of your audiences |
+| Joined | Within, or longer ago than, a number of days |
+| Came from | A form, an import, a connected app or the dashboard |
+| Email address | Contains some text, such as a domain |
+| Ordered | Has, or has not, ordered from a connected store, at all or within some days |
+| Campaign | Was, or was not, sent one, at all or within some days |
+| A form's question | Is, contains, was answered, or was not |
 
-## Segment snapshots
+A campaign can go to an audience, a segment, or every active contact. A segment is read when the campaign starts, so somebody who joins after that is not added.
 
-Campaign dispatch should operate on a reproducible audience. Snapshots preserve who qualified at a point in time and prevent later profile edits from silently changing the meaning of an already scheduled send.
+## Importing
 
-## Imports
+Import a CSV of up to 10,000 rows. Columns called email, phone, first name and last name are found by their headings, or you choose them.
 
-An audience import should define source, mapping, status, totals, errors, and timestamps. Before a large import:
+- Somebody already in the workspace gets the details they were missing and keeps the ones they have.
+- Somebody who opted out here stays opted out.
+- Imported people are only written to if you say that everyone in the file agreed.
+- The import stops adding at your plan's number of contacts, and says how many were left out.
 
-1. Normalize email addresses and phone numbers.
-2. Map fields and tags explicitly.
-3. Preserve source and consent evidence.
-4. Test with a small representative file.
-5. Review duplicates, invalid records, and suppression conflicts.
+## Exporting
 
-## Exports
-
-Audience exports are sensitive artifacts. Limit their lifetime, access, and fields. Record who requested the export and delete temporary files when the transfer or data request is complete.
+An admin or the owner can download the contacts as a CSV. Who did it, and when, is recorded.

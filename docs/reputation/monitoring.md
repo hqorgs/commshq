@@ -1,32 +1,29 @@
 ---
-title: Reputation monitoring and triage
-description: Monitor profiles, ingest mentions, evaluate alerts, and coordinate responses.
+title: Reputation
+description: Watch your Google Business and Yelp reviews and be told when they turn.
 ---
 
-# Reputation monitoring and triage
+# Reputation
 
-Monitored profiles represent an organization or creator identity on Google Business, Yelp, Facebook, Instagram, X, TikTok, LinkedIn, YouTube, Trustpilot, or Reddit.
+## Listings
 
-## Collection
+Connect Google Business by signing in with Google, or Yelp with an API key, on the Integrations page. Then add each listing on the Reputation page. New reviews are fetched on a schedule.
 
-Background jobs poll and sync monitored profiles. Mentions are deduplicated by profile and external id, then stored with platform, kind, author, body, rating, sentiment, language, URL, raw provider data, and posted and fetched times.
+Only Google Business and Yelp are supported. Social networks are not watched.
 
-## Triage states
+## Reviews
 
-A mention can be `new`, `triaged`, `responded`, or `ignored`. Use the triage endpoint to record the decision instead of relying on an external chat message that cannot be audited.
+Each review is kept with its rating, text and link, and is judged positive, neutral or negative from its rating and wording. That is a help in sorting, not a verdict, so read the review before you act on it.
 
-```http
-POST /api/v1/reputation-mentions/{id}/triage
-Authorization: Bearer <token>
-```
+Mark a review as being looked at, answered or ignored. Answers are written on Google or Yelp, not here.
 
-## Alert rules
+## Alerts
 
-Rules can identify high-risk mentions by platform, rating, sentiment, or other configured conditions. The evaluation job creates alerts for matches. An acknowledgment endpoint records the team's decision:
+A rule watches one number over the last hour, day, 7 days or 30 days:
 
-```http
-POST /api/v1/reputation-alerts/{id}/decision
-Authorization: Bearer <token>
-```
+- negative reviews
+- negative reviews nobody has answered
+- all reviews
+- the average rating
 
-Sentiment is a prioritization signal, not a final judgment. Read the source content and context before responding.
+When it crosses your line, an alert is raised once and then stays quiet for a time you set.
