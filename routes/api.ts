@@ -31,9 +31,13 @@ route.post('/v1/workspaces/active', 'Actions/Api/V1/SwitchWorkspaceAction').midd
 // Turning an automation on freezes its steps as a version; the generated
 // update could mark one active with nothing published behind it.
 route.post('/v1/automations/{id}/publish', 'Actions/Api/V1/Automations/PublishAutomationAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.post('/v1/automation-dead-letters/{id}/replay', 'Actions/Api/V1/Automations/ReplayDeadLetterAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 route.get('/v1/automations/activity', 'Actions/Api/V1/Automations/AutomationActivityAction').middleware('auth').middleware('team')
 route.get('/v1/automations/{id}/qualifying', 'Actions/Api/V1/Automations/QualifyingContactsAction').middleware('auth').middleware('team')
 route.post('/v1/campaigns/{id}/dispatch', 'Actions/Api/V1/DispatchCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.post('/v1/campaigns/{id}/pause', 'Actions/Api/V1/Campaigns/PauseCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.post('/v1/campaigns/{id}/cancel', 'Actions/Api/V1/Campaigns/CancelCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.post('/v1/campaigns/{id}/retry', 'Actions/Api/V1/Campaigns/RetryCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/ai/generate', 'Actions/Api/V1/GenerateAiDraftAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
 route.post('/v1/ai-generations/{id}/decision', 'Actions/Api/V1/DecideAiDraftAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 
