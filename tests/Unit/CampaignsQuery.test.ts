@@ -15,22 +15,29 @@ import {
   CAMPAIGN_CHANNELS,
   CAMPAIGN_NAME_MAX,
   CAMPAIGN_SUBJECT_MAX,
+  campaignChanges,
   campaignPayload,
   CAMPAIGNS_ENDPOINT,
   CAMPAIGNS_PER_PAGE,
   campaignsUrl,
+  campaignTestUrl,
   campaignUrl,
   channelLabel,
   dispatchResultMessage,
   campaignActionUrl,
+  draftChanged,
   draftError,
+  EMPTY_FORM,
   EVERY_CONTACT_LABEL,
+  fromLocalInput,
   listErrorMessage,
   saveErrorMessage,
   statusLabel,
   toAudienceOptions,
+  toCampaignPreview,
   toCampaignView,
   toCampaignViews,
+  toLocalInput,
   toSenderOptions,
   verifiedSendersUrl,
 } from '../../resources/data/campaigns-query'
@@ -113,14 +120,18 @@ describe('a row on the list', () => {
 
   test('the date it shows is the sent date, then the scheduled one', () => {
     expect(toCampaignView({ id: 4, status: 'sent', sent_at: '2026-11-01T12:00:00Z', scheduled_at: '2026-10-30T12:00:00Z' }, [], 'en-US').whenLabel).toBe('Sent Nov 1, 2026')
-    expect(toCampaignView({ id: 4, status: 'scheduled', scheduled_at: '2026-12-01T12:00:00Z' }, [], 'en-US').whenLabel).toBe('Scheduled for Dec 1, 2026')
+    expect(toCampaignView({ id: 4, status: 'scheduled', scheduled_at: '2026-12-01T12:00:00Z' }, [], 'en-US').whenLabel).toMatch(/^Goes out Dec 1, 2026,? (at )?\d+:00/)
+    // A time on a draft is only a plan until somebody presses Schedule.
+    expect(toCampaignView({ id: 4, status: 'draft', scheduled_at: '2026-12-01T12:00:00Z' }, [], 'en-US').whenLabel).toStartWith('Planned for ')
   })
 
   test('Send is offered for a draft, and to go on with a paused campaign', () => {
     const sendable = ['draft', 'scheduled', 'sending', 'sent', 'paused', 'cancelled', 'failed'].filter(status => toCampaignView({ id: 5, status }).canSend)
     expect(sendable).toEqual(['draft', 'paused'])
     expect(toCampaignView({ id: 5, status: 'draft' })).toMatchObject({ sendLabel: 'Send', sendAnswer: 'Yes, send it' })
-    expect(toCampaignView({ id: 5, status: 'paused' })).toMatchObject({ sendLabel: 'Resume', sendAnswer: 'Yes, go on' })
+    expect(toCampaignView({ id: 5, status: 'paused', snapshot_at: '2026-11-01T12:00:00Z' })).toMatchObject({ sendLabel: 'Resume', sendAnswer: 'Yes, go on' })
+    // Paused before anybody was written to: there is nothing to go on with.
+    expect(toCampaignView({ id: 5, status: 'paused' }).sendLabel).toBe('Send')
     expect(toCampaignView({ id: 5, status: 'draft', scheduled_at: '2099-01-01T00:00:00Z' }).sendLabel).toBe('Schedule')
   })
 
@@ -136,6 +147,17 @@ describe('a row on the list', () => {
     for (const status of ['sent', 'cancelled', 'failed'])
       expect(toCampaignView({ id: 6, status })).toMatchObject({ canSend: false, canPause: false, canCancel: false })
     expect(toCampaignView({ id: 6, status: 'sending' })).toMatchObject({ canSend: false, canPause: true, canCancel: true })
+  })
+
+  test('it can be changed until it has gone to somebody', () => {
+    const at = '2026-11-01T12:00:00Z'
+    const allowed = (row: object) => { const { canEdit, canDelete, canTest } = toCampaignView({ id: 9, type: 'email', ...row }); return [canEdit, canDelete, canTest] }
+    expect(allowed({ status: 'draft' })).toEqual([true, true, true])
+    expect(allowed({ status: 'draft', type: 'sms' })).toEqual([true, true, false])
+    expect(allowed({ status: 'paused' })).toEqual([true, true, true])
+    expect(allowed({ status: 'cancelled' })).toEqual([false, true, false])
+    for (const row of [{ status: 'scheduled' }, { status: 'sending' }, { status: 'sent', snapshot_at: at }, { status: 'paused', snapshot_at: at }])
+      expect(allowed(row)).toEqual([false, false, false])
   })
 
   test('labels cover the unknown and the missing', () => {
@@ -216,6 +238,40 @@ describe('who an email comes from', () => {
     expect(toCampaignView({ id: 1, type: 'email', from_name: 'Maya', from_address: 'maya@example.com' }).fromLabel).toBe('Maya <maya@example.com>')
     expect(toCampaignView({ id: 1, type: 'email' }).fromLabel).toContain('Choose a sender')
     expect(toCampaignView({ id: 1, type: 'sms', from_address: 'maya@example.com' }).fromLabel).toBe('')
+  })
+})
+
+describe('changing one', () => {
+  const row = { id: 3, name: 'Sunday issue', type: 'email', status: 'draft', subject: 'Hi', text: 'Hello', segment_definition: { audienceId: 5 }, from_name: 'Maya', from_address: 'maya@example.com', reply_to: 'r@example.com', scheduled_at: '2099-01-01T10:30:00.000Z' }
+
+  test('opening and saving one without a change sends the same campaign back', () => {
+    const { draft } = toCampaignView(row)
+    expect(draftChanged(draft, draft)).toBe(false)
+    expect(campaignChanges(draft)).toEqual({ name: 'Sunday issue', type: 'email', subject: 'Hi', text: 'Hello', segment_definition: '{"audienceId":5}', from_name: 'Maya', from_address: 'maya@example.com', reply_to: 'r@example.com', scheduled_at: '2099-01-01T10:30:00.000Z' })
+  })
+
+  test('what was cleared is cleared, not left as it was', () => {
+    const { draft } = toCampaignView(row)
+    expect(campaignChanges({ ...draft, audienceId: 0, sender: null, sendAt: '' })).toMatchObject({ segment_definition: null, from_address: null, scheduled_at: null })
+    expect(draftChanged({ ...draft, sendAt: '' }, draft)).toBe(true)
+    expect(draftChanged({ ...EMPTY_FORM }, EMPTY_FORM)).toBe(false)
+  })
+
+  test('a time is read and shown on this device\'s clock', () => {
+    expect(fromLocalInput(toLocalInput('2026-12-01T09:05:00.000Z'))).toBe('2026-12-01T09:05:00.000Z')
+    expect(toLocalInput(null)).toBe('')
+    expect(fromLocalInput('soon')).toBeNull()
+    const draft = { name: 'Sunday issue', channel: 'sms', text: 'Hi' }
+    const now = new Date('2026-12-01T12:00:00Z')
+    expect(draftError({ ...draft, sendAt: toLocalInput('2026-12-01T11:00:00Z') }, now)).toContain('has passed')
+    expect(draftError({ ...draft, sendAt: toLocalInput('2026-12-01T13:00:00Z') }, now)).toBe('')
+  })
+
+  test('a preview says what is missing from it, or how many texts it takes', () => {
+    expect(campaignTestUrl(3)).toBe('/api/v1/campaigns/3/test')
+    expect(toCampaignPreview({ data: { type: 'email', html: '<p>Hi</p>', text: 'Hi', hasMailingAddress: true } })).toEqual({ html: '<p>Hi</p>', text: 'Hi', note: '' })
+    expect(toCampaignPreview({ data: { type: 'email', html: '<p>Hi</p>', hasMailingAddress: false } }).note).toContain('postal address')
+    expect(toCampaignPreview({ data: { type: 'sms', text: 'Hi', segments: 2 } }).note).toBe('2 texts for each person.')
   })
 })
 

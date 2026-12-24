@@ -11,15 +11,17 @@ export const statusOptions = CAMPAIGN_STATUSES
 /**
  * Campaigns, reading and writing through the application's own API.
  *
- * It lists campaigns from `GET /api/campaigns`, creates them as drafts, and
- * sends, pauses, resumes, cancels or retries them. Creating never sends.
- * Sending and cancelling are two presses each: the first says what will
- * happen, the second does it, because neither can be taken back.
+ * It lists campaigns from `GET /api/campaigns`, writes and changes drafts, and
+ * sends, schedules, pauses, resumes, cancels or retries them. Saving never
+ * sends. Sending, cancelling and deleting are two presses each: the first says
+ * what will happen, the second does it, because none can be taken back.
+ *
+ * Before it goes, a message can be started from a template or an AI draft,
+ * shown as its reader gets it, and emailed to whoever is writing it.
  *
  * A campaign that stopped says why, in the words the sender recorded.
  *
- * There are no open or click rates and no scheduling; `campaigns-query.ts`
- * records why.
+ * There are no open or click rates; `campaigns-query.ts` records why.
  *
  * Writes carry the CSRF token explicitly, read with `useCookie`, the
  * composable, since a client script may not reach for the DOM itself.
@@ -28,20 +30,32 @@ import {
   actionDoneMessage,
   actionErrorMessage,
   audiencesUrl,
+  CAMPAIGN_PREVIEW_ENDPOINT,
   campaignActionUrl,
+  campaignChanges,
   campaignPayload,
   CAMPAIGNS_ENDPOINT,
   CAMPAIGNS_PER_PAGE,
   campaignsUrl,
+  campaignTestUrl,
+  campaignUrl,
+  draftChanged,
   draftError,
+  EMPTY_FORM,
   listErrorMessage,
   saveErrorMessage,
   toAudienceOptions,
+  toCampaignPreview,
   toCampaignViews,
   toSenderOptions,
   verifiedSendersUrl,
 } from '../../data/campaigns-query'
-import type { AudienceOption, CampaignAction, CampaignView, SenderOption } from '../../data/campaigns-query'
+import { AI_GENERATE_ENDPOINT, aiDecisionUrl, aiDraftRequest, aiErrorMessage, aiPromptError, toAiDraft, toAiDrafts, waitingDraftsUrl } from '../../data/ai-query'
+import { startsUrl, toTemplateStarts } from '../../data/templates-query'
+import { holdNavigation, holdUnload } from '../../data/unsaved-work'
+import type { AiDecision, AiDraft } from '../../data/ai-query'
+import type { AudienceOption, CampaignAction, CampaignForm, CampaignPreview, CampaignView, SenderOption } from '../../data/campaigns-query'
+import type { TemplateStart } from '../../data/templates-query'
 
 const campaigns = state<CampaignView[]>([])
 const audiences = state<AudienceOption[]>([])
@@ -62,7 +76,7 @@ const busyId = state(0)
 const busyAction = state('')
 /* The campaign waiting for a second press, and what that press will do. */
 const confirmId = state(0)
-const confirmAction = state<CampaignAction>('dispatch')
+const confirmAction = state<CampaignAction | 'delete'>('dispatch')
 
 const addOpen = state(false)
 const addName = state('')
@@ -70,9 +84,26 @@ const addChannel = state('email')
 const addSubject = state('')
 const addText = state('')
 const addAudience = state(0)
-const addSender = state(0)
+/* The sender itself rather than its id: a draft keeps the one it was written with. */
+const addSender = state<CampaignForm['sender']>(null)
+const addSendAt = state('')
 const saving = state(false)
 const addError = state('')
+/* The campaign being changed, or 0 for a new one, and what the form held when it was opened. */
+const editId = state(0)
+const saved = state<CampaignForm>(EMPTY_FORM)
+const timezone = state('')
+
+const starts = state<TemplateStart[]>([])
+const preview = state<CampaignPreview | null>(null)
+const previewing = state(false)
+
+const aiOpen = state(false)
+const aiPrompt = state('')
+const aiDrafts = state<AiDraft[]>([])
+const aiBusy = state(false)
+const aiDeciding = state(0)
+const aiError = state('')
 
 const csrfToken = useCookie('X-CSRF-Token')
 
@@ -82,6 +113,13 @@ const nextBusy = derived(() => loading() && busySource() === 'next')
 const showEmpty = derived(() => !loading() && !errorText() && campaigns().length === 0)
 const showList = derived(() => !loading() && !errorText() && campaigns().length > 0)
 const isEmail = derived(() => addChannel() !== 'sms')
+const channelStarts = derived(() => starts().filter(start => start.channel === addChannel()))
+const senderIsGone = derived(() => !!addSender() && !fromSenders().some(item => item.address === addSender()?.address))
+const isDirty = derived(() => addOpen() && draftChanged(currentDraft(), saved()))
+
+function currentDraft() {
+  return { name: addName(), channel: addChannel(), subject: addSubject(), text: addText(), audienceId: addAudience(), sender: addSender(), sendAt: addSendAt() }
+}
 
 /* The picker is a convenience: a failure here leaves "every active contact"
  * as the only choice and rows naming an audience by its id, both true. */
@@ -94,15 +132,22 @@ async function loadAudiences() {
   catch {}
 }
 
-/* Verified senders for the From picker. With only one there is nothing to
- * choose, so it is chosen. */
+/* Templates to start from: a convenience, like the audiences. */
+async function loadStarts() {
+  try {
+    const response = await fetch(startsUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (response.ok)
+      starts.set(toTemplateStarts(await response.json()))
+  }
+  catch {}
+}
+
+/* Verified senders for the From picker. */
 async function loadSenders() {
   try {
     const response = await fetch(verifiedSendersUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (response.ok)
       fromSenders.set(toSenderOptions(await response.json()))
-    if (fromSenders().length === 1)
-      addSender.set(fromSenders()[0].id)
   }
   catch {}
 }
@@ -165,7 +210,7 @@ function writeHeaders() {
   }
 }
 
-function ask(id: CampaignView['id'], action: CampaignAction) {
+function ask(id: CampaignView['id'], action: CampaignAction | 'delete') {
   actionError.set('')
   actionNotice.set('')
   confirmAction.set(action)
@@ -207,53 +252,258 @@ async function act(id: CampaignView['id'], action: CampaignAction) {
   }
 }
 
-function toggleAdd() {
-  addOpen.update(value => !value)
+/* Email the campaign to whoever is signed in. */
+async function sendTest(id: CampaignView['id']) {
+  if (busyId())
+    return
+  busyId.set(id)
+  busyAction.set('test')
+  actionError.set('')
+  actionNotice.set('')
+  try {
+    const response = await fetch(campaignTestUrl(id), { method: 'POST', credentials: 'same-origin', headers: writeHeaders() })
+    const body = await response.json().catch(() => null)
+    if (response.ok)
+      actionNotice.set(`Sent a test to ${body?.sentTo}. Nobody else got it.`)
+    else
+      actionError.set(saveErrorMessage(response.status === 402 || response.status === 502 ? 422 : response.status, body?.error))
+  }
+  catch {
+    actionError.set('The test could not be sent. Check your connection and try again.')
+  }
+  finally {
+    busyId.set(0)
+    busyAction.set('')
+  }
+}
+
+async function deleteCampaign(id: CampaignView['id']) {
+  if (busyId())
+    return
+  busyId.set(id)
+  busyAction.set('delete')
+  try {
+    const response = await fetch(campaignUrl(id), { method: 'DELETE', credentials: 'same-origin', headers: writeHeaders() })
+    const body = await response.json().catch(() => null)
+    if (response.ok) {
+      actionNotice.set('Campaign deleted.')
+      if (editId() === id)
+        addOpen.set(false)
+      if (campaigns().length === 1 && page() > 1)
+        page.update(value => value - 1)
+    }
+    else {
+      actionError.set(saveErrorMessage(response.status, body?.error))
+    }
+    await load()
+  }
+  catch {
+    actionError.set('The campaign could not be deleted. Check your connection and try again.')
+  }
+  finally {
+    busyId.set(0)
+    busyAction.set('')
+  }
+}
+
+function openForm(id: number, form: CampaignForm) {
+  editId.set(id)
+  saved.set(form)
+  addName.set(form.name)
+  addChannel.set(form.channel)
+  addSubject.set(form.subject)
+  addText.set(form.text)
+  addAudience.set(form.audienceId)
+  addSender.set(form.sender)
+  addSendAt.set(form.sendAt)
   addError.set('')
+  actionNotice.set('')
+  actionError.set('')
+  preview.set(null)
+  aiOpen.set(false)
+  addOpen.set(true)
+}
+
+/* With only one sender there is nothing to choose, so it is chosen. */
+function startNew() {
+  const only = fromSenders().length === 1 ? fromSenders()[0] : null
+  openForm(0, { ...EMPTY_FORM, sender: only })
+}
+
+function edit(id: CampaignView['id']) {
+  const campaign = campaigns().find(item => item.id === id)
+  if (campaign)
+    openForm(id, campaign.draft)
+}
+
+function closeForm() {
+  addOpen.set(false)
 }
 
 function pickAudience(id: AudienceOption['id']) {
   addAudience.set(id)
 }
 
-function pickSender(id: SenderOption['id']) {
-  addSender.set(id)
+function pickSender(sender: SenderOption | null) {
+  addSender.set(sender)
 }
 
-async function addCampaign() {
-  const sender = fromSenders().find(item => item.id === addSender()) || null
-  const draft = { name: addName(), channel: addChannel(), subject: addSubject(), text: addText(), audienceId: addAudience(), sender }
+function clearSendAt() {
+  addSendAt.set('')
+}
+
+/* A template fills in its subject and message; the rest of the form stays. */
+function startFrom(id: TemplateStart['id']) {
+  const start = starts().find(item => item.id === id)
+  if (!start)
+    return
+  if (start.subject)
+    addSubject.set(start.subject)
+  addText.set(start.text)
+  preview.set(null)
+}
+
+async function showPreview() {
+  previewing.set(true)
+  addError.set('')
+  try {
+    const response = await fetch(CAMPAIGN_PREVIEW_ENDPOINT, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: writeHeaders(),
+      body: JSON.stringify({ type: addChannel(), text: addText() }),
+    })
+    const body = await response.json().catch(() => null)
+    if (response.ok)
+      preview.set(toCampaignPreview(body))
+    else
+      addError.set(saveErrorMessage(response.status, body?.error))
+  }
+  catch {
+    addError.set('The preview could not be made. Check your connection and try again.')
+  }
+  finally {
+    previewing.set(false)
+  }
+}
+
+function hidePreview() {
+  preview.set(null)
+}
+
+/* Drafts nobody decided on are shown again, so a reload loses none. */
+async function toggleAi() {
+  aiOpen.update(value => !value)
+  aiError.set('')
+  if (!aiOpen())
+    return
+  try {
+    const response = await fetch(waitingDraftsUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (response.ok)
+      aiDrafts.set(toAiDrafts(await response.json()))
+  }
+  catch {}
+}
+
+async function writeWithAi() {
+  const problem = aiPromptError(aiPrompt())
+  if (problem) {
+    aiError.set(problem)
+    return
+  }
+  aiBusy.set(true)
+  aiError.set('')
+  try {
+    const response = await fetch(AI_GENERATE_ENDPOINT, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { ...writeHeaders(), 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify(aiDraftRequest(aiPrompt(), currentDraft())),
+    })
+    const body = await response.json().catch(() => null)
+    const draft = response.ok ? toAiDraft(body?.data) : null
+    if (draft)
+      aiDrafts.update(drafts => [draft, ...drafts.filter(item => item.id !== draft.id)])
+    else
+      aiError.set(aiErrorMessage(response.status, body?.error))
+  }
+  catch {
+    aiError.set('The draft could not be written. Check your connection and try again.')
+  }
+  finally {
+    aiBusy.set(false)
+  }
+}
+
+/* The decision is recorded first: a draft is only used once somebody has said so. */
+async function decideDraft(id: AiDraft['id'], decision: AiDecision) {
+  if (aiDeciding())
+    return
+  aiDeciding.set(id)
+  aiError.set('')
+  try {
+    const response = await fetch(aiDecisionUrl(id), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: writeHeaders(),
+      body: JSON.stringify({ decision }),
+    })
+    const body = await response.json().catch(() => null)
+    if (!response.ok) {
+      aiError.set(aiErrorMessage(response.status, body?.error))
+      return
+    }
+    const draft = aiDrafts().find(item => item.id === id)
+    aiDrafts.update(drafts => drafts.filter(item => item.id !== id))
+    if (decision === 'approved' && draft) {
+      if (draft.subject && isEmail())
+        addSubject.set(draft.subject)
+      addText.set(draft.text)
+      preview.set(null)
+      aiOpen.set(false)
+    }
+  }
+  catch {
+    aiError.set('That could not be saved. Check your connection and try again.')
+  }
+  finally {
+    aiDeciding.set(0)
+  }
+}
+
+async function saveCampaign() {
+  const draft = currentDraft()
   const problem = draftError(draft)
   if (problem) {
     addError.set(problem)
     return
   }
 
+  const id = editId()
   saving.set(true)
   addError.set('')
   try {
-    const response = await fetch(CAMPAIGNS_ENDPOINT, {
-      method: 'POST',
+    const response = await fetch(id ? campaignUrl(id) : CAMPAIGNS_ENDPOINT, {
+      method: id ? 'PATCH' : 'POST',
       credentials: 'same-origin',
       headers: writeHeaders(),
-      body: JSON.stringify(campaignPayload(draft)),
+      body: JSON.stringify(id ? campaignChanges(draft) : campaignPayload(draft)),
     })
 
-    if (response.status === 201 || response.ok) {
-      addName.set('')
-      addChannel.set('email')
-      addSubject.set('')
-      addText.set('')
-      addAudience.set(0)
-      addSender.set(0)
+    if (response.ok) {
       addOpen.set(false)
-      status.set('')
-      page.set(1)
+      if (!id) {
+        /* A new one could be on another page or behind the filter. */
+        status.set('')
+        page.set(1)
+      }
       await load()
+      actionNotice.set('Saved. Nothing has been sent.')
       return
     }
 
-    addError.set(saveErrorMessage(response.status))
+    const body = await response.json().catch(() => null)
+    addError.set(saveErrorMessage(response.status, body?.error))
   }
   catch {
     addError.set('The campaign could not be saved. Check your connection and try again.')
@@ -263,10 +513,15 @@ async function addCampaign() {
   }
 }
 
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
+
 onMount(async () => {
   /* Audiences first, so the rows can name theirs on the first paint. */
   await loadAudiences()
   void loadSenders()
+  void loadStarts()
+  timezone.set(Intl.DateTimeFormat().resolvedOptions().timeZone || '')
   void load()
 })
 </script>
@@ -279,17 +534,17 @@ onMount(async () => {
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Write it once, send it to the right people.</h1>
         <p class="mt-2 max-w-2xl text-fg-muted text-sm">Email and SMS campaigns for this workspace. A campaign is saved as a draft and goes nowhere until you send it, and every recipient is checked for consent first.</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex gap-2 shrink-0">
         <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New campaign</button>
+        <button type="button" @click="startNew()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New campaign</button>
       </div>
     </header>
 
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-campaign-title">
-      <h2 id="add-campaign-title" class="font-bold text-sm">Write a campaign</h2>
+      <h2 id="add-campaign-title" class="font-bold text-sm">{{ editId() ? 'Change this campaign' : 'Write a campaign' }}</h2>
       <p class="mt-1 text-fg-muted text-xs">It is saved as a draft. Email is only delivered from an address at a verified sending domain.</p>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_3fr] mt-4">
         <label class="block font-bold text-xs">
@@ -309,10 +564,62 @@ onMount(async () => {
           <input x-model.trim="addSubject" type="text" autocomplete="off" maxlength="255" class="mt-1 field" placeholder="What the inbox shows">
         </label>
       </div>
+      <fieldset :if="channelStarts().length > 0" class="mt-3">
+        <legend class="font-bold text-xs">Start from a template</legend>
+        <p class="mt-1 text-fg-muted text-xs">It replaces the subject and message below.</p>
+        <div class="flex flex-wrap gap-2 mt-2">
+          <template :for="start in channelStarts()" :key="start.id">
+            <button type="button" @click="startFrom(start.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">{{ start.name }}</button>
+          </template>
+        </div>
+      </fieldset>
       <label class="block mt-3 font-bold text-xs">
         Message
-        <textarea x-model="addText" rows="5" class="mt-1 field" placeholder="What the campaign says"></textarea>
+        <textarea x-model="addText" rows="9" class="mt-1 field" placeholder="What the campaign says"></textarea>
       </label>
+      <p :if="saved().hasTemplate" class="mt-2 font-bold text-xs">This campaign was given its own HTML through the API. That is what an email shows; the message here is its plain-text version.</p>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button type="button" @click="toggleAi()" :aria-expanded="aiOpen()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Draft with AI</button>
+        <button type="button" @click="showPreview()" :disabled="previewing()" :aria-busy="previewing()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+          <span :show="!previewing()">Preview</span>
+          <span :show="previewing()" style="display:none">Rendering...</span>
+        </button>
+      </div>
+
+      <section :if="aiOpen()" class="mt-3 p-4 bg-surface-sunken border border-line rounded-control" aria-labelledby="ai-title">
+        <h3 id="ai-title" class="font-bold text-sm">Draft with AI</h3>
+        <p class="mt-1 text-fg-muted text-xs">You decide whether a draft is used. Check any facts in it: it only knows what you write here.</p>
+        <label class="block mt-3 font-bold text-xs">
+          What should it say, and to whom?
+          <textarea x-model="aiPrompt" rows="3" maxlength="8000" class="mt-1 field" placeholder="A short note to regular readers about Thursday's late opening, 6 to 9pm, with a reason to come early"></textarea>
+        </label>
+        <p :if="aiError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ aiError() }}</p>
+        <button type="button" @click="writeWithAi()" :disabled="aiBusy()" :aria-busy="aiBusy()" class="mt-3 px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+          <span :show="!aiBusy()">Write a draft</span>
+          <span :show="aiBusy()" style="display:none">Writing, this can take a minute...</span>
+        </button>
+        <template :for="draft in aiDrafts()" :key="draft.id">
+          <article class="mt-4 p-4 bg-panel border border-line rounded-control">
+            <p :if="draft.subject" class="font-bold text-sm">{{ draft.subject }}</p>
+            <p class="mt-1 text-sm whitespace-pre-line">{{ draft.text }}</p>
+            <div class="flex flex-wrap gap-2 mt-3">
+              <button type="button" @click="decideDraft(draft.id, 'approved')" :disabled="aiDeciding() !== 0" :aria-busy="aiDeciding() !== 0" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Use this draft</button>
+              <button type="button" @click="decideDraft(draft.id, 'rejected')" :disabled="aiDeciding() !== 0" :aria-busy="aiDeciding() !== 0" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Discard</button>
+            </div>
+          </article>
+        </template>
+      </section>
+
+      <section :if="preview()" class="mt-3 p-4 bg-surface-sunken border border-line rounded-control" aria-labelledby="preview-title">
+        <div class="flex items-center justify-between gap-3">
+          <h3 id="preview-title" class="font-bold text-sm">Preview</h3>
+          <button type="button" @click="hidePreview()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Hide</button>
+        </div>
+        <p :if="isEmail()" class="mt-2 font-bold text-sm">{{ addSubject() || 'No subject yet' }}</p>
+        <iframe :if="preview()?.html" title="How the email looks" sandbox="" :srcdoc="preview()?.html" class="mt-2 h-96 w-full bg-white border border-line rounded-control"></iframe>
+        <p :if="!preview()?.html" class="mt-2 text-sm whitespace-pre-line">{{ preview()?.text }}</p>
+        <p :if="preview()?.note" class="mt-2 text-fg-muted text-xs">{{ preview()?.note }}</p>
+      </section>
       <fieldset class="mt-3">
         <legend class="font-bold text-xs">Send to</legend>
         <div class="flex flex-wrap gap-2 mt-2">
@@ -325,20 +632,31 @@ onMount(async () => {
       <fieldset :if="isEmail()" class="mt-3">
         <legend class="font-bold text-xs">From</legend>
         <div class="flex flex-wrap gap-2 mt-2">
-          <button type="button" @click="pickSender(0)" :aria-pressed="addSender() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">Choose later</button>
+          <button type="button" @click="pickSender(null)" :aria-pressed="!addSender()" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="!addSender() ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">Choose later</button>
           <template :for="sender in fromSenders()" :key="sender.id">
-            <button type="button" @click="pickSender(sender.id)" :aria-pressed="addSender() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
+            <button type="button" @click="pickSender(sender)" :aria-pressed="addSender()?.address === sender.address" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender()?.address === sender.address ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
           </template>
         </div>
+        <p :if="senderIsGone()" class="mt-2 font-bold text-xs">This campaign is from {{ addSender()?.address }}, which is no longer a verified sender. Pick another before you send it.</p>
         <p :if="fromSenders().length === 0" class="mt-2 text-fg-muted text-xs">No verified senders yet, so this can be saved but not sent. Verify a domain on the Domains page, then add a sender on the Senders page.</p>
       </fieldset>
+      <div class="mt-3">
+        <label class="block font-bold text-xs">
+          Send at, or leave empty to send when you press Send
+          <input x-model="addSendAt" type="datetime-local" class="mt-1 max-w-xs field">
+        </label>
+        <div class="flex flex-wrap items-center gap-3 mt-2">
+          <p :if="timezone()" class="m-0 text-fg-muted text-xs">In this device's time zone, {{ timezone() }}. Saving does not schedule it: press Schedule in the list when it is ready.</p>
+          <button :if="addSendAt()" type="button" @click="clearSendAt()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Clear the time</button>
+        </div>
+      </div>
       <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
       <div class="flex gap-2 mt-4">
-        <button type="button" @click="addCampaign()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+        <button type="button" @click="saveCampaign()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!saving()">Save draft</span>
           <span :show="saving()" style="display:none">Saving...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Cancel</button>
+        <button type="button" @click="closeForm()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Cancel</button>
       </div>
     </section>
 
@@ -379,12 +697,12 @@ onMount(async () => {
       <div :if="showEmpty()" class="p-10 text-center">
         <span aria-hidden="true" class="inline-block h-7 w-7 text-fg-muted i-hugeicons-megaphone-02"></span>
         <p class="mt-3 font-bold">No campaigns match this view.</p>
-        <p class="mt-1 text-fg-muted text-sm">Clear the status filter to see every campaign, or write the first one.</p>
+        <p class="mt-1 text-fg-muted text-sm">Write the first one with New campaign, or clear the status filter if one is on.</p>
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
         <template :for="campaign in campaigns()" :key="campaign.id">
-          <article class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between p-5">
+          <article class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ campaign.name }}</h3>
               <p class="mt-0.5 text-fg-muted text-xs">{{ campaign.channelLabel }}, {{ campaign.statusLabel }}. {{ campaign.whenLabel }}.<span :if="campaign.progressLabel"> {{ campaign.progressLabel }}.</span></p>
@@ -398,6 +716,11 @@ onMount(async () => {
                 <span :show="!(busyId() === campaign.id && busyAction() === 'dispatch')">{{ campaign.sendLabel }}</span>
                 <span :show="busyId() === campaign.id && busyAction() === 'dispatch'" style="display:none">Sending...</span>
               </button>
+              <button :if="campaign.canEdit" type="button" @click="edit(campaign.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Edit</button>
+              <button :if="campaign.canTest" type="button" @click="sendTest(campaign.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'test'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                <span :show="!(busyId() === campaign.id && busyAction() === 'test')">Send me a test</span>
+                <span :show="busyId() === campaign.id && busyAction() === 'test'" style="display:none">Sending a test...</span>
+              </button>
               <button :if="campaign.canRetry" type="button" @click="act(campaign.id, 'retry')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'retry'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
                 <span :show="!(busyId() === campaign.id && busyAction() === 'retry')">Retry failed</span>
                 <span :show="busyId() === campaign.id && busyAction() === 'retry'" style="display:none">Retrying...</span>
@@ -406,10 +729,21 @@ onMount(async () => {
                 <span :show="!(busyId() === campaign.id && busyAction() === 'pause')">Pause</span>
                 <span :show="busyId() === campaign.id && busyAction() === 'pause'" style="display:none">Pausing...</span>
               </button>
-              <button :if="campaign.canCancel" type="button" @click="ask(campaign.id, 'cancel')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'cancel'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+              <button :if="campaign.canCancel && !campaign.canDelete" type="button" @click="ask(campaign.id, 'cancel')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'cancel'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
                 <span :show="!(busyId() === campaign.id && busyAction() === 'cancel')">Cancel campaign</span>
                 <span :show="busyId() === campaign.id && busyAction() === 'cancel'" style="display:none">Cancelling...</span>
               </button>
+              <button :if="campaign.canDelete" type="button" @click="ask(campaign.id, 'delete')" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'delete'" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Delete</button>
+            </div>
+            <div :if="confirmId() === campaign.id && confirmAction() === 'delete'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm deleting">
+              <p class="m-0 font-bold text-xs">Delete this campaign for good?</p>
+              <div class="flex gap-2">
+                <button type="button" @click="deleteCampaign(campaign.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === campaign.id && busyAction() === 'delete'" class="px-4 min-h-11 font-bold text-danger text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">
+                  <span :show="!(busyId() === campaign.id && busyAction() === 'delete')">Yes, delete it</span>
+                  <span :show="busyId() === campaign.id && busyAction() === 'delete'" style="display:none">Deleting...</span>
+                </button>
+                <button type="button" @click="dismissConfirm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Keep it</button>
+              </div>
             </div>
             <div :if="confirmId() === campaign.id && confirmAction() === 'dispatch'" class="flex flex-col gap-2 shrink-0" role="group" aria-label="Confirm send">
               <p class="m-0 font-bold text-xs">{{ campaign.sendQuestion }}</p>

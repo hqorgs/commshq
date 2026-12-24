@@ -6,9 +6,10 @@
  * suppression per recipient before anything leaves. Pausing, cancelling and
  * retrying are actions beside it: `status` cannot be written directly.
  *
- * The CRUD is generated from `app/Models/Campaign.ts`, which keeps the
- * framework model's `/api/campaigns`. That is why this endpoint has no `v1`
- * segment while the actions do.
+ * Listing and creating are generated from `app/Models/Campaign.ts`, which
+ * keeps the framework model's `/api/campaigns`. Changing and deleting one are
+ * the app's own, at the same address, and only for a campaign nobody has been
+ * sent.
  *
  * ## What the page does not show
  *
@@ -16,9 +17,10 @@
  * measures them, and showing them would show zeroes that read as results. How
  * many it goes to and how many have gone are the sender's own counts.
  *
- * No scheduling either. The dispatch action honours `scheduled_at`, but the
- * page would have to settle which timezone a typed time is in, and a send at
- * the wrong hour is not something to get approximately right.
+ * ## Times
+ *
+ * A time is typed and shown in the timezone of the device it is on, which the
+ * form names beside the field, and stored as the moment it stands for.
  */
 import { formatSeen } from './contacts-query'
 import { SENDERS_ENDPOINT, SENDERS_PER_PAGE } from './sending-query'
@@ -110,6 +112,14 @@ export type CampaignAction = 'dispatch' | 'pause' | 'cancel' | 'retry'
 
 export function campaignActionUrl(id: number, action: CampaignAction): string {
   return `${CAMPAIGN_DISPATCH_PREFIX}/${Math.trunc(Number(id))}/${action}`
+}
+
+/** Where a message is rendered as its reader will get it, saved or not. */
+export const CAMPAIGN_PREVIEW_ENDPOINT = `${CAMPAIGN_DISPATCH_PREFIX}/preview`
+
+/** Emails a saved campaign to whoever asks. */
+export function campaignTestUrl(id: number): string {
+  return `${CAMPAIGN_DISPATCH_PREFIX}/${Math.trunc(Number(id))}/test`
 }
 
 export function audiencesUrl(): string {
@@ -216,10 +226,14 @@ export interface CampaignRow {
   sent_count?: number | null
   subject?: string | null
   text?: string | null
+  template?: string | null
   segment_definition?: unknown
   from_name?: string | null
   from_address?: string | null
+  reply_to?: string | null
   scheduled_at?: string | null
+  /** When its recipients were written down: from then on it cannot be changed. */
+  snapshot_at?: string | null
   sent_at?: string | null
   updated_at?: string | null
 }
@@ -248,6 +262,52 @@ export interface CampaignView {
   canPause: boolean
   canCancel: boolean
   canRetry: boolean
+  /** Nobody has been sent it, so its words can still change. */
+  canEdit: boolean
+  canDelete: boolean
+  canTest: boolean
+  /** What the form holds when this campaign is opened in it. */
+  draft: CampaignForm
+}
+
+/** A campaign as the form edits it. */
+export interface CampaignForm {
+  name: string
+  channel: string
+  subject: string
+  text: string
+  audienceId: number
+  /** The sender on the campaign, kept even when it is no longer one of the choices. */
+  sender: { name: string, address: string, replyTo: string } | null
+  /** `YYYY-MM-DDTHH:mm` on this device's clock, or '' to send when Send is pressed. */
+  sendAt: string
+  /** Written as HTML through the API, which this form does not show. */
+  hasTemplate: boolean
+}
+
+export const EMPTY_FORM: CampaignForm = { name: '', channel: 'email', subject: '', text: '', audienceId: 0, sender: null, sendAt: '', hasTemplate: false }
+
+/** A stored moment as a `datetime-local` field holds it, on this device's clock. */
+export function toLocalInput(value?: string | null): string {
+  const at = value ? new Date(value) : null
+  if (!at || Number.isNaN(at.getTime()))
+    return ''
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
+/** The moment a `datetime-local` value stands for on this device's clock, or null. */
+export function fromLocalInput(value?: string | null): string | null {
+  const at = value ? new Date(value) : null
+  return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null
+}
+
+/** A date with its time: a scheduled send is about the hour. */
+export function formatMoment(value?: string | null, locale?: string): string {
+  const at = value ? new Date(value) : null
+  if (!at || Number.isNaN(at.getTime()))
+    return '-'
+  return at.toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 const SUMMARY_MAX = 120
@@ -264,7 +324,7 @@ function whenLabelOf(row: CampaignRow, locale?: string): string {
   if (row.sent_at)
     return `Sent ${formatSeen(row.sent_at, locale)}`
   if (row.scheduled_at)
-    return `Scheduled for ${formatSeen(row.scheduled_at, locale)}`
+    return `${row.status === 'scheduled' ? 'Goes out' : 'Planned for'} ${formatMoment(row.scheduled_at, locale)}`
   return `Last changed ${formatSeen(row.updated_at, locale)}`
 }
 
@@ -290,7 +350,11 @@ export function toCampaignView(row: CampaignRow, audiences: AudienceOption[] = [
   const audience = audienceId ? audiences.find(item => item.id === audienceId) : undefined
 
   const audienceLabel = audienceId ? (audience ? audience.name : `Audience ${audienceId}`) : EVERY_CONTACT_LABEL
-  const later = status !== 'paused' && !!row.scheduled_at && new Date(row.scheduled_at).getTime() > Date.now()
+  const unsent = !row.snapshot_at
+  const editable = unsent && ['draft', 'paused'].includes(status)
+  // One paused before it went out is scheduled again, not resumed.
+  const resumes = status === 'paused' && !unsent
+  const later = !resumes && !!row.scheduled_at && new Date(row.scheduled_at).getTime() > Date.now()
 
   return {
     id: row.id,
@@ -307,13 +371,28 @@ export function toCampaignView(row: CampaignRow, audiences: AudienceOption[] = [
     whenLabel: whenLabelOf(row, locale),
     progressLabel: progressLabelOf(row, status),
     canSend: (DISPATCHABLE_STATUSES as readonly string[]).includes(status),
-    sendLabel: status === 'paused' ? 'Resume' : later ? 'Schedule' : 'Send',
-    sendQuestion: status === 'paused' ? `Go on sending to: ${audienceLabel}?` : later ? `Send to ${audienceLabel} on ${formatSeen(row.scheduled_at, locale)}?` : `Send now to: ${audienceLabel}?`,
-    sendAnswer: status === 'paused' ? 'Yes, go on' : later ? 'Yes, schedule it' : 'Yes, send it',
+    sendLabel: resumes ? 'Resume' : later ? 'Schedule' : 'Send',
+    sendQuestion: resumes ? `Go on sending to: ${audienceLabel}?` : later ? `Send to ${audienceLabel} on ${formatMoment(row.scheduled_at, locale)}?` : `Send now to: ${audienceLabel}?`,
+    sendAnswer: resumes ? 'Yes, go on' : later ? 'Yes, schedule it' : 'Yes, send it',
     canPause: (PAUSABLE_STATUSES as readonly string[]).includes(status),
     canCancel: (CANCELLABLE_STATUSES as readonly string[]).includes(status),
     // Only when the sender said some of it did not arrive.
     canRetry: (RETRYABLE_STATUSES as readonly string[]).includes(status) && /could (?:not )?be delivered/.test(row.status_reason || ''),
+    canEdit: editable,
+    canDelete: unsent && (editable || status === 'cancelled'),
+    canTest: editable && row.type !== 'sms',
+    draft: {
+      name: row.name || '',
+      channel: row.type === 'sms' ? 'sms' : 'email',
+      subject: row.subject || '',
+      text: row.text || '',
+      audienceId: audienceId ?? 0,
+      sender: (row.from_address || '').trim()
+        ? { name: (row.from_name || '').trim(), address: String(row.from_address).trim(), replyTo: (row.reply_to || '').trim() }
+        : null,
+      sendAt: toLocalInput(row.scheduled_at),
+      hasTemplate: !!(row.template || '').trim(),
+    },
   }
 }
 
@@ -330,10 +409,12 @@ export interface CampaignDraft {
   audienceId?: string | number
   /** The sender picked for an email, or none when it is to be chosen later. */
   sender?: { name: string, address: string, replyTo?: string } | null
+  /** `YYYY-MM-DDTHH:mm` on this device's clock, or '' to send when Send is pressed. */
+  sendAt?: string
 }
 
 /** Why a draft cannot be saved, against the limits the model declares. */
-export function draftError(draft: CampaignDraft): string {
+export function draftError(draft: CampaignDraft, now: Date = new Date()): string {
   const name = (draft.name ?? '').trim()
   const subject = (draft.subject ?? '').trim()
   const text = (draft.text ?? '').trim()
@@ -347,6 +428,13 @@ export function draftError(draft: CampaignDraft): string {
     return `A subject line can be at most ${CAMPAIGN_SUBJECT_MAX} characters.`
   if (!text)
     return 'A campaign needs a message to send.'
+  if (draft.sendAt) {
+    const at = fromLocalInput(draft.sendAt)
+    if (!at)
+      return 'That is not a date and time.'
+    if (new Date(at) <= now)
+      return 'That time has passed. Pick a later one, or clear it to send when you press Send.'
+  }
   return ''
 }
 
@@ -359,6 +447,7 @@ export interface CampaignPayload {
   from_name?: string
   from_address?: string
   reply_to?: string
+  scheduled_at?: string
 }
 
 /**
@@ -394,7 +483,38 @@ export function campaignPayload(draft: CampaignDraft): CampaignPayload {
   const audienceId = Number(draft.audienceId)
   if (Number.isInteger(audienceId) && audienceId > 0)
     payload.segment_definition = JSON.stringify({ audienceId })
+  const at = fromLocalInput(draft.sendAt)
+  if (at)
+    payload.scheduled_at = at
   return payload
+}
+
+/** The body for saving over a campaign: everything the form holds, so what was cleared is cleared. */
+export function campaignChanges(draft: CampaignDraft): Record<string, unknown> {
+  return { subject: null, from_name: null, from_address: null, reply_to: null, segment_definition: null, scheduled_at: null, ...campaignPayload(draft) }
+}
+
+/** Whether the form holds something its last save, or an empty form, does not. */
+export function draftChanged(draft: CampaignDraft, saved: CampaignForm): boolean {
+  const held = (form: CampaignDraft): string => JSON.stringify([form.name?.trim() ?? '', form.channel ?? 'email', form.subject?.trim() ?? '', form.text?.trim() ?? '', Number(form.audienceId) || 0, form.sender?.address ?? '', form.sendAt ?? ''])
+  return held(draft) !== held(saved)
+}
+
+/** What a preview answers with. */
+export interface CampaignPreview {
+  html: string
+  text: string
+  /** Said under it: how many texts it takes, or what is missing from it. */
+  note: string
+}
+
+export function toCampaignPreview(body: { data?: { type?: string, html?: string, text?: string, segments?: number, hasMailingAddress?: boolean } } | null | undefined): CampaignPreview {
+  const data = body?.data ?? {}
+  const segments = Math.max(1, Number(data.segments) || 1)
+  const note = data.type === 'sms'
+    ? `${segments} ${segments === 1 ? 'text' : 'texts'} for each person.`
+    : data.hasMailingAddress ? '' : 'Your postal address goes in the footer. Add it on the Settings page before you send.'
+  return { html: data.html ?? '', text: data.text ?? '', note }
 }
 
 /** What the dispatch action answered with, in words. */
@@ -421,7 +541,9 @@ export function listErrorMessage(status: number): string {
 }
 
 /** What to tell someone when a save or a status change failed. */
-export function saveErrorMessage(status: number): string {
+export function saveErrorMessage(status: number, reason?: unknown): string {
+  if ((status === 422 || status === 409) && typeof reason === 'string' && reason.trim())
+    return `${reason.trim().replace(/\.$/, '')}.`
   if (status === 422)
     return 'That campaign was rejected as invalid. Check the name, the subject and the message.'
   if (status === 404)
