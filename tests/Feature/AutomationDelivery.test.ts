@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { refreshDatabase } from '@stacksjs/testing/database'
 import ProcessAutomationRun, { HOLD_DAYS, MAX_SEND_ATTEMPTS } from '../../app/Jobs/ProcessAutomationRun'
 import { sqlRun } from '../../app/Support/sqlRun'
-import { addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, used, verifyDomain } from '../support/workspace'
+import { addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, used, verifyDomain, SETUP_TIMEOUT } from '../support/workspace'
 
 let server: FakeMailServer
 let twilio: FakeTwilio
@@ -19,7 +19,7 @@ beforeAll(async () => {
   await refreshDatabase()
   server = fakeMailServer()
   twilio = fakeTwilio()
-})
+}, SETUP_TIMEOUT)
 
 afterAll(() => {
   server.restore()

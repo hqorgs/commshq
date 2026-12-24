@@ -7,6 +7,9 @@ import { mail } from '@stacksjs/email'
 import { normalizedRecipient } from '../../app/Support/deliveryPolicy'
 import { sqlRun } from '../../app/Support/sqlRun'
 
+/** Milliseconds a suite's setup may take. It replays every migration, which on a busy machine outlasts the usual five seconds. */
+export const SETUP_TIMEOUT = 60_000
+
 export const now = (offsetMs = 0): string => new Date(Date.now() + offsetMs).toISOString()
 
 export async function insert(table: string, values: Record<string, unknown>): Promise<number> {

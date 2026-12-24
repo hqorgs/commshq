@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { refreshDatabase } from '@stacksjs/testing/database'
 import { sqlRun } from '../../app/Support/sqlRun'
 import { person } from '../support/people'
-import { addContact, insert, makeTeam, now, one, setAllowance, verifyDomain } from '../support/workspace'
+import { addContact, insert, makeTeam, now, one, setAllowance, verifyDomain, SETUP_TIMEOUT } from '../support/workspace'
 
 let teamId: number
 let owner: Person
@@ -19,7 +19,7 @@ async function makeCampaign(values: Record<string, unknown> = {}): Promise<numbe
 
 beforeAll(async () => {
   await refreshDatabase()
-})
+}, SETUP_TIMEOUT)
 
 beforeEach(async () => {
   teamId = await makeTeam()

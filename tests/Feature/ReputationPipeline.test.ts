@@ -21,6 +21,7 @@ import MonitoredProfile from '../../app/Models/MonitoredProfile'
 import ReputationAlert from '../../app/Models/ReputationAlert'
 import ReputationAlertRule from '../../app/Models/ReputationAlertRule'
 import ReputationMention from '../../app/Models/ReputationMention'
+import { SETUP_TIMEOUT } from '../support/workspace'
 
 const stamp = Date.now()
 const realFetch = globalThis.fetch
@@ -94,7 +95,7 @@ beforeAll(async () => {
     externalId: `suite-biz-${stamp}`, status: 'active', pollIntervalMinutes: 30,
     nextPollAt: now, consecutiveFailures: 0,
   } as any)).id)
-})
+}, SETUP_TIMEOUT)
 
 /**
  * Every table this suite writes to, children before the team and user they

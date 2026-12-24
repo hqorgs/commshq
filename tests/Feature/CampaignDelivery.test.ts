@@ -9,7 +9,7 @@ import DispatchCampaign from '../../app/Jobs/DispatchCampaign'
 import DispatchDueCampaigns from '../../app/Jobs/DispatchDueCampaigns'
 import { claimDelivery, findCampaign, moveCampaign, requeueFailed } from '../../app/Support/campaignDelivery'
 import { sqlRun } from '../../app/Support/sqlRun'
-import { addConsent, addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, used, verifyDomain } from '../support/workspace'
+import { addConsent, addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, used, verifyDomain, SETUP_TIMEOUT } from '../support/workspace'
 
 let server: FakeMailServer
 let twilio: FakeTwilio
@@ -32,7 +32,7 @@ beforeAll(async () => {
   server = fakeMailServer()
   twilio = fakeTwilio()
   ;(DispatchCampaign as any).dispatch = async () => { handed++ }
-})
+}, SETUP_TIMEOUT)
 
 afterAll(() => {
   server.restore()
