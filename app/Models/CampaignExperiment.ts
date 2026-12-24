@@ -1,6 +1,7 @@
 import { defineModel } from '@stacksjs/orm'
 import { schema } from '@stacksjs/validation'
 
+/** Read-only until something acts on it: a setting that is saved and does nothing is a promise nobody keeps. */
 export default defineModel({
   name: 'CampaignExperiment',
   table: 'campaign_experiments',
@@ -10,7 +11,7 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useApi: { prefix: 'v1', uri: 'campaign-experiments', routes: ['index', 'store', 'show', 'update'], middleware: ['auth', 'team'] },
+    useApi: { prefix: 'v1', uri: 'campaign-experiments', routes: ['index', 'show'], middleware: ['auth', 'team'] },
   },
   attributes: {
     kind: { required: true, fillable: true, validation: { rule: schema.enum(['subject', 'sender', 'content', 'send_time']) }, factory: () => 'subject' },

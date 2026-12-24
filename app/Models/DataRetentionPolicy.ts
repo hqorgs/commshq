@@ -1,6 +1,7 @@
 import { defineModel } from '@stacksjs/orm'
 import { schema } from '@stacksjs/validation'
 
+/** Read-only until something acts on it: a setting that is saved and does nothing is a promise nobody keeps. */
 export default defineModel({
   name: 'DataRetentionPolicy',
   table: 'data_retention_policies',
@@ -9,7 +10,7 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useApi: { prefix: 'v1', uri: 'data-retention-policies', routes: ['index', 'store', 'show', 'update'], middleware: ['auth', 'team'] },
+    useApi: { prefix: 'v1', uri: 'data-retention-policies', routes: ['index', 'show'], middleware: ['auth', 'team'] },
   },
   attributes: {
     kind: { required: true, fillable: true, validation: { rule: schema.enum(['contacts', 'events', 'deliveries', 'analytics', 'audit', 'integrations']) }, factory: () => 'events' },
