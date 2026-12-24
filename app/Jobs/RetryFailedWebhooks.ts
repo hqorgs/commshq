@@ -1,12 +1,17 @@
-import { Job } from '@stacksjs/queue'
-import WebhookEvent from '../Models/WebhookEvent'
+import { job, Job } from '@stacksjs/queue'
+import { buryDeadWebhookEvents, strandedWebhookEvents } from '../Support/webhookQueue'
 
 export default new Job({
-  name: 'RetryFailedWebhooks', description: 'Requeues recoverable verified webhook events', queue: 'scheduler', tries: 3, backoff: [30, 120],
+  name: 'RetryFailedWebhooks',
+  description: 'Queues verified webhook events that were never picked up, or whose worker died or gave up',
+  queue: 'scheduler',
+  tries: 3,
+  backoff: [30, 120],
   async handle() {
-    const events = await WebhookEvent.where('status', 'failed').where('attempts', '<', 5).limit(100).get()
+    const buried = await buryDeadWebhookEvents()
+    const events = await strandedWebhookEvents()
     for (const event of events)
-      await ProcessWebhookEvent.dispatch({ eventId: event.id, teamId: Number(event.team_id) })
-    return { queued: events.length }
+      await job('ProcessWebhookEvent', event).onQueue('integrations').dispatch()
+    return { queued: events.length, buried }
   },
 })

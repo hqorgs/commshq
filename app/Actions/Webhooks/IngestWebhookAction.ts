@@ -1,5 +1,7 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
+import { log } from '@stacksjs/logging'
+import { isUniqueViolation } from '@stacksjs/orm'
 import { job } from '@stacksjs/queue'
 import { response } from '@stacksjs/router'
 import { verifyTwilioWebhook } from '@stacksjs/sms'
@@ -90,24 +92,41 @@ export default new Action({
     const providerEventId = eventId(provider, request.headers, payload)
     if (!providerEventId) return response.json({ error: 'Provider event id is required' }, 422)
 
-    const existing = await WebhookEvent.where('provider', provider).where('providerEventId', providerEventId).first()
+    // Per endpoint, since an id is only unique to whoever sent it.
+    const existing = await WebhookEvent.where('webhook_endpoint_id', endpoint.id).where('providerEventId', providerEventId).first()
     if (existing) return accepted(provider, payload, true)
 
-    const stored = await WebhookEvent.forceCreate({
-      team_id: Number(endpoint.team_id),
-      webhook_endpoint_id: endpoint.id,
-      provider,
-      providerEventId,
-      type: eventType(provider, request.headers, payload),
-      status: 'received',
-      payload: JSON.stringify(payload),
-      signatureVerified: true,
-      attempts: 0,
-    })
+    let stored: { id: number }
+    try {
+      stored = await WebhookEvent.forceCreate({
+        team_id: Number(endpoint.team_id),
+        webhook_endpoint_id: endpoint.id,
+        provider,
+        providerEventId,
+        type: eventType(provider, request.headers, payload),
+        status: 'received',
+        payload: JSON.stringify(payload),
+        signatureVerified: true,
+        attempts: 0,
+      }) as { id: number }
+    }
+    catch (error) {
+      // Two deliveries of one event at the same moment: the other is stored.
+      if (isUniqueViolation(error)) return accepted(provider, payload, true)
+      throw error
+    }
 
-    await job('ProcessWebhookEvent', { eventId: stored.id, teamId: Number(endpoint.team_id) })
-      .onQueue('integrations')
-      .dispatch()
+    try {
+      await job('ProcessWebhookEvent', { eventId: Number(stored.id), teamId: Number(endpoint.team_id) })
+        .onQueue('integrations')
+        .dispatch()
+    }
+    catch (error) {
+      // It is stored, so it is accepted: RetryFailedWebhooks queues what was
+      // received and never picked up. Failing here would have the provider send
+      // it again, only to be told it is a duplicate.
+      log.error(`[webhook] event ${stored.id} is stored but could not be queued: ${error instanceof Error ? error.message : String(error)}`)
+    }
 
     return accepted(provider, payload, false)
   },

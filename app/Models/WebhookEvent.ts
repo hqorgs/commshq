@@ -3,7 +3,8 @@ import { schema } from '@stacksjs/validation'
 
 export default defineModel({
   name: 'WebhookEvent', table: 'webhook_events', belongsTo: ['Team', 'WebhookEndpoint'],
-  indexes: [{ name: 'webhook_events_provider_unique', columns: ['provider', 'provider_event_id'], unique: true }],
+  // Per endpoint: two workspaces' stores may each send an event numbered 1.
+  indexes: [{ name: 'webhook_events_endpoint_unique', columns: ['webhook_endpoint_id', 'provider_event_id'], unique: true }],
   traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'webhook-events', routes: ['index', 'show'], middleware: ['auth', 'team'] } },
   attributes: {
     provider: { required: true, fillable: false, validation: { rule: schema.string().max(60) }, factory: () => 'generic' },

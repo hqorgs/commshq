@@ -21796,17 +21796,17 @@
         ],
         "indexes": [
           {
-            "name": "webhook_events_provider_unique",
+            "name": "webhook_events_uuid_unique",
             "columns": [
-              "provider",
-              "provider_event_id"
+              "uuid"
             ],
             "type": "unique"
           },
           {
-            "name": "webhook_events_uuid_unique",
+            "name": "webhook_events_endpoint_unique",
             "columns": [
-              "uuid"
+              "webhook_endpoint_id",
+              "provider_event_id"
             ],
             "type": "unique"
           }
@@ -25697,7 +25697,7 @@
       }
     ]
   },
-  "hash": "d9c584179caeb677766b98db4081287fb5bf7891900e11b2c26a9b207e08b5e1",
+  "hash": "868fdc0de70d882db35c4326657ccb73410a86d2e08d10e80b9d180897bf65da",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:32:30.511Z"
+  "updatedAt": "2026-12-24T04:42:51.507Z"
 }
