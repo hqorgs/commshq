@@ -206,11 +206,26 @@ export function createCommsHqDesktopAgent(options: CommsHqDesktopAgentOptions) {
         if (usageRes.status === 401)
           return json({ connected: true, authError: true, activeProfileId: conn.id, profiles: list.profiles, error: 'CommsHQ read key is invalid or revoked.' }, 401)
 
+        // Only a server that has no summary at all is shown without one. Any other
+        // failure is reported: figures that could not be read are not zeros.
+        const failed = !usageRes.ok ? usageRes : (!summaryRes.ok && summaryRes.status !== 404 ? summaryRes : null)
+        if (failed) {
+          return json({
+            connected: true,
+            url: conn.url,
+            appName: conn.name,
+            activeProfileId: conn.id,
+            profiles: list.profiles,
+            error: `CommsHQ could not answer (HTTP ${failed.status}).`,
+          }, 502)
+        }
+
         const usage = Array.isArray(usageRes.body) ? usageRes.body : (usageRes.body?.meters ?? [])
         const summarySupported = summaryRes.ok && typeof summaryRes.body?.sent === 'number'
         const summary = summarySupported
           ? summaryRes.body
           : {
+              workspace: null,
               sent: 0,
               delivered: 0,
               bounced: 0,

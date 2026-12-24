@@ -45,7 +45,7 @@ const errorMessage = state('')
 const connectFlow = state<DesktopConnectFlow | null>(null)
 let pollTimer: ReturnType<typeof useInterval> | null = null
 
-const updateStatus = state<DesktopUpdateStatus>({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+const updateStatus = state<DesktopUpdateStatus>({ state: 'idle', currentVersion: '', selfUpdating: true })
 
 const REFRESH_OPTIONS = [
   { value: '15', label: 'Every 15 seconds' },
@@ -140,10 +140,13 @@ async function checkForUpdate() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'check' }),
     })
-    if (res.ok)
-      updateStatus.set(await res.json())
+    if (!res.ok)
+      throw new Error(`HTTP ${res.status}`)
+    updateStatus.set(await res.json())
   }
-  catch { /* ignore */ }
+  catch {
+    updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not check for updates.' })
+  }
 }
 
 async function installUpdate() {
@@ -154,10 +157,13 @@ async function installUpdate() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'install', acknowledge: true }),
     })
-    if (res.ok)
-      updateStatus.set(await res.json())
+    if (!res.ok)
+      throw new Error(`HTTP ${res.status}`)
+    updateStatus.set(await res.json())
   }
-  catch { /* ignore */ }
+  catch {
+    updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not install the update.' })
+  }
 }
 
 async function relaunchApp() {
@@ -579,7 +585,7 @@ onDestroy(() => {
 
         <SettingsGroup>
           <SettingsRow label="Web Dashboard" description="Open CommsHQ in your default browser." setting="web-dashboard">
-            <Button appearance="mac" @click="openExternal(hostUrl() + '/dashboard')">Open…</Button>
+            <Button appearance="mac" @click="openExternal(hostUrl() + '/dashboard/commshq')">Open…</Button>
           </SettingsRow>
           <SettingsRow label="Copy Diagnostics" description="Copy version and host summary." setting="copy-diagnostics">
             <Button appearance="mac" @click="copyText(`CommsHQ ${appVersion()} (${hostUrl()})`).then(() => showNotice('Copied diagnostics.'))">Copy</Button>
