@@ -9,6 +9,9 @@
 import { describe, expect, test } from 'bun:test'
 import {
   canEditWorkspace,
+  MAILING_ADDRESS_MAX as SERVER_ADDRESS_MAX,
+  MAILING_ADDRESS_MIN as SERVER_ADDRESS_MIN,
+  normalizeMailingAddress,
   normalizeWorkspaceDescription,
   normalizeWorkspaceName,
   WORKSPACE_DESCRIPTION_MAX as SERVER_DESCRIPTION_MAX,
@@ -17,6 +20,8 @@ import {
 } from '../../app/Support/workspaceSettings'
 import {
   isChanged,
+  MAILING_ADDRESS_MAX,
+  MAILING_ADDRESS_MIN,
   SETTINGS_ENDPOINT,
   settingsDraftError,
   settingsLoadError,
@@ -50,15 +55,27 @@ describe('what the server accepts', () => {
     expect(normalizeWorkspaceDescription(42)).toBeUndefined()
   })
 
+  test('a postal address keeps its lines, and both sides tidy it alike', () => {
+    expect(normalizeMailingAddress(' Sunday Paper Co. \r\n\n 1 Main St \n Reno, NV ')).toBe('Sunday Paper Co.\n1 Main St\nReno, NV')
+    expect(normalizeMailingAddress('  \n ')).toBeNull()
+    expect(normalizeMailingAddress(undefined)).toBeNull()
+    for (const value of ['Reno', 'a'.repeat(SERVER_ADDRESS_MAX + 1), 'bell\u0007 street, Reno', 42])
+      expect(normalizeMailingAddress(value)).toBeUndefined()
+    for (const value of [' 1 Main St \n\n Reno ', '', 'Reno'])
+      expect(settingsPayload({ name: 'Fine', mailingAddress: value }).mailingAddress).toBe(normalizeMailingAddress(value) ?? value)
+    expect(settingsDraftError({ name: 'Fine', mailingAddress: 'Reno' })).toContain('incomplete')
+    expect(settingsDraftError({ name: 'Fine', mailingAddress: '' })).toBe('')
+  })
+
   test('only owners and admins change them', () => {
     expect(['owner', 'Admin', 'member', 'viewer', null].map(role => canEditWorkspace(role))).toEqual([true, true, false, false, false])
   })
 
-  test('the update acts on the caller\'s own workspace and reads two fields', async () => {
+  test('the update acts on the caller\'s own workspace and reads three fields', async () => {
     const update = await source('app/Actions/Api/V1/UpdateWorkspaceSettingsAction.ts')
     expect(update).toContain('const teamId = membership.teamId')
     expect(update).not.toContain('getParam(')
-    expect(update.match(/request\.get\(/g) ?? []).toHaveLength(2)
+    expect(update.match(/request\.get\(/g) ?? []).toHaveLength(3)
     expect(update).toContain('canEditWorkspace(membership.role)')
     const routes = await source('routes/api.ts')
     expect(routes).toContain("route.patch('/v1/workspace/settings', 'Actions/Api/V1/UpdateWorkspaceSettingsAction').middleware('auth').middleware('team')")
@@ -75,14 +92,14 @@ describe('a renamed workspace is still the owner\'s', () => {
 
 describe('the page', () => {
   test('its limits are the server\'s', () => {
-    expect([WORKSPACE_NAME_MIN, WORKSPACE_NAME_MAX, WORKSPACE_DESCRIPTION_MAX]).toEqual([SERVER_NAME_MIN, SERVER_NAME_MAX, SERVER_DESCRIPTION_MAX])
+    expect([WORKSPACE_NAME_MIN, WORKSPACE_NAME_MAX, WORKSPACE_DESCRIPTION_MAX, MAILING_ADDRESS_MIN, MAILING_ADDRESS_MAX]).toEqual([SERVER_NAME_MIN, SERVER_NAME_MAX, SERVER_DESCRIPTION_MAX, SERVER_ADDRESS_MIN, SERVER_ADDRESS_MAX])
     expect(SETTINGS_ENDPOINT).toBe('/api/v1/workspace/settings')
   })
 
   test('it shows what was read, and edits only when told it may', () => {
-    expect(toSettingsView({ data: { name: ' CommsHQ ', description: 'Owner workspace.', created_at: '2026-10-20T13:41:52.649Z', canEdit: true } }, 'en-US')).toEqual({ name: 'CommsHQ', description: 'Owner workspace.', canEdit: true, createdLabel: 'Workspace created Oct 20, 2026.' })
+    expect(toSettingsView({ data: { name: ' CommsHQ ', description: 'Owner workspace.', mailingAddress: ' PO Box 1, Berlin ', created_at: '2026-10-20T13:41:52.649Z', canEdit: true } }, 'en-US')).toEqual({ name: 'CommsHQ', description: 'Owner workspace.', mailingAddress: 'PO Box 1, Berlin', canEdit: true, createdLabel: 'Workspace created Oct 20, 2026.' })
     expect(toSettingsView({ data: { name: 'CommsHQ', canEdit: 'yes' as never } }).canEdit).toBe(false)
-    expect(toSettingsView(null)).toEqual({ name: '', description: '', canEdit: false, createdLabel: '' })
+    expect(toSettingsView(null)).toEqual({ name: '', description: '', mailingAddress: '', canEdit: false, createdLabel: '' })
   })
 
   test('the form refuses what the endpoint would', () => {
@@ -95,10 +112,11 @@ describe('the page', () => {
   })
 
   test('Save has something to do only when a field changed', () => {
-    const saved = { name: 'CommsHQ', description: 'Owner workspace.' }
+    const saved = { name: 'CommsHQ', description: 'Owner workspace.', mailingAddress: '' }
     expect(isChanged({ name: ' CommsHQ ', description: 'Owner workspace.' }, saved)).toBe(false)
     expect(isChanged({ name: 'Sunday Paper Co.', description: 'Owner workspace.' }, saved)).toBe(true)
     expect(isChanged({ name: 'CommsHQ', description: '' }, saved)).toBe(true)
+    expect(isChanged({ ...saved, mailingAddress: '1 Main St, Reno' }, saved)).toBe(true)
   })
 
   test('each failure names what happened', () => {

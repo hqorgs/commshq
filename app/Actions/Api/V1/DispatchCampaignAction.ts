@@ -6,7 +6,7 @@ import { response } from '@stacksjs/router'
 import { countAudience, moveCampaign } from '../../../Support/campaignDelivery'
 import { auditCampaign, campaignCaller } from '../../../Support/campaignRequest'
 import { quotaReason, remainingAllowance } from '../../../Support/emailDelivery'
-import { marketingSender } from '../../../Support/marketingMail'
+import { marketingSender, NEEDS_MAILING_ADDRESS } from '../../../Support/marketingMail'
 
 const DISPATCHABLE = ['draft', 'scheduled', 'paused']
 
@@ -20,8 +20,11 @@ async function sendProblem(campaign: CampaignRecord): Promise<string | null> {
     return 'This campaign has no subject line'
   if (!campaign.fromAddress)
     return 'Choose who this campaign is from. Add a sender at a verified domain on the Sending page first'
-  if (!await marketingSender(campaign.teamId, campaign.fromAddress))
+  const sender = await marketingSender(campaign.teamId, campaign.fromAddress)
+  if (!sender)
     return `The domain of ${campaign.fromAddress} is not verified, so nothing can be sent from it. Verify it on the Sending page`
+  if (!sender.mailingAddress)
+    return NEEDS_MAILING_ADDRESS
   return null
 }
 

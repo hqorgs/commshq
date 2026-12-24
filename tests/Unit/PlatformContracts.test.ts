@@ -11,6 +11,9 @@ describe('tenant model contracts', () => {
     expect(modelFiles.length).toBeGreaterThanOrEqual(59)
 
     for (const file of modelFiles) {
+      // The workspace itself: it is scoped by its own id, through its members.
+      if (basename(file) === 'Team.ts')
+        continue
       const source = await Bun.file(file).text()
       expect(source, `${basename(file)} must belong to Team`).toMatch(/belongsTo:\s*\[[^\]]*['"]Team['"]/s)
       expect(source, `${basename(file)} must protect API routes`).toContain("middleware: ['auth', 'team']")

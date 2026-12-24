@@ -4,18 +4,19 @@ import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
 import AuditEvent from '../../../Models/AuditEvent'
 import { activeTeam } from '../../../Support/activeTeam'
-import { canEditWorkspace, normalizeWorkspaceDescription, normalizeWorkspaceName } from '../../../Support/workspaceSettings'
+import { canEditWorkspace, normalizeMailingAddress, normalizeWorkspaceDescription, normalizeWorkspaceName } from '../../../Support/workspaceSettings'
 
 /**
- * Rename the caller's workspace or change its description.
+ * Change the caller's workspace: its name, description, and the postal address
+ * at the foot of its marketing email.
  *
  * The team is the caller's active one, never one named in the request, so
- * there is no id to point at someone else's workspace. Only the two fields
- * are read; status and member count are not settable from here.
+ * there is no id to point at someone else's workspace. Only the three
+ * fields are read; status and member count are not settable from here.
  */
 export default new Action({
   name: 'Update Workspace Settings',
-  description: 'Changes the active workspace name and description',
+  description: 'Changes the active workspace name, description and postal address',
   method: 'PATCH',
 
   async handle(request: RequestInstance) {
@@ -30,12 +31,15 @@ export default new Action({
     const description = normalizeWorkspaceDescription(request.get('description'))
     if (description === undefined) return response.json({ error: 'description must be 280 characters or fewer' }, 422)
 
+    const mailingAddress = normalizeMailingAddress(request.get('mailingAddress'))
+    if (mailingAddress === undefined) return response.json({ error: 'mailingAddress must be a full postal address of 10 to 300 characters' }, 422)
+
     const teamId = membership.teamId
     const before = await db.selectFrom('teams' as any).select(['name'] as any).where('id' as any, '=', teamId).executeTakeFirst() as { name: string } | undefined
     if (!before) return response.json({ error: 'Workspace not found' }, 404)
 
     const now = new Date().toISOString()
-    await db.updateTable('teams' as any).set({ name, description, updated_at: now } as any).where('id' as any, '=', teamId).execute()
+    await db.updateTable('teams' as any).set({ name, description, mailing_address: mailingAddress, updated_at: now } as any).where('id' as any, '=', teamId).execute()
 
     await AuditEvent.forceCreate({
       team_id: teamId,
@@ -47,6 +51,6 @@ export default new Action({
       occurredAt: now,
     })
 
-    return response.json({ data: { id: teamId, name, description: description ?? '', canEdit: true } })
+    return response.json({ data: { id: teamId, name, description: description ?? '', mailingAddress: mailingAddress ?? '', canEdit: true } })
   },
 })

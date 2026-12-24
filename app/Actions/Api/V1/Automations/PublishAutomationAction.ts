@@ -7,6 +7,7 @@ import AuditEvent from '../../../../Models/AuditEvent'
 import { activeTeam } from '../../../../Support/activeTeam'
 import { canonicalGraph, graphChecksum, readRunnableGraph, TRIGGER_TYPES, triggerType } from '../../../../Support/automationGraph'
 import { enrollContacts, latestVersion, qualifyingContacts, verifiedSender } from '../../../../Support/automationRunner'
+import { marketingSender, NEEDS_MAILING_ADDRESS } from '../../../../Support/marketingMail'
 import { canEditWorkspace } from '../../../../Support/workspaceSettings'
 
 /**
@@ -60,8 +61,12 @@ export default new Action({
     const { graph, error } = readRunnableGraph(automation.graph)
     if (!graph) return response.json({ error }, 422)
     // An automation of texts and waits sends no email, so it needs no sender.
-    if (graph.senderIdentityId && !await verifiedSender(teamId, graph.senderIdentityId))
-      return response.json({ error: 'The sender must be a verified sender at a verified domain' }, 422)
+    if (graph.senderIdentityId) {
+      const identity = await verifiedSender(teamId, graph.senderIdentityId)
+      const sender = identity ? await marketingSender(teamId, identity.address) : null
+      if (!sender) return response.json({ error: 'The sender must be a verified sender at a verified domain' }, 422)
+      if (!sender.mailingAddress) return response.json({ error: NEEDS_MAILING_ADDRESS }, 422)
+    }
 
     const canonical = canonicalGraph(graph, trigger)
     const checksum = graphChecksum(canonical)

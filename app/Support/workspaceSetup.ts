@@ -13,7 +13,7 @@ import { db } from '@stacksjs/database'
  * delivered until a domain is verified, a sender needs that domain, and a
  * campaign needs someone to send to.
  */
-export const SETUP_STEPS = ['contacts', 'audience', 'domain', 'sender', 'campaign', 'sent', 'form', 'teammate'] as const
+export const SETUP_STEPS = ['contacts', 'audience', 'domain', 'sender', 'address', 'campaign', 'sent', 'form', 'teammate'] as const
 
 export type SetupStep = typeof SETUP_STEPS[number]
 
@@ -29,12 +29,13 @@ async function has(table: string, teamId: number, filters: Filter[] = [], atLeas
 }
 
 export async function workspaceSetup(teamId: number): Promise<Record<SetupStep, boolean>> {
-  const [contacts, audience, domain, sender, campaign, sent, form, teammate] = await Promise.all([
+  const [contacts, audience, domain, sender, address, campaign, sent, form, teammate] = await Promise.all([
     has('contacts', teamId),
     has('audiences', teamId),
     // Verified, not merely added: a pending domain delivers nothing.
     has('sender_domains', teamId, [['status', '=', 'verified']]),
     has('sender_identities', teamId, [['channel', '=', 'email'], ['status', '=', 'verified']]),
+    db.selectFrom('teams' as any).select(['mailing_address'] as any).where('id' as any, '=', teamId).executeTakeFirst().then(team => Boolean((team as { mailing_address?: unknown } | undefined)?.mailing_address)),
     has('campaigns', teamId),
     has('campaigns', teamId, [['status', 'in', ['sending', 'sent']]]),
     // Active, since only an active form accepts a signup.
@@ -42,5 +43,5 @@ export async function workspaceSetup(teamId: number): Promise<Record<SetupStep, 
     // A second active member; the first is whoever is asking.
     has('team_members', teamId, [['status', '=', 'active']], 2),
   ])
-  return { contacts, audience, domain, sender, campaign, sent, form, teammate }
+  return { contacts, audience, domain, sender, address, campaign, sent, form, teammate }
 }

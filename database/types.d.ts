@@ -2914,6 +2914,7 @@ declare module '@stacksjs/database' {
       updated_at: string | null
       name: string
       description: string
+      mailing_address: string
       member_count: number
       status: string
     }

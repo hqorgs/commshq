@@ -20310,6 +20310,15 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "mailing_address",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 300
           }
         ],
         "indexes": [
@@ -25685,7 +25694,7 @@
       }
     ]
   },
-  "hash": "aee5014b3b43c9364beb1a7d5207422980ee3faf5be58e7a9e8975d4815ac20b",
+  "hash": "3ca92ddb6bc6df4a6dc9ba59eb6fc7d62375f80e30e17baebe86e51ed2da8b41",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T04:10:59.770Z"
+  "updatedAt": "2026-12-24T04:24:37.883Z"
 }

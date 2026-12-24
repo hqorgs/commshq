@@ -12,7 +12,7 @@ import { canEditWorkspace } from '../../../Support/workspaceSettings'
  */
 export default new Action({
   name: 'Show Workspace Settings',
-  description: 'Returns the active workspace name and description',
+  description: 'Returns the active workspace name, description and postal address',
   method: 'GET',
 
   async handle(request: RequestInstance) {
@@ -20,9 +20,9 @@ export default new Action({
     if (!membership) return response.json({ error: 'Active team required' }, 403)
 
     const team = await db.selectFrom('teams' as any)
-      .select(['id', 'name', 'description', 'created_at'] as any)
+      .select(['id', 'name', 'description', 'mailing_address', 'created_at'] as any)
       .where('id' as any, '=', membership.teamId)
-      .executeTakeFirst() as { id: number, name: string, description: string | null, created_at: string | null } | undefined
+      .executeTakeFirst() as { id: number, name: string, description: string | null, mailing_address: string | null, created_at: string | null } | undefined
     if (!team) return response.json({ error: 'Workspace not found' }, 404)
 
     return response.json({
@@ -30,6 +30,7 @@ export default new Action({
         id: Number(team.id),
         name: String(team.name || ''),
         description: team.description ? String(team.description) : '',
+        mailingAddress: team.mailing_address ? String(team.mailing_address) : '',
         created_at: team.created_at ?? null,
         canEdit: canEditWorkspace(membership.role),
       },

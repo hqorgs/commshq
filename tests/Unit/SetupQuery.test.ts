@@ -49,22 +49,22 @@ describe('the steps', () => {
 describe('what the page shows', () => {
   test('a new workspace has nothing done, and the first step is next', () => {
     const view = toSetupView({ data: { steps: NONE } })
-    expect(view).toMatchObject({ doneCount: 0, total: 8, complete: false, summary: '0 of 8 steps done.', percent: 0 })
-    expect(view.steps.map(step => step.stateLabel)).toEqual(['Next', 'To do', 'To do', 'To do', 'To do', 'To do', 'To do', 'To do'])
+    expect(view).toMatchObject({ doneCount: 0, total: 9, complete: false, summary: '0 of 9 steps done.', percent: 0 })
+    expect(view.steps.map(step => step.stateLabel)).toEqual(['Next', 'To do', 'To do', 'To do', 'To do', 'To do', 'To do', 'To do', 'To do'])
     expect(view.steps[0]).toMatchObject({ number: 1, key: 'contacts', next: true, done: false })
   })
 
   test('next is the first step not done, even when later ones are', () => {
     const view = toSetupView({ data: { steps: { ...NONE, contacts: true, audience: true, campaign: true } } })
-    expect(view.summary).toBe('3 of 8 steps done.')
-    expect(view.percent).toBe(38)
-    expect(view.steps.map(step => step.stateLabel)).toEqual(['Done', 'Done', 'Next', 'To do', 'Done', 'To do', 'To do', 'To do'])
+    expect(view.summary).toBe('3 of 9 steps done.')
+    expect(view.percent).toBe(33)
+    expect(view.steps.map(step => step.stateLabel)).toEqual(['Done', 'Done', 'Next', 'To do', 'To do', 'Done', 'To do', 'To do', 'To do'])
     expect(view.steps.filter(step => step.next).map(step => step.key)).toEqual(['domain'])
   })
 
   test('a finished workspace says so and marks nothing as next', () => {
     const view = toSetupView({ data: { steps: ALL } })
-    expect(view).toMatchObject({ doneCount: 8, complete: true, summary: 'All 8 steps are done.', percent: 100 })
+    expect(view).toMatchObject({ doneCount: 9, complete: true, summary: 'All 9 steps are done.', percent: 100 })
     expect(view.steps.some(step => step.next)).toBe(false)
   })
 

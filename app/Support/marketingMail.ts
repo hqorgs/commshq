@@ -17,6 +17,8 @@ import { sqlRun } from './sqlRun'
 export interface MarketingSender {
   domainId: number
   domain: string
+  /** Where the workspace is, for the foot of its email. Null until it has said. */
+  mailingAddress: string | null
   signing?: { domain: string, privateKey: string }
 }
 
@@ -26,15 +28,18 @@ export async function marketingSender(teamId: number, address: string): Promise<
   if (!domain)
     return null
   const row = (await sqlRun(
-    'SELECT d.id, k.dkim_verified_at FROM sender_domains d LEFT JOIN sender_domain_keys k ON k.sender_domain_id = d.id WHERE d.team_id = ? AND d.domain = ? AND d.status = ? LIMIT 1',
+    'SELECT d.id, t.mailing_address, k.dkim_verified_at FROM sender_domains d JOIN teams t ON t.id = d.team_id LEFT JOIN sender_domain_keys k ON k.sender_domain_id = d.id WHERE d.team_id = ? AND d.domain = ? AND d.status = ? LIMIT 1',
     [teamId, domain, 'verified'],
   ))[0]
   if (!row)
     return null
   const domainId = Number(row.id)
   const privateKey = row.dkim_verified_at && canSignOutbound() ? await sqlAppStore.domainPrivateKey(domainId) : null
-  return { domainId, domain, ...(privateKey ? { signing: { domain, privateKey } } : {}) }
+  return { domainId, domain, mailingAddress: row.mailing_address ? String(row.mailing_address) : null, ...(privateKey ? { signing: { domain, privateKey } } : {}) }
 }
+
+/** Said when marketing email is asked for before the workspace has an address to put in it. */
+export const NEEDS_MAILING_ADDRESS = 'Marketing email has to say where it comes from. Add your postal address on the Settings page first'
 
 export interface MarketingMessage {
   /** The public id of the row that records this send. */

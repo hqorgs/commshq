@@ -138,7 +138,7 @@ async function sendEmail(teamId: number, contact: { id: number, email: string },
 
   const token = createPublicToken({ teamId, contactId: contact.id, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
   const message = withCartLink(messageHtml(step.config.body), step.config.body, cartUrl)
-  const body = withUnsubscribe(message.html, message.text, publicUrl(`/unsubscribe/${token}`))
+  const body = withUnsubscribe(message.html, message.text, publicUrl(`/unsubscribe/${token}`), sender.mailingAddress)
   const result = await sendMarketingMail({
     sendId,
     from: { name: identity.name || identity.address, address: identity.address },

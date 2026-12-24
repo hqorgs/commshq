@@ -32,6 +32,7 @@ export const SETUP_STEPS = [
   { key: 'audience', title: 'Create an audience', detail: 'A named group of contacts, such as the readers of one newsletter. A campaign is sent to one.', href: `${DASHBOARD}/segments`, action: 'Open Segments' },
   { key: 'domain', title: 'Verify a sending domain', detail: 'Publish one DNS record to prove you control the domain your email comes from. Email is not delivered until one is verified.', href: `${DASHBOARD}/domains`, action: 'Open Domains' },
   { key: 'sender', title: 'Add a sender', detail: 'The name and address people see in their inbox, at your verified domain.', href: `${DASHBOARD}/senders`, action: 'Open Senders' },
+  { key: 'address', title: 'Add your postal address', detail: 'Marketing email has to say where it comes from. Yours goes at the foot of each one.', href: `${DASHBOARD}/settings`, action: 'Open Settings' },
   { key: 'campaign', title: 'Write a campaign', detail: 'An email or SMS, saved as a draft until you send it.', href: `${DASHBOARD}/campaigns`, action: 'Open Campaigns' },
   { key: 'sent', title: 'Send a campaign', detail: 'Send a draft to an audience. Each recipient is checked for consent first.', href: `${DASHBOARD}/campaigns`, action: 'Open Campaigns' },
   { key: 'form', title: 'Activate a signup form', detail: 'A form your site posts signups to. It records consent for each contact it creates.', href: `${DASHBOARD}/forms`, action: 'Open Forms' },

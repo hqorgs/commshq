@@ -6,10 +6,10 @@
  * defaults and an AI publishing policy, with a Save button that saved
  * nothing. None of those is stored for a workspace.
  *
- * What a workspace does have is a name and a short description. The name is
- * what the command center greets people with and what an invitation says
- * they are joining, and until now nobody could change it. This page reads
- * and writes those two fields through `/api/v1/workspace/settings`.
+ * What a workspace does have is a name, a short description, and the postal
+ * address its marketing email carries. The name is what the command center
+ * greets people with and what an invitation says they are joining. This page
+ * reads and writes those three fields through `/api/v1/workspace/settings`.
  *
  * ## What the page does not show
  *
@@ -27,11 +27,14 @@ export const SETTINGS_ENDPOINT = '/api/v1/workspace/settings'
 export const WORKSPACE_NAME_MIN = 2
 export const WORKSPACE_NAME_MAX = 80
 export const WORKSPACE_DESCRIPTION_MAX = 280
+export const MAILING_ADDRESS_MIN = 10
+export const MAILING_ADDRESS_MAX = 300
 
 export interface SettingsRow {
   id?: number | null
   name?: string | null
   description?: string | null
+  mailingAddress?: string | null
   created_at?: string | null
   canEdit?: boolean | null
 }
@@ -39,6 +42,7 @@ export interface SettingsRow {
 export interface SettingsView {
   name: string
   description: string
+  mailingAddress: string
   canEdit: boolean
   createdLabel: string
 }
@@ -49,6 +53,7 @@ export function toSettingsView(body: { data?: SettingsRow | null } | null | unde
   return {
     name: (row.name || '').trim(),
     description: (row.description || '').trim(),
+    mailingAddress: (row.mailingAddress || '').trim(),
     canEdit: row.canEdit === true,
     createdLabel: created === '-' ? '' : `Workspace created ${created}.`,
   }
@@ -57,32 +62,44 @@ export function toSettingsView(body: { data?: SettingsRow | null } | null | unde
 export interface SettingsDraft {
   name?: string
   description?: string
+  mailingAddress?: string
+}
+
+/** An address as the server stores it: lines trimmed, blank ones dropped. */
+function tidyAddress(value: string | undefined): string {
+  return (value ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n')
 }
 
 /** Why a draft cannot be saved, by the rules the server applies. */
 export function settingsDraftError(draft: SettingsDraft): string {
   const name = (draft.name ?? '').trim().replace(/ {2,}/g, ' ')
   const description = (draft.description ?? '').trim()
+  const address = tidyAddress(draft.mailingAddress)
   if (name.length < WORKSPACE_NAME_MIN)
     return `A workspace name needs at least ${WORKSPACE_NAME_MIN} characters.`
   if (name.length > WORKSPACE_NAME_MAX)
     return `A workspace name can be at most ${WORKSPACE_NAME_MAX} characters.`
   if (description.length > WORKSPACE_DESCRIPTION_MAX)
     return `A description can be at most ${WORKSPACE_DESCRIPTION_MAX} characters.`
+  if (address && address.length < MAILING_ADDRESS_MIN)
+    return 'That postal address looks incomplete. Give the street, city and country, or a PO box.'
+  if (address.length > MAILING_ADDRESS_MAX)
+    return `A postal address can be at most ${MAILING_ADDRESS_MAX} characters.`
   return ''
 }
 
-export function settingsPayload(draft: SettingsDraft): { name: string, description: string } {
+export function settingsPayload(draft: SettingsDraft): { name: string, description: string, mailingAddress: string } {
   return {
     name: (draft.name ?? '').trim().replace(/ {2,}/g, ' '),
     description: (draft.description ?? '').trim(),
+    mailingAddress: tidyAddress(draft.mailingAddress),
   }
 }
 
 /** Whether the form differs from what was last read, so Save has something to do. */
-export function isChanged(draft: SettingsDraft, saved: { name: string, description: string }): boolean {
+export function isChanged(draft: SettingsDraft, saved: { name: string, description: string, mailingAddress: string }): boolean {
   const payload = settingsPayload(draft)
-  return payload.name !== saved.name || payload.description !== saved.description
+  return payload.name !== saved.name || payload.description !== saved.description || payload.mailingAddress !== saved.mailingAddress
 }
 
 /** What to tell someone when the settings could not be read. */
@@ -101,7 +118,7 @@ export function settingsLoadError(status: number): string {
 /** What to tell someone when a save was refused. */
 export function settingsSaveError(status: number): string {
   if (status === 422)
-    return 'Those settings were rejected. Check the length of the name and the description.'
+    return 'Those settings were rejected. Check the length of each field.'
   if (status === 403)
     return 'Only a workspace owner or admin can change these settings.'
   if (status === 401)

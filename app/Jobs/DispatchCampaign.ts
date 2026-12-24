@@ -31,9 +31,9 @@ interface DispatchCampaignPayload {
 type Result = 'sent' | 'suppressed' | 'failed' | 'deferred' | 'no-allowance'
 
 /** A message and its way out, for one person. */
-function emailFor(campaign: CampaignRecord, contactId: number): { html: string, text: string, headers: Record<string, string> } {
+function emailFor(campaign: CampaignRecord, contactId: number, mailingAddress: string | null): { html: string, text: string, headers: Record<string, string> } {
   const token = createPublicToken({ teamId: campaign.teamId, contactId, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
-  return withUnsubscribe(campaign.template || messageHtml(campaign.text), campaign.text, publicUrl(`/unsubscribe/${token}`))
+  return withUnsubscribe(campaign.template || messageHtml(campaign.text), campaign.text, publicUrl(`/unsubscribe/${token}`), mailingAddress)
 }
 
 /**
@@ -87,7 +87,7 @@ async function deliver(campaign: CampaignRecord, recipient: Recipient, sender: M
       error = result.error
   }
   else {
-    const body = emailFor(campaign, recipient.contactId)
+    const body = emailFor(campaign, recipient.contactId, sender?.mailingAddress ?? null)
     const result = await sendMarketingMail({
       sendId: claim.uuid,
       from: { name: campaign.fromName || campaign.fromAddress, address: campaign.fromAddress },

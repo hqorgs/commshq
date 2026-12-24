@@ -7,8 +7,8 @@
  * defaults, with a Save button that saved nothing. None of those is stored
  * for a workspace.
  *
- * It reads and writes the two things that are: the workspace's name and a
- * short description. The name is what the command center greets people with
+ * It reads and writes the three things that are: the workspace's name, a
+ * short description, and the postal address its marketing email carries. The name is what the command center greets people with
  * and what an invitation says they are joining. Owners and admins can change
  * them; everyone else sees them read-only, and the server enforces that
  * whatever this page shows.
@@ -32,6 +32,7 @@ import {
 const saved = state(toSettingsView(null))
 const name = state('')
 const description = state('')
+const mailingAddress = state('')
 const loading = state(true)
 const errorText = state('')
 const saving = state(false)
@@ -43,7 +44,7 @@ const csrfToken = useCookie('X-CSRF-Token')
 const showForm = derived(() => !loading() && !errorText())
 const canEdit = derived(() => saved().canEdit)
 const readOnly = derived(() => !saved().canEdit)
-const dirty = derived(() => isChanged({ name: name(), description: description() }, saved()))
+const dirty = derived(() => isChanged({ name: name(), description: description(), mailingAddress: mailingAddress() }, saved()))
 
 function apply(body: Parameters<typeof toSettingsView>[0]) {
   const view = toSettingsView(body)
@@ -51,6 +52,7 @@ function apply(body: Parameters<typeof toSettingsView>[0]) {
   saved.set({ ...view, createdLabel: view.createdLabel || saved().createdLabel })
   name.set(view.name)
   description.set(view.description)
+  mailingAddress.set(view.mailingAddress)
 }
 
 async function load() {
@@ -78,7 +80,7 @@ async function load() {
 async function save() {
   if (saving() || !canEdit())
     return
-  const draft = { name: name(), description: description() }
+  const draft = { name: name(), description: description(), mailingAddress: mailingAddress() }
   const problem = settingsDraftError(draft)
   saveNotice.set('')
   if (problem) {
@@ -105,7 +107,7 @@ async function save() {
       return
     }
     apply(await response.json())
-    saveNotice.set('Saved. The new name shows across the workspace from the next page load.')
+    saveNotice.set('Saved. A new name shows across the workspace from the next page load.')
   }
   catch {
     saveError.set('The settings could not be saved. Check your connection and try again.')
@@ -118,6 +120,7 @@ async function save() {
 function reset() {
   name.set(saved().name)
   description.set(saved().description)
+  mailingAddress.set(saved().mailingAddress)
   saveError.set('')
   saveNotice.set('')
 }
@@ -171,6 +174,11 @@ onMount(() => {
         Description, if any
         <textarea x-model="description" rows="3" maxlength="280" :disabled="readOnly()" class="mt-1 disabled:opacity-70 field" placeholder="What this workspace is for"></textarea>
       </label>
+      <label class="block mt-3 font-bold text-xs">
+        Postal address
+        <textarea x-model="mailingAddress" rows="3" maxlength="300" autocomplete="street-address" :disabled="readOnly()" aria-describedby="address-help" class="mt-1 disabled:opacity-70 field"></textarea>
+      </label>
+      <p id="address-help" class="mt-1 text-fg-muted text-xs">Printed at the foot of every campaign and automation email, as anti-spam law requires. A PO box is fine. Campaigns cannot be sent without one.</p>
       <p :if="saved().createdLabel" class="mt-3 text-fg-muted text-xs">{{ saved().createdLabel }}</p>
       <p :if="saveError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ saveError() }}</p>
       <p :if="saveNotice()" class="mt-3 font-bold text-xs" role="status">{{ saveNotice() }}</p>

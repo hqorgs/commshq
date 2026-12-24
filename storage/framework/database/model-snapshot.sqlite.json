@@ -20306,6 +20306,15 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "mailing_address",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 300
           }
         ],
         "indexes": [
@@ -25670,7 +25679,7 @@
       }
     ]
   },
-  "hash": "a8ae3c3b20774c93d757c7e614261fd967f44080c4dd635ae9867ef8a08be5d3",
+  "hash": "821a3afcaf2260e10b6687752233a7bf5e9a287deddf5698a1ca5cef252f6894",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:10:59.454Z"
+  "updatedAt": "2026-12-24T04:24:37.056Z"
 }

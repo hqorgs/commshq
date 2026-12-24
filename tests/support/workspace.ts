@@ -24,7 +24,7 @@ export async function one(sql: string, params: unknown[] = []): Promise<Record<s
 }
 
 export async function makeTeam(name = 'Sender'): Promise<number> {
-  return insert('teams', { name: `${name} ${crypto.randomUUID().slice(0, 8)}`, description: 'test', member_count: 1, status: 'active' })
+  return insert('teams', { name: `${name} ${crypto.randomUUID().slice(0, 8)}`, description: 'test', mailing_address: '1 Test Street\nLos Angeles, CA 90001', member_count: 1, status: 'active' })
 }
 
 export async function verifyDomain(teamId: number, domain: string): Promise<number> {
