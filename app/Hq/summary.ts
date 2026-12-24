@@ -28,6 +28,8 @@ export interface CommsSummaryDay {
 }
 
 export interface CommsSummaryPayload {
+  /** The workspace the read key opens, so an app holding several can tell them apart. */
+  workspace: { id: string, name: string }
   sent: number
   delivered: number
   bounced: number
@@ -53,6 +55,15 @@ function json(data: unknown, status = 200): Response {
   })
 }
 
+/** A stored time as ISO 8601. Postgres answers a Date, SQLite text in UTC that does not say so. */
+function isoTime(value: unknown): string | null {
+  if (!value)
+    return null
+  const text = value instanceof Date ? value : String(value).replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/, '$1T$2Z')
+  const at = new Date(text)
+  return Number.isNaN(at.getTime()) ? null : at.toISOString()
+}
+
 function toNum(v: unknown): number {
   const n = Number(v ?? 0)
   return Number.isFinite(n) ? n : 0
@@ -61,7 +72,8 @@ function toNum(v: unknown): number {
 export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPayload> {
   const fourteenDaysAgo = new Date(Date.now() - 14 * 86_400_000).toISOString()
 
-  const [sendStats, contactStats, domainRows, recentRows, dayRows] = await Promise.all([
+  const [teamRows, sendStats, contactStats, domainRows, recentRows, dayRows] = await Promise.all([
+    sqlRun('SELECT name FROM teams WHERE id = ?', [teamId]),
     sqlRun(
       `SELECT
         COALESCE(SUM(CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END), 0) AS sent,
@@ -110,6 +122,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
   const bounceRate = sent > 0 ? Math.round((bounced / sent) * 1000) / 10 : null
 
   return {
+    workspace: { id: String(teamId), name: String(teamRows[0]?.name ?? '') },
     sent,
     delivered,
     bounced,
@@ -121,8 +134,8 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
     domains: domainRows.map(r => ({
       domain: String(r.domain ?? ''),
       status: String(r.status ?? 'pending'),
-      verifiedAt: r.verified_at ? String(r.verified_at) : null,
-      lastCheckedAt: r.last_checked_at ? String(r.last_checked_at) : null,
+      verifiedAt: isoTime(r.verified_at),
+      lastCheckedAt: isoTime(r.last_checked_at),
     })),
     recentSends: recentRows.map(r => ({
       id: String(r.id ?? ''),
@@ -131,7 +144,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
       status: String(r.status ?? 'sent'),
       recipientCount: toNum(r.recipient_count) || 1,
       authenticated: r.authenticated === true || r.authenticated === 1 || r.authenticated === '1',
-      createdAt: r.created_at ? String(r.created_at) : null,
+      createdAt: isoTime(r.created_at),
     })),
     timeseries: dayRows.map(r => ({
       date: String(r.day ?? ''),
