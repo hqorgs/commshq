@@ -1,4 +1,5 @@
 import { config } from '@stacksjs/config'
+import { publicUrl } from './publicUrl'
 import { estimateSmsSegments, isWithinSmsQuietHours, sendSms } from '@stacksjs/sms'
 
 /**
@@ -44,7 +45,11 @@ export function smsSegments(body: string): number {
  */
 export type SmsOutcome = { outcome: 'sent', messageId: string | null } | { outcome: 'retry' | 'rejected' | 'unknown', error: string }
 
-export async function sendText(to: string, body: string, statusCallback?: string): Promise<SmsOutcome> {
+/** `ref` is the public id of the row that records this text, which the carrier's report comes back with. */
+export async function sendText(to: string, body: string, ref?: string): Promise<SmsOutcome> {
+  const report = ref ? publicUrl(`/api/webhooks/twilio/status?ref=${ref}`) : ''
+  // The provider refuses a message whose callback it cannot reach.
+  const statusCallback = /^https:\/\/(?!localhost|127\.|[^/]*\.(?:localhost|test)\b)/.test(report) ? report : undefined
   let result: { success?: boolean, messageId?: string, error?: string, outcome?: string, httpStatus?: number } | undefined
   try {
     result = await sendSms({ to, body, ...(statusCallback ? { statusCallback } : {}) } as Parameters<typeof sendSms>[0])

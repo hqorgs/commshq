@@ -10,6 +10,7 @@ import { namedTimezone } from '../Support/contactTimezone'
 import { consentingRecipients, quotaReason, releaseDelivery, reserveDelivery } from '../Support/emailDelivery'
 import { isPermanentRefusal, marketingSender, marketingStanding, sendMarketingMail } from '../Support/marketingMail'
 import { createPublicToken } from '../Support/signedToken'
+import { publicUrl } from '../Support/publicUrl'
 import { quietUntil, sendText, smsSegments } from '../Support/smsDelivery'
 
 /** Long enough to outlive any inbox it sits in. */
@@ -32,7 +33,7 @@ type Result = 'sent' | 'suppressed' | 'failed' | 'deferred' | 'no-allowance'
 /** A message and its way out, for one person. */
 function emailFor(campaign: CampaignRecord, contactId: number): { html: string, text: string, headers: Record<string, string> } {
   const token = createPublicToken({ teamId: campaign.teamId, contactId, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
-  return withUnsubscribe(campaign.template || messageHtml(campaign.text), campaign.text, `${String(config.app.url).replace(/\/$/, '')}/unsubscribe/${token}`)
+  return withUnsubscribe(campaign.template || messageHtml(campaign.text), campaign.text, publicUrl(`/unsubscribe/${token}`))
 }
 
 /**
@@ -78,7 +79,7 @@ async function deliver(campaign: CampaignRecord, recipient: Recipient, sender: M
   let messageId: string | null = null
   let error = ''
   if (campaign.channel === 'sms') {
-    const result = await sendText(recipient.address, campaign.text)
+    const result = await sendText(recipient.address, campaign.text, claim.uuid)
     outcome = result.outcome
     if (result.outcome === 'sent')
       messageId = result.messageId

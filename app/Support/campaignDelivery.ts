@@ -234,8 +234,9 @@ export async function unclaimDelivery(id: number): Promise<void> {
   await sqlRun('UPDATE campaign_sends SET status = ?, updated_at = ? WHERE id = ?', ['queued', iso(), id])
 }
 
+/** The carrier can report on a text before this runs, and what it said stands. */
 export async function markSent(id: number, values: { messageId: string | null, segments?: number }): Promise<void> {
-  await sqlRun('UPDATE campaign_sends SET status = ?, provider_message_id = ?, segments = ?, error = NULL, sent_at = ?, updated_at = ? WHERE id = ?', ['sent', values.messageId, values.segments ?? null, iso(), iso(), id])
+  await sqlRun("UPDATE campaign_sends SET status = CASE WHEN status = 'sending' THEN 'sent' ELSE status END, provider_message_id = ?, segments = ?, sent_at = ?, updated_at = ? WHERE id = ?", [values.messageId, values.segments ?? null, iso(), iso(), id])
 }
 
 /** `unknown` marks a message that may have arrived, which is never offered for retry. */

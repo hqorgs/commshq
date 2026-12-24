@@ -87,6 +87,11 @@ route.delete('/v1/teams/{id}/members/{memberId}', 'Actions/Api/V1/Team/RemoveTea
 // A provider's webhook carries no CommsHQ cookie to pair a CSRF token with,
 // so the check refused every one of them with a 403. The signature, verified
 // against the endpoint's secret, is what authenticates the caller.
+// CommsHQ's own Twilio account: replies to its number, and what became of each
+// text. Named ahead of the pattern below, whose endpoints belong to workspaces.
+route.post('/webhooks/twilio/inbound', 'Actions/Webhooks/TwilioInboundAction').skipCsrf().rateLimit(600, 'minute')
+route.post('/webhooks/twilio/status', 'Actions/Webhooks/TwilioStatusAction').skipCsrf().rateLimit(3000, 'minute')
+
 route.post('/webhooks/{provider}/{endpoint}', 'Actions/Webhooks/IngestWebhookAction').skipCsrf().rateLimit(300, 'minute')
 
 // `/coming-soon` is served as an STX view from

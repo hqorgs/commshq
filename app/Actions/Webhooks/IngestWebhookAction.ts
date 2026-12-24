@@ -6,7 +6,7 @@ import { verifyTwilioWebhook } from '@stacksjs/sms'
 import WebhookEndpoint from '../../Models/WebhookEndpoint'
 import WebhookEvent from '../../Models/WebhookEvent'
 import { providerSignatureHeader, verifyHmac, verifyStripeSignature } from '../../Support/webhookSignatures'
-import { twilioComplianceXml } from '../../Support/twilioCompliance'
+import { signedUrl, twilioComplianceXml } from '../../Support/twilioCompliance'
 import { woocommerceEventId } from '../../Support/webhookPayload'
 
 const SUPPORTED_PROVIDERS = new Set(['twilio', 'stripe', 'shopify', 'woocommerce', 'mail', 'generic'])
@@ -15,7 +15,7 @@ function eventId(provider: string, headers: Headers, payload: Record<string, any
   if (provider === 'shopify') return headers.get('x-shopify-webhook-id') || String(payload.id || '')
   if (provider === 'woocommerce') return woocommerceEventId(headers.get('x-wc-webhook-source'), headers.get('x-wc-webhook-topic'), payload, headers.get('x-wc-webhook-delivery-id'))
   if (provider === 'mail') return headers.get('x-mail-event-id') || String(payload.id || payload.messageId || '')
-  if (provider === 'twilio') return String(payload.MessageSid || payload.SmsSid || '')
+  if (provider === 'twilio') return [payload.MessageSid || payload.SmsSid || '', payload.MessageStatus].filter(Boolean).join(':')
   return String(payload.id || headers.get('x-commshq-event-id') || '')
 }
 
@@ -37,14 +37,14 @@ function parsedBody(raw: string, contentType: string): Record<string, any> {
 function signatureIsValid(provider: string, requestUrl: string, raw: string, body: Record<string, any>, headers: Headers, secret: string): boolean {
   const signature = providerSignatureHeader(provider, headers)
   if (provider === 'stripe') return verifyStripeSignature(raw, signature, secret)
-  if (provider === 'twilio') return verifyTwilioWebhook(requestUrl, body, signature, secret)
+  if (provider === 'twilio') return verifyTwilioWebhook(signedUrl(requestUrl), body, signature, secret)
   if (provider === 'shopify' || provider === 'woocommerce') return verifyHmac(raw, signature, secret, 'base64')
   return verifyHmac(raw, signature, secret)
 }
 
 function accepted(provider: string, payload: Record<string, any>, duplicate: boolean): Response {
   if (provider === 'twilio' && !payload.MessageStatus) {
-    return response.xml(twilioComplianceXml(String(payload.Body || '')), 200, {
+    return response.xml(twilioComplianceXml(String(payload.Body || ''), !!payload.OptOutType), 200, {
       'Cache-Control': 'no-store',
     })
   }

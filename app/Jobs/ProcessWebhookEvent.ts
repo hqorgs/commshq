@@ -1,13 +1,13 @@
 import { log } from '@stacksjs/logging'
-import { classifySmsIntent } from '@stacksjs/sms'
 import { Job } from '@stacksjs/queue'
 import CommerceConnection from '../Models/CommerceConnection'
 import CommerceEvent from '../Models/CommerceEvent'
 import WebhookEvent from '../Models/WebhookEvent'
 import { minorUnits, recordPurchase } from '../Support/commerceAttribution'
 import { closeCartForOrder, recordCheckout } from '../Support/commerceCarts'
-import { appendConsentOnce, ensureSuppressed } from '../Support/consentLedger'
-import { twilioConsentIdempotencyKey } from '../Support/twilioCompliance'
+import { ensureSuppressed } from '../Support/consentLedger'
+import { normalizePhone } from '../Support/deliveryPolicy'
+import { smsIntent, smsOptIn, smsOptOut } from '../Support/smsConsent'
 import { commerceEventType, objectPayload, webhookRecipient } from '../Support/webhookPayload'
 
 interface ProcessWebhookPayload {
@@ -33,17 +33,12 @@ export default new Job({
       const recipient = webhookRecipient(payload)
 
       if (event.provider === 'twilio' && !payload.MessageStatus) {
-        const { intent, keyword } = classifySmsIntent(String(payload.Body || ''))
-        const idempotencyKey = twilioConsentIdempotencyKey(String(event.providerEventId))
-        if (intent === 'opt-out') {
-          await ensureSuppressed({ teamId: input.teamId, channel: 'sms', recipient, source: `twilio:${keyword}` })
-          await appendConsentOnce({ teamId: input.teamId, recipient, channel: 'sms', action: 'revoked', source: 'twilio_inbound', idempotencyKey, proof: JSON.stringify({ eventId: event.providerEventId, keyword }) })
-        }
-        else if (intent === 'opt-in') {
-          const existing = await CommunicationSuppression.where('team_id', input.teamId).where('channel', 'sms').where('recipient', recipient).first()
-          if (existing && !existing.liftedAt) await CommunicationSuppression.forceUpdate(existing.id, { liftedAt: new Date().toISOString() })
-          await appendConsentOnce({ teamId: input.teamId, recipient, channel: 'sms', action: 'granted', source: 'twilio_inbound', idempotencyKey, proof: JSON.stringify({ eventId: event.providerEventId, keyword }) })
-        }
+        const { intent, keyword } = smsIntent(String(payload.Body || ''))
+        const phone = normalizePhone(payload.From)
+        if (phone && intent === 'opt-out')
+          await smsOptOut(input.teamId, phone, String(event.providerEventId), String(keyword))
+        else if (phone && intent === 'opt-in')
+          await smsOptIn(input.teamId, phone, String(event.providerEventId), String(keyword))
       }
 
       if (event.provider === 'mail' && ['bounce', 'complaint'].some(kind => String(event.type).includes(kind))) {

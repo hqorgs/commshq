@@ -14,6 +14,7 @@ import { normalizedRecipient } from '../Support/deliveryPolicy'
 import { consentAllows, quotaReason, releaseDelivery, reserveDelivery } from '../Support/emailDelivery'
 import { isPermanentRefusal, marketingSender, marketingStanding, sendMarketingMail } from '../Support/marketingMail'
 import { createPublicToken } from '../Support/signedToken'
+import { publicUrl } from '../Support/publicUrl'
 import { quietUntil, sendText, smsSegments } from '../Support/smsDelivery'
 
 /**
@@ -137,7 +138,7 @@ async function sendEmail(teamId: number, contact: { id: number, email: string },
 
   const token = createPublicToken({ teamId, contactId: contact.id, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
   const message = withCartLink(messageHtml(step.config.body), step.config.body, cartUrl)
-  const body = withUnsubscribe(message.html, message.text, `${String(config.app.url).replace(/\/$/, '')}/unsubscribe/${token}`)
+  const body = withUnsubscribe(message.html, message.text, publicUrl(`/unsubscribe/${token}`))
   const result = await sendMarketingMail({
     sendId,
     from: { name: identity.name || identity.address, address: identity.address },
@@ -155,12 +156,12 @@ async function sendEmail(teamId: number, contact: { id: number, email: string },
   return { outcome: isPermanentRefusal(result.error) ? 'rejected' : 'retry', error: result.error || 'The mail server rejected the message' }
 }
 
-async function sendSmsStep(teamId: number, phone: string, step: Extract<RunnableStep, { type: 'send_sms' }>, cartUrl: string | null): Promise<SendResult> {
+async function sendSmsStep(teamId: number, phone: string, step: Extract<RunnableStep, { type: 'send_sms' }>, cartUrl: string | null, sendId: string): Promise<SendResult> {
   const body = withSmsCartLink(step.config.body, cartUrl)
   const segments = smsSegments(body)
   if (!await reserveDelivery(teamId, 'sms', segments))
     return { outcome: 'held', reason: quotaReason('sms') }
-  const result = await sendText(phone, body)
+  const result = await sendText(phone, body, sendId)
   if (result.outcome === 'sent')
     return { ...result, segments }
   // One the provider may have taken keeps its allowance: it may be billed.
@@ -351,7 +352,7 @@ export default new Job({
       await setStep(stepId, teamId, { status: 'running', error: null })
       await setRun(runId, teamId, { current_node_id: step.id })
       const result = step.type === 'send_sms'
-        ? await sendSmsStep(teamId, phone, step, cartUrl)
+        ? await sendSmsStep(teamId, phone, step, cartUrl, stepUuid)
         : await sendEmail(teamId, { id: Number(contact.id), email: address }, graph.senderIdentityId, step, cartUrl, stepUuid)
 
       if (result.outcome === 'sent') {
