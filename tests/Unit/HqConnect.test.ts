@@ -157,9 +157,9 @@ describe('the keys', () => {
   })
 
   test('approving passes the workspace the dashboard has open', async () => {
-    const routes = await Bun.file(new URL('../../routes/hq.ts', import.meta.url)).text()
-    expect(routes).toContain('const team = await activeTeam(request as any)')
-    expect(routes).toContain('hq.approveConnect(String(request.params?.code ?? \'\'), { id, team }, request.jsonBody?.confirm)')
+    const action = await Bun.file(new URL('../../app/Actions/Hq/ApproveConnectAction.ts', import.meta.url)).text()
+    expect(action).toContain('const team = await activeTeam(request)')
+    expect(action).toContain('hq.approveConnect(String(request.params?.code ?? \'\'), { id, team }, body.confirm)')
   })
 
   test('somebody with no workspace is given one, as its owner, and the connect carries on', async () => {

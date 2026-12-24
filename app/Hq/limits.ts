@@ -1,5 +1,5 @@
 /**
- * A fixed-window counter for the approve step of a connect (routes/hq.ts).
+ * A fixed-window counter for the approve step of a connect (app/Actions/Hq/ApproveConnectAction.ts).
  *
  * The router's own `.rateLimit()` counts by address, which is the right key
  * for the two routes a CLI calls. Approving is different: the confirmation
