@@ -1,75 +1,69 @@
 import type { RequestInstance } from '@stacksjs/types'
-import { createHash } from 'node:crypto'
+import type { CampaignRecord } from '../../../Support/campaignDelivery'
 import { Action } from '@stacksjs/actions'
-import { Campaign } from '@stacksjs/orm'
 import { job } from '@stacksjs/queue'
 import { response } from '@stacksjs/router'
-import AudienceMembership from '../../../Models/AudienceMembership'
-import CampaignRecipient from '../../../Models/CampaignRecipient'
-import Contact from '../../../Models/Contact'
-import { activeTeamId } from '../../../Support/activeTeam'
+import { countAudience, moveCampaign } from '../../../Support/campaignDelivery'
+import { auditCampaign, campaignCaller } from '../../../Support/campaignRequest'
+import { quotaReason, remainingAllowance } from '../../../Support/emailDelivery'
+import { marketingSender } from '../../../Support/marketingMail'
 
-/**
- * The audience a campaign is for, from `segmentDefinition.audienceId`. A
- * newsletter goes to the people who signed up for it, not to every contact
- * the workspace has ever collected; without an audience the campaign keeps
- * the old behaviour of every active contact.
- */
-function campaignAudienceId(segmentDefinition: unknown): number | undefined {
-  try {
-    const doc = typeof segmentDefinition === 'string' ? JSON.parse(segmentDefinition) : segmentDefinition
-    const id = Number((doc as any)?.audienceId)
-    return Number.isInteger(id) && id > 0 ? id : undefined
-  }
-  catch {
-    return undefined
-  }
+const DISPATCHABLE = ['draft', 'scheduled', 'paused']
+
+/** Why a campaign cannot go out as it is, or null. Said before anything is queued, while there is somebody to tell. */
+async function sendProblem(campaign: CampaignRecord): Promise<string | null> {
+  if (!campaign.text.trim() && !campaign.template.trim())
+    return 'This campaign has no message'
+  if (campaign.channel === 'sms')
+    return null
+  if (!campaign.subject.trim())
+    return 'This campaign has no subject line'
+  if (!campaign.fromAddress)
+    return 'Choose who this campaign is from. Add a sender at a verified domain on the Sending page first'
+  if (!await marketingSender(campaign.teamId, campaign.fromAddress))
+    return `The domain of ${campaign.fromAddress} is not verified, so nothing can be sent from it. Verify it on the Sending page`
+  return null
 }
 
+/**
+ * Send a campaign, now or at the time it is scheduled for, and go on with one
+ * that is paused.
+ *
+ * A scheduled campaign is only marked: `DispatchDueCampaigns` starts it when
+ * its time comes, and its audience is read then, so somebody who joins in the
+ * meantime is included and somebody who leaves is not.
+ */
 export default new Action({
   name: 'Dispatch Campaign',
-  description: 'Snapshots the active audience and queues an idempotent campaign delivery',
+  description: 'Starts, schedules or resumes a campaign',
   method: 'POST',
   async handle(request: RequestInstance) {
-    const teamId = await activeTeamId(request)
-    if (!teamId) return response.json({ error: 'Active team required' }, 403)
-
-    const campaignId = Number(request.getParam('id'))
-    const campaign = await Campaign.where('id', campaignId).where('team_id', teamId).first()
-    if (!campaign) return response.json({ error: 'Campaign not found' }, 404)
-    if (!['draft', 'scheduled', 'paused'].includes(String(campaign.status)))
+    const caller = await campaignCaller(request, 'Sending a campaign')
+    if (caller instanceof Response)
+      return caller
+    const { campaign, teamId } = caller
+    if (!DISPATCHABLE.includes(campaign.status))
       return response.json({ error: `Campaign cannot dispatch from ${campaign.status}` }, 409)
 
-    const audienceId = campaignAudienceId(campaign.segmentDefinition)
-    let contacts = await Contact.where('team_id', teamId).where('status', 'active').get()
-    if (audienceId) {
-      const members = await AudienceMembership.where('team_id', teamId).where('audience_id', audienceId).where('status', 'active').get()
-      const memberIds = new Set(members.map((member: any) => Number(member.contact_id)))
-      contacts = contacts.filter((contact: any) => memberIds.has(Number(contact.id)))
-    }
-    let queued = 0
-    for (const contact of contacts) {
-      const address = campaign.type === 'sms' ? contact.phone : contact.email
-      if (!address) continue
-      const existing = await CampaignRecipient.where('campaign_id', campaignId).where('contact_id', contact.id).first()
-      if (existing) continue
-      await CampaignRecipient.forceCreate({
-        team_id: teamId,
-        campaign_id: campaignId,
-        contact_id: contact.id,
-        channel: campaign.type === 'sms' ? 'sms' : 'email',
-        addressHash: createHash('sha256').update(String(address).trim().toLowerCase()).digest('hex'),
-        status: 'queued',
-        idempotencyKey: `campaign:${teamId}:${campaignId}:${contact.uuid || contact.id}`,
-        snapshot: JSON.stringify({ address, firstName: contact.firstName, lastName: contact.lastName, properties: contact.properties }),
-        scheduledAt: campaign.scheduledAt || new Date().toISOString(),
-      })
-      queued++
-    }
+    const problem = await sendProblem(campaign)
+    if (problem)
+      return response.json({ error: problem }, 422)
 
-    await campaign.update({ status: campaign.scheduledAt ? 'scheduled' : 'sending' })
-    await job('DispatchCampaign', { campaignId, teamId }).onQueue('campaigns').dispatch()
+    const waits = !!campaign.scheduledAt && campaign.scheduledAt.getTime() > Date.now()
+    if (!waits && await remainingAllowance(teamId, campaign.channel) === 0)
+      return response.json({ error: quotaReason(campaign.channel) }, 402)
 
-    return response.json({ queued, campaignId, status: campaign.scheduledAt ? 'scheduled' : 'sending' }, 202)
+    const queued = await countAudience(campaign)
+    if (queued === 0 && !waits && !campaign.snapshotAt)
+      return response.json({ error: `Nobody in this audience has ${campaign.channel === 'sms' ? 'a phone number' : 'an email address'}` }, 422)
+
+    const status = waits ? 'scheduled' : 'sending'
+    if (!await moveCampaign(teamId, campaign.id, [campaign.status], status))
+      return response.json({ error: 'The campaign was changed by somebody else. Reload and try again' }, 409)
+    if (!waits)
+      await job('DispatchCampaign', { campaignId: campaign.id, teamId }).onQueue('campaigns').dispatch()
+
+    await auditCampaign(caller, campaign.status === 'paused' ? 'campaign.resumed' : waits ? 'campaign.scheduled' : 'campaign.sent', { queued, channel: campaign.channel })
+    return response.json({ queued, campaignId: campaign.id, status }, 202)
   },
 })
