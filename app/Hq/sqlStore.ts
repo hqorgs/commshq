@@ -1,5 +1,5 @@
 import type { MeterReading } from '@stacksjs/hq/service'
-import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow } from './apps'
+import type { AppStore, ConnectedApp, SenderDomainRow, SignupFormRow, StoredSend } from './apps'
 import { isUniqueViolation } from '@stacksjs/orm'
 import { countContacts, ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
 import { seal, unseal } from './sealed'
@@ -17,6 +17,9 @@ import { appReturnSource } from './standing'
  */
 
 type Row = Record<string, unknown>
+
+/** How long a claimed send may go unanswered before its key can be used again. Longer than any mail server is waited for. */
+const ABANDONED_SEND_MS = 10 * 60_000
 
 export interface SqlStoreOptions {
   /** Run a statement and answer its rows. */
@@ -281,10 +284,10 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
         id: String(row.uuid),
         from: String(row.from_address),
         authenticated: row.authenticated === 'domain' ? 'domain' : 'fallback',
-        status: row.status === 'sent' ? 'sent' : 'failed',
+        status: row.status === 'sent' || row.status === 'sending' ? row.status : 'failed',
         accepted: list(row.recipients),
         suppressed: list(row.suppressed),
-      } satisfies SendRecord
+      } satisfies StoredSend
     },
 
     async sendingCounts(appId, teamId, at) {
@@ -324,6 +327,24 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
     async pauseSending(appId, reason, at) {
       const stamp = at.toISOString()
       await query('UPDATE connected_apps SET sending_paused_at = ?, sending_paused_reason = ?, updated_at = ? WHERE uuid = ? AND sending_paused_at IS NULL', [stamp, reason.slice(0, 500), stamp, appId])
+    },
+
+    async claimSend(appId, teamId, claim, at) {
+      const id = await appRowId(appId)
+      if (id === null)
+        return true
+      const stamp = at.toISOString()
+      // A key that failed may be tried again, and so may one whose send never
+      // came back: the process died, and the app is asking because it was
+      // never answered.
+      const rows = await query(
+        `INSERT INTO app_sends (uuid, from_address, authenticated, status, recipients, suppressed, subject, recipient_count, updated_at, connected_app_id, team_id, idempotency_key, created_at) VALUES (?, ?, ?, ?, ${J}, ${J}, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (connected_app_id, idempotency_key) DO UPDATE SET uuid = excluded.uuid, status = excluded.status, updated_at = excluded.updated_at
+          WHERE app_sends.status = 'failed' OR (app_sends.status = 'sending' AND app_sends.updated_at < ?)
+         RETURNING id`,
+        [claim.id, claim.from, claim.authenticated, 'sending', JSON.stringify(claim.recipients), JSON.stringify(claim.suppressed), claim.subject.slice(0, 255), claim.recipients.length, stamp, id, teamId, claim.idempotencyKey, stamp, new Date(at.getTime() - ABANDONED_SEND_MS).toISOString()],
+      )
+      return rows.length > 0
     },
 
     async recordSend(appId, teamId, record) {

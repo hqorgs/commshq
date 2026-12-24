@@ -51,10 +51,12 @@ function database() {
   // Workspaces may share a name since the framework stopped indexing it as unique.
   db.run('DROP INDEX IF EXISTS "teams_name_unique"')
   // And the columns added to them since, in the order they were added.
-  for (const file of readdirSync(MIGRATIONS).sort().filter(name => /-alter-(?:connected_apps|app_sends|hq_connect_codes)-columns\.sql$|-in-sender_domains\.sql$/.test(name))) {
+  for (const file of readdirSync(MIGRATIONS).sort().filter(name => /-alter-(?:connected_apps|app_sends|hq_connect_codes)-columns\.sql$|-rebuild-app_sends\.sql$|-in-sender_domains\.sql$/.test(name))) {
     for (const statement of statements(file))
       db.run(statement)
   }
+  // Rebuilding a table leaves these on, and only some of the tables are here.
+  db.run('PRAGMA foreign_keys=OFF')
 
   const period = { start: '2026-11-01T00:00:00.000Z', end: '2099-12-01T00:00:00.000Z' }
   db.run('INSERT INTO teams (id, name) VALUES (10, \'Votescape\'), (20, \'Other\')')
@@ -156,6 +158,22 @@ describe('the SQL store', () => {
     expect(again).toMatchObject({ ok: true, status: 200, replayed: true, data: { accepted: ['reader@example.com'], suppressed: ['gone@example.com'] } })
     expect(w.sent).toHaveLength(1)
     expect(w.db.query('SELECT count(*) AS n FROM app_sends').get()).toEqual({ n: 1 })
+  })
+
+  test('two calls with one key arriving together are one message, and a send that never came back can be tried again', async () => {
+    const w = world()
+    const { app } = await w.connect()
+    const message = { to: 'reader@example.com', subject: 'Hi', text: 'x', idempotencyKey: 'receipt:2' }
+    const answers = await Promise.all([sendForApp(app, message, w.sendDeps), sendForApp(app, message, w.sendDeps)])
+    expect(w.sent).toHaveLength(1)
+    expect(answers.filter(answer => answer.ok && !answer.replayed)).toHaveLength(1)
+
+    w.db.run('UPDATE app_sends SET status = ?, updated_at = ?', ['sending', new Date().toISOString()])
+    expect(await sendForApp(app, message, w.sendDeps)).toMatchObject({ ok: false, status: 409 })
+    w.db.run('UPDATE app_sends SET updated_at = ?', [new Date(Date.now() - 11 * 60_000).toISOString()])
+    expect(await sendForApp(app, message, w.sendDeps)).toMatchObject({ ok: true, status: 202 })
+    expect(w.sent).toHaveLength(2)
+    expect(w.db.query('SELECT status, count(*) AS n FROM app_sends').get()).toEqual({ status: 'sent', n: 1 })
   })
 
   test('a domain is registered with its key sealed, verified from DNS, and then signs the app\'s mail', async () => {

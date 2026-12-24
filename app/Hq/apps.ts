@@ -100,7 +100,9 @@ export interface AppStore {
   sendingCounts: (appId: string, teamId: number, now: Date) => Promise<SendingCounts>
   /** Stop the app's sending until a person lifts it. */
   pauseSending: (appId: string, reason: string, now: Date) => Promise<void>
-  findSend: (appId: string, idempotencyKey: string) => Promise<SendRecord | null>
+  findSend: (appId: string, idempotencyKey: string) => Promise<StoredSend | null>
+  /** Take an idempotency key before sending. False when it was sent already, or another call is sending it. */
+  claimSend: (appId: string, teamId: number, claim: SendClaim, at: Date) => Promise<boolean>
   recordSend: (appId: string, teamId: number, record: SendRecord & { idempotencyKey: string | null, recipients: string[], subject: string }) => Promise<void>
 
   upsertContact: (teamId: number, input: ContactInput) => Promise<{ id: string, created: boolean }>
@@ -347,6 +349,19 @@ export interface SendRecord {
   suppressed: string[]
 }
 
+export interface SendClaim {
+  id: string
+  idempotencyKey: string
+  from: string
+  authenticated: SendRecord['authenticated']
+  recipients: string[]
+  suppressed: string[]
+  subject: string
+}
+
+/** A send as it is stored: `sending` while the mail server has not answered. */
+export type StoredSend = Omit<SendRecord, 'status'> & { status: SendRecord['status'] | 'sending' }
+
 export interface OutgoingMessage {
   from: { name: string, address: string }
   to: string[]
@@ -476,8 +491,8 @@ export async function sendForApp(app: ConnectedApp, body: unknown, deps: SendDep
   if (idempotencyKey) {
     const earlier = await store.findSend(app.id, idempotencyKey)
     // The same key is the same message: answered as it went the first time.
-    if (earlier && earlier.status === 'sent')
-      return { ok: true, status: 200, data: earlier, replayed: true }
+    if (earlier?.status === 'sent')
+      return { ok: true, status: 200, data: { ...earlier, status: 'sent' }, replayed: true }
   }
 
   const blocked = new Set(await store.suppressed(app.teamId, everyone))
@@ -536,6 +551,19 @@ export async function sendForApp(app: ConnectedApp, body: unknown, deps: SendDep
     return { ok: false, status: 402, error: 'The workspace has no email allowance left for this period' }
 
   const id = deps.newId?.() ?? crypto.randomUUID()
+  // Claimed before anything is handed over, so of two calls with one key
+  // arriving together only one sends.
+  if (idempotencyKey) {
+    const from = fromOwn ? ownFrom : sharedFrom
+    const claimed = await store.claimSend(app.id, app.teamId, { id, idempotencyKey, from: `${from.name} <${from.address}>`, authenticated: fromOwn ? 'domain' : 'fallback', recipients: acceptedAll, suppressed, subject }, now)
+    if (!claimed) {
+      await store.release(app.teamId, 'emails', acceptedAll.length)
+      const earlier = await store.findSend(app.id, idempotencyKey)
+      return earlier?.status === 'sent'
+        ? { ok: true, status: 200, data: { ...earlier, status: 'sent' }, replayed: true }
+        : { ok: false, status: 409, error: 'A message with this idempotencyKey is being sent right now. Ask again in a moment.' }
+    }
+  }
   type Sent = { ok: boolean, messageId?: string, error?: string }
   const hand = (own: boolean): Promise<Sent> => deps.transport({
     from: own ? ownFrom : sharedFrom,

@@ -23680,7 +23680,8 @@
             "hasDefault": false,
             "enumValues": [
               "sent",
-              "failed"
+              "failed",
+              "sending"
             ],
             "enumTypeName": "app_sends_status_type"
           },
@@ -25712,7 +25713,7 @@
       }
     ]
   },
-  "hash": "bf02a3b004e512d2658bc24bf645c29d750f5de54462fa816239950633e07a3d",
+  "hash": "3200d44b389fa3933c4fe7c58f25ce43d5bfbe5a4d2f80b7ed2ac74bd4414191",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T04:42:52.289Z"
+  "updatedAt": "2026-12-24T04:52:40.411Z"
 }

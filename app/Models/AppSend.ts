@@ -15,7 +15,8 @@ export default defineModel({
     idempotencyKey: { required: false, fillable: false, validation: { rule: schema.string().max(200) }, factory: () => null },
     fromAddress: { required: true, fillable: false, validation: { rule: schema.string().max(400) }, factory: () => 'My app <noreply@example.com>' },
     authenticated: { required: true, fillable: false, validation: { rule: schema.enum(['domain', 'fallback']) }, factory: () => 'fallback' },
-    status: { required: true, fillable: false, validation: { rule: schema.enum(['sent', 'failed']) }, factory: () => 'sent' },
+    // `sending` from the moment a send with an idempotency key is claimed until the mail server answers.
+    status: { required: true, fillable: false, validation: { rule: schema.enum(['sent', 'failed', 'sending']) }, factory: () => 'sent' },
     recipients: { required: true, fillable: false, validation: { rule: schema.json() }, factory: () => JSON.stringify([]) },
     suppressed: { required: true, fillable: false, validation: { rule: schema.json() }, factory: () => JSON.stringify([]) },
     // How many addresses the message went to: what volume limits count.

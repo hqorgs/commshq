@@ -68,7 +68,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('sent', 'delivered') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS delivered,
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('bounced', 'bounce', 'failed', 'rejected') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS bounced,
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) = 'suppressed' THEN 1 ELSE 0 END), 0) AS suppressed
-      FROM app_sends WHERE team_id = ?`,
+      FROM app_sends WHERE team_id = ? AND CAST(status AS TEXT) <> 'sending'`,
       [teamId],
     ),
     sqlRun(
@@ -93,7 +93,7 @@ export async function queryCommsSummary(teamId: number): Promise<CommsSummaryPay
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('sent', 'delivered') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS delivered,
         COALESCE(SUM(CASE WHEN CAST(status AS TEXT) IN ('bounced', 'bounce', 'failed', 'rejected') THEN (CASE WHEN recipient_count > 0 THEN recipient_count ELSE 1 END) ELSE 0 END), 0) AS bounced
       FROM app_sends
-      WHERE team_id = ? AND created_at >= ?
+      WHERE team_id = ? AND created_at >= ? AND CAST(status AS TEXT) <> 'sending'
       GROUP BY day
       ORDER BY day ASC`,
       [teamId, fourteenDaysAgo],

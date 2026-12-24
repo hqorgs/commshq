@@ -23669,7 +23669,8 @@
             "hasDefault": false,
             "enumValues": [
               "sent",
-              "failed"
+              "failed",
+              "sending"
             ]
           },
           {
@@ -25697,7 +25698,7 @@
       }
     ]
   },
-  "hash": "868fdc0de70d882db35c4326657ccb73410a86d2e08d10e80b9d180897bf65da",
+  "hash": "f3695397ef5d7e9a4b061ed63ef18e4c5fed4a89d8520c4ac20fc89c603fad36",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:42:51.507Z"
+  "updatedAt": "2026-12-24T04:52:40.099Z"
 }

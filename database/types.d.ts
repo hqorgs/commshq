@@ -151,7 +151,7 @@ declare module '@stacksjs/database' {
       idempotency_key: string
       from_address: string
       authenticated: "domain" | "fallback"
-      status: "sent" | "failed"
+      status: "sent" | "failed" | "sending"
       recipients: unknown
       suppressed: unknown
       recipient_count: number

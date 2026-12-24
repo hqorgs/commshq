@@ -143,6 +143,17 @@ export function memoryAppStore(options: {
       if (!paused.has(appId))
         paused.set(appId, reason)
     },
+    async claimSend(appId, _teamId, claim) {
+      const existing = sends.findIndex(s => s.appId === appId && s.idempotencyKey === claim.idempotencyKey)
+      if (existing >= 0 && sends[existing]!.status !== 'failed')
+        return false
+      const row = { appId, idempotencyKey: claim.idempotencyKey, id: claim.id, from: claim.from, authenticated: claim.authenticated, status: 'sending' as const, accepted: claim.recipients, suppressed: claim.suppressed }
+      if (existing >= 0)
+        sends[existing] = row
+      else
+        sends.push(row)
+      return true
+    },
     async recordSend(appId, _teamId, record) {
       const existing = sends.findIndex(s => s.appId === appId && record.idempotencyKey !== null && s.idempotencyKey === record.idempotencyKey)
       const row = { appId, idempotencyKey: record.idempotencyKey, id: record.id, from: record.from, authenticated: record.authenticated, status: record.status, accepted: record.accepted, suppressed: record.suppressed }
