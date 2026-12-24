@@ -103,7 +103,7 @@ describe('lists and files', () => {
     expect((await added.json()).data).toEqual({ added: 1, removed: 0 })
 
     const listed = await (await member.as.get(`/api/v1/contacts?audience=${list}`)).json()
-    expect(listed).toMatchObject({ total: 1, has_more_pages: false, data: [{ id: a, email: 'a_1@example.com' }] })
+    expect(listed).toMatchObject({ total: 1, has_more_pages: false, data: [{ id: a, email: 'a_1@example.com' }], can: { write: true, manage: false } })
     expect((await (await member.as.get('/api/v1/contacts?search=A_1')).json()).total).toBe(1)
     expect((await (await member.as.get('/api/v1/contacts?per_page=1')).json())).toMatchObject({ total: 2, has_more_pages: true, data: [{ id: b }] })
 

@@ -9,123 +9,161 @@ export const statusOptions = CONTACT_STATUSES
 
 <script client>
 /**
- * The contacts workspace, reading the application's own API.
+ * The people a workspace writes to, and the audiences they are in.
  *
- * This page used to be four hard-coded people and three invented percentages.
- * Everything below now comes from `GET /api/v1/contacts`, which already
- * existed: `Contact`'s `useApi` trait publishes it behind the `auth` and `team`
- * middleware, and the auto-CRUD layer scopes every row to the caller's team
- * from the model's `belongsTo: ['Team']`. So there is no new endpoint here, and
- * no team id is sent from the browser: asking for someone else's contacts is
- * not something this page can express.
- *
- * Fetched from the browser rather than rendered on the server, which is the
- * pattern the dashboard guidance names: the document is a shell derived from
- * source, and the records arrive after hydration. The auth cookie is HttpOnly
- * and `SameSite=Lax`, so `credentials: 'same-origin'` is all that is needed to
- * authenticate these calls, and the page gate has already proved there is a
- * session before any of this runs.
- *
- * Writes carry the CSRF token explicitly. The middleware is a stateless
- * double-submit: the API sets a non-HttpOnly `X-CSRF-Token` cookie on every
- * safe response and compares it to the `X-CSRF-Token` header on unsafe ones.
- * The first listing below is that safe response, so by the time anyone can
- * press Add contact the cookie exists. It is read with `useCookie` rather than
- * off the document, which is a prohibited DOM call in a client script.
+ * The records arrive after the page does, from the actions in
+ * `app/Actions/Api/V1/Contacts`. Every one of them works out the workspace
+ * from the session, so no team id is sent from here. What a person may do is
+ * answered with the list (`can`), and only decides what is shown: the server
+ * decides what is allowed.
  */
 import {
+  AUDIENCES_ENDPOINT,
+  audienceListUrl,
+  changeError,
+  CONTACTS_ENDPOINT,
   CONTACTS_PER_PAGE,
   contactsUrl,
+  importFileError,
   listErrorMessage,
+  toAudienceViews,
   toContactViews,
+  toImportReport,
 } from '../../data/contacts-query'
-import type { ContactView } from '../../data/contacts-query'
+import type { AudienceView, ContactView, ImportReport } from '../../data/contacts-query'
 
 const contacts = state<ContactView[]>([])
-const total = state(null)
+const audiences = state<AudienceView[]>([])
+const audienceId = state(0)
+const total = state(0)
 const hasMore = state(false)
 const page = state(1)
 const search = state('')
 const status = state('')
 const loading = state(true)
 const errorText = state('')
-/* Which control the in-flight load belongs to. One shared `loading()` drove
- * aria-busy on Refresh, Previous and Next, which are visible together, so a
- * screen reader was told three controls were updating when one was. */
+const canWrite = state(false)
+const canManage = state(false)
+/* Which control the in-flight load belongs to, so only that one reads busy. */
 const busySource = state('refresh')
 
-const addOpen = state(false)
-const addEmail = state('')
-const addFirstName = state('')
-const addLastName = state('')
-const saving = state(false)
-const addError = state('')
+/* One panel at a time: '', 'add', 'edit', 'import' or 'audience'. */
+const panel = state('')
+/* The change in flight, so only its button reads busy. */
+const busy = state('')
+const notice = state('')
+const actionError = state('')
+const panelError = state('')
+
+const email = state('')
+const phone = state('')
+const firstName = state('')
+const lastName = state('')
+const agreed = state(false)
+const editing = state<ContactView | null>(null)
+const confirming = state('')
+const picked = state<number[]>([])
+
+const importFile = state<File | null>(null)
+const report = state<ImportReport | null>(null)
+const audienceName = state('')
+
+const fileUrl = state('')
+const fileName = state('')
+const fileLink = useRef('fileLink')
 
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
 const nextBusy = derived(() => loading() && busySource() === 'next')
+const filtered = derived(() => !!search().trim() || !!status() || audienceId() !== 0)
 const showEmpty = derived(() => !loading() && !errorText() && contacts().length === 0)
 const showTable = derived(() => !loading() && !errorText() && contacts().length > 0)
-/* The count line says what is on screen, and the workspace total only when the
- * paginator supplied one: `total` is optional on the envelope, and printing a
- * zero we were never told would be a lie about an empty workspace. */
-const countLabel = derived(() => {
-  const shown = contacts().length
-  const all = total()
-  if (typeof all === 'number')
-    return `${shown} of ${all}`
-  return String(shown)
-})
+const countLabel = derived(() => `${contacts().length} of ${total().toLocaleString('en-US')}`)
+const audience = derived(() => audiences().find(item => item.id === audienceId()) ?? null)
+const otherAudiences = derived(() => audiences().filter(item => item.id !== audienceId()))
+const heading = derived(() => audience()?.name ?? 'Everybody')
+const allPicked = derived(() => contacts().length > 0 && contacts().every(contact => picked().includes(contact.id)))
+
+/* Only the newest listing may land. A slow answer for "ma" must not replace
+ * the one for "maya". Not a signal: nothing on the page shows it. */
+let asked = 0
 
 async function load(source = 'refresh') {
+  const mine = ++asked
   busySource.set(source)
   loading.set(true)
   errorText.set('')
+  picked.set([])
   try {
-    const response = await fetch(contactsUrl({
-      page: page(),
-      perPage: CONTACTS_PER_PAGE,
-      search: search(),
-      status: status(),
-    }), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-
-    if (!response.ok) {
+    const response = await fetch(contactsUrl({ page: page(), perPage: CONTACTS_PER_PAGE, search: search(), status: status(), audience: audienceId() }), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    const body = response.ok ? await response.json() : null
+    if (mine !== asked)
+      return
+    if (!body) {
       errorText.set(listErrorMessage(response.status))
       contacts.set([])
       return
     }
-
-    const body = await response.json()
     contacts.set(toContactViews(body))
-    total.set(typeof body?.total === 'number' ? body.total : null)
-    hasMore.set(body?.has_more_pages === true)
+    total.set(Number(body.total) || 0)
+    hasMore.set(body.has_more_pages === true)
+    canWrite.set(body.can?.write === true)
+    canManage.set(body.can?.manage === true)
   }
   catch {
-    // A network failure, not a refusal: there is no status to explain.
+    if (mine !== asked)
+      return
     errorText.set('Contacts could not be loaded. Check your connection and try again.')
     contacts.set([])
   }
   finally {
-    loading.set(false)
+    if (mine === asked)
+      loading.set(false)
   }
 }
 
-/* Typing is debounced so a six-letter name is one request, not six. The delay
- * is deliberately below the ~400ms where a list stops feeling attached to the
- * keyboard. `useDebounceFn` rather than setTimeout, which rule 8 prohibits. */
+async function loadAudiences() {
+  try {
+    const response = await fetch(audienceListUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (response.ok)
+      audiences.set(toAudienceViews(await response.json()))
+  }
+  catch {
+    // The contacts say what went wrong. Without audiences the list is still everybody.
+  }
+}
+
+function reload() {
+  void loadAudiences()
+  void load()
+}
+
+/* Typing is debounced so a six-letter name is one request, not six. */
 const runSearch = useDebounceFn(() => {
   page.set(1)
   void load()
 }, 250)
 
-function onSearchInput() {
-  runSearch()
-}
-
 function onStatusChange() {
   page.set(1)
+  void load()
+}
+
+function clearFilters() {
+  search.set('')
+  status.set('')
+  audienceId.set(0)
+  page.set(1)
+  void load()
+}
+
+function openAudience(id: number) {
+  audienceId.set(id)
+  page.set(1)
+  confirming.set('')
+  closePanel()
   void load()
 }
 
@@ -143,69 +181,218 @@ function previousPage() {
   void load('prev')
 }
 
-function toggleAdd() {
-  addOpen.update(value => !value)
-  addError.set('')
+function closePanel() {
+  panel.set('')
+  panelError.set('')
+  confirming.set('')
+  editing.set(null)
+  report.set(null)
+}
+
+function fill(contact: ContactView | null) {
+  email.set(contact?.email ?? '')
+  phone.set(contact?.phone ?? '')
+  firstName.set(contact?.firstName ?? '')
+  lastName.set(contact?.lastName ?? '')
+  agreed.set(false)
+}
+
+function openPanel(name: string) {
+  const open = panel() === name
+  closePanel()
+  notice.set('')
+  actionError.set('')
+  if (open)
+    return
+  fill(null)
+  importFile.set(null)
+  audienceName.set('')
+  panel.set(name)
+}
+
+function openEdit(contact: ContactView) {
+  closePanel()
+  notice.set('')
+  actionError.set('')
+  fill(contact)
+  editing.set(contact)
+  panel.set('edit')
+}
+
+function togglePick(id: number) {
+  picked.update(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])
+}
+
+function toggleAll() {
+  picked.set(allPicked() ? [] : contacts().map(contact => contact.id))
+}
+
+/* One request. Answers the response when it worked, and says why under `where` when it did not. */
+async function send(name: string, url: string, method: string, payload: object | null, where: typeof panelError, fallback: string): Promise<Response | null> {
+  if (busy())
+    return null
+  busy.set(name)
+  where.set('')
+  notice.set('')
+  try {
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() || '' },
+      body: payload ? JSON.stringify(payload) : undefined,
+    })
+    if (response.ok)
+      return response
+    where.set(changeError(await response.json().catch(() => null), response.status, fallback))
+  }
+  catch {
+    where.set(`${fallback} Check your connection and try again.`)
+  }
+  finally {
+    busy.set('')
+  }
+  return null
+}
+
+/* Hand the person a file the API answered with. */
+async function save(response: Response, name: string) {
+  if (fileUrl())
+    URL.revokeObjectURL(fileUrl())
+  fileUrl.set(URL.createObjectURL(await response.blob()))
+  fileName.set(name)
+  await nextTick()
+  fileLink.current?.click()
+}
+
+function details() {
+  return { email: email().trim(), phone: phone().trim(), firstName: firstName().trim(), lastName: lastName().trim() }
 }
 
 async function addContact() {
-  const email = addEmail().trim()
-  if (!email) {
-    addError.set('An email address is required.')
+  if (!email().trim() && !phone().trim()) {
+    panelError.set('Enter an email address or a phone number.')
     return
   }
+  const response = await send('add', CONTACTS_ENDPOINT, 'POST', { ...details(), consent: agreed(), audienceId: audienceId() }, panelError, 'The contact could not be saved.')
+  if (!response)
+    return
+  const body = await response.json()
+  closePanel()
+  notice.set(body.heldBack ? 'Added. They unsubscribed or bounced before, so nothing will be sent to them unless they sign up again themselves.' : 'The contact was added.')
+  page.set(1)
+  reload()
+}
 
-  saving.set(true)
-  addError.set('')
-  try {
-    const response = await fetch('/api/v1/contacts', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-Token': csrfToken() || '',
-      },
-      body: JSON.stringify({
-        email,
-        first_name: addFirstName().trim() || null,
-        last_name: addLastName().trim() || null,
-        source: 'dashboard',
-      }),
-    })
-
-    if (response.status === 201 || response.ok) {
-      addEmail.set('')
-      addFirstName.set('')
-      addLastName.set('')
-      addOpen.set(false)
-      page.set(1)
-      await load()
-      return
-    }
-
-    /* 409 is the auto-CRUD layer's unique-constraint answer, and `contacts`
-     * carries a unique index on (team_id, email). Saying so is more use than
-     * a generic failure, because the fix is to search for the person instead. */
-    if (response.status === 409)
-      addError.set('That email address is already a contact in this workspace.')
-    else if (response.status === 422)
-      addError.set('That email address was rejected as invalid.')
-    else if (response.status === 403)
-      addError.set('That request was refused. Reload the page and try again.')
-    else
-      addError.set(`The contact could not be saved (${response.status}).`)
-  }
-  catch {
-    addError.set('The contact could not be saved. Check your connection and try again.')
-  }
-  finally {
-    saving.set(false)
+async function saveContact() {
+  const contact = editing()
+  if (contact && await send('save', `${CONTACTS_ENDPOINT}/${contact.id}`, 'PATCH', details(), panelError, 'The contact could not be saved.')) {
+    closePanel()
+    notice.set('The contact was saved.')
+    void load()
   }
 }
 
+async function setArchived(next: 'archived' | 'active') {
+  const contact = editing()
+  if (contact && await send('archive', `${CONTACTS_ENDPOINT}/${contact.id}`, 'PATCH', { status: next }, panelError, 'The contact could not be changed.')) {
+    closePanel()
+    notice.set(next === 'archived' ? `${contact.name} is archived. Nothing is sent to an archived contact.` : `${contact.name} is out of the archive.`)
+    void load()
+  }
+}
+
+async function downloadData() {
+  const contact = editing()
+  if (!contact)
+    return
+  const response = await send('data', `${CONTACTS_ENDPOINT}/${contact.id}/data`, 'POST', {}, panelError, 'The file could not be made.')
+  if (response)
+    await save(response, `contact-${contact.id}.json`)
+}
+
+async function erase() {
+  const contact = editing()
+  if (contact && await send('erase', `${CONTACTS_ENDPOINT}/${contact.id}`, 'DELETE', null, panelError, 'The contact could not be erased.')) {
+    closePanel()
+    notice.set('That person and what was held about them are gone from this workspace.')
+    reload()
+  }
+}
+
+function chooseFile(event: Event) {
+  importFile.set((event.target as HTMLInputElement).files?.[0] ?? null)
+  report.set(null)
+  panelError.set(importFile() ? importFileError(importFile()) : '')
+}
+
+async function runImport() {
+  const file = importFile()
+  const problem = importFileError(file)
+  if (!file || problem) {
+    panelError.set(problem)
+    return
+  }
+  report.set(null)
+  const response = await send('import', `${CONTACTS_ENDPOINT}/import`, 'POST', { csv: await file.text(), filename: file.name, consent: agreed(), audienceId: audienceId() }, panelError, 'The file could not be imported.')
+  if (!response)
+    return
+  report.set(toImportReport(await response.json()))
+  page.set(1)
+  reload()
+}
+
+async function exportContacts() {
+  const response = await send('export', `${CONTACTS_ENDPOINT}/export`, 'POST', { search: search().trim(), status: status(), audience: audienceId() }, actionError, 'The file could not be made.')
+  if (!response)
+    return
+  await save(response, 'contacts.csv')
+  notice.set('Your file is downloading.')
+}
+
+async function createAudience() {
+  const name = audienceName().trim()
+  if (!name) {
+    panelError.set('An audience needs a name.')
+    return
+  }
+  const response = await send('audience', AUDIENCES_ENDPOINT, 'POST', { name, channel: 'all' }, panelError, 'The audience could not be saved. Another one may have that name.')
+  if (!response)
+    return
+  const id = Number((await response.json())?.data?.id) || 0
+  closePanel()
+  notice.set(`${name} is ready. Pick people from the list to add them, or import a file into it.`)
+  await loadAudiences()
+  if (picked().length > 0 && id)
+    await changeMembers(id, 'add')
+}
+
+async function deleteAudience() {
+  const current = audience()
+  if (!current || !await send('delete-audience', `${AUDIENCES_ENDPOINT}/${current.id}`, 'DELETE', null, actionError, 'The audience could not be deleted.')) {
+    confirming.set('')
+    return
+  }
+  openAudience(0)
+  notice.set(`${current.name} was deleted. Its people are still contacts.`)
+  void loadAudiences()
+}
+
+async function changeMembers(id: number, change: 'add' | 'remove') {
+  const response = await send(`${change}:${id}`, `${AUDIENCES_ENDPOINT}/${id}/members`, 'POST', { [change]: picked() }, actionError, 'The audience could not be changed.')
+  if (!response)
+    return
+  const data = (await response.json())?.data ?? {}
+  const name = audiences().find(item => item.id === id)?.name ?? 'the audience'
+  notice.set(change === 'add' ? `${Number(data.added) || 0} added to ${name}.` : `${Number(data.removed) || 0} removed from ${name}. They are still contacts.`)
+  reload()
+}
+
 onMount(() => {
-  void load()
+  reload()
+})
+onDestroy(() => {
+  if (fileUrl())
+    URL.revokeObjectURL(fileUrl())
 })
 </script>
 
@@ -215,55 +402,194 @@ onMount(() => {
       <div>
         <p class="font-bold text-[11px] text-accent tracking-[0.2em] uppercase">Audience</p>
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">People, not rows.</h1>
-        <p class="mt-2 max-w-2xl text-fg-muted text-sm">One profile across email, SMS, purchases, consent, and publication membership. Scoped to this workspace, with suppression enforced by the delivery path.</p>
+        <p class="mt-2 max-w-2xl text-fg-muted text-sm">Everybody this workspace knows, and the audiences you send to. Only people who agreed to hear from you are sent anything.</p>
       </div>
-      <div class="flex gap-2">
-        <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
-          <span :show="!refreshBusy()">Refresh</span>
-          <span :show="refreshBusy()" style="display:none">Refreshing...</span>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" @click="reload()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(refreshBusy())">Refresh</span>
+            <span :show="refreshBusy()" style="display:none">Refreshing...</span>
+          </button>
+        <button :if="canManage()" type="button" @click="exportContacts()" :disabled="busy() === 'export' || busy() !== '' || total() === 0" :aria-busy="busy() === 'export'" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+          <span :show="busy() !== 'export'">Export</span>
+          <span :show="busy() === 'export'" style="display:none">Exporting...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Add contact</button>
+        <button :if="canWrite()" type="button" @click="openPanel('import')" :aria-expanded="panel() === 'import'" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Import</button>
+        <button :if="canWrite()" type="button" @click="openPanel('add')" :aria-expanded="panel() === 'add'" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Add contact</button>
+        <a ref="fileLink" :href="fileUrl()" :download="fileName()" class="hidden" tabindex="-1" aria-hidden="true">Download</a>
       </div>
     </header>
 
-    <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-contact-title">
+    <p :if="actionError()" class="mb-5 p-4 font-bold text-danger text-sm bg-panel border border-line rounded-panel" role="alert">{{ actionError() }}</p>
+    <p :if="notice()" class="mb-5 p-4 font-bold text-sm bg-panel border border-line rounded-panel" role="status">{{ notice() }}</p>
+
+    <section :if="panel() === 'add'" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-contact-title">
       <h2 id="add-contact-title" class="font-bold text-sm">Add a contact</h2>
-      <p class="mt-1 text-fg-muted text-xs">They are added with no consent recorded, so nothing will send to them until consent arrives through a form, an import, or the preference centre.</p>
-      <div class="grid gap-3 sm:grid-cols-3 mt-4">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">
         <label class="block font-bold text-xs">
           Email address
-          <input x-model.trim="addEmail" type="email" autocomplete="off" class="mt-1 field" placeholder="person@example.com">
+          <input x-model.trim="email" type="email" autocomplete="off" maxlength="255" class="mt-1 field">
+        </label>
+        <label class="block font-bold text-xs">
+          Phone
+          <input x-model.trim="phone" type="tel" autocomplete="off" maxlength="32" class="mt-1 field">
         </label>
         <label class="block font-bold text-xs">
           First name
-          <input x-model.trim="addFirstName" type="text" autocomplete="off" class="mt-1 field">
+          <input x-model.trim="firstName" type="text" autocomplete="off" maxlength="100" class="mt-1 field">
         </label>
         <label class="block font-bold text-xs">
           Last name
-          <input x-model.trim="addLastName" type="text" autocomplete="off" class="mt-1 field">
+          <input x-model.trim="lastName" type="text" autocomplete="off" maxlength="100" class="mt-1 field">
         </label>
       </div>
-      <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
+      <label class="flex gap-3 items-start mt-4 text-sm">
+        <input x-model="agreed" type="checkbox" class="mt-1">
+        <span>This person agreed to receive email from us.<span class="block text-fg-muted text-xs">Leave it clear if they have not. They are kept as a contact and sent nothing.</span></span>
+      </label>
+      <p :if="audience()" class="mt-3 text-fg-muted text-xs">They join {{ heading() }}.</p>
+      <p :if="panelError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ panelError() }}</p>
       <div class="flex gap-2 mt-4">
-        <button type="button" @click="addContact()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
-          <span :show="!saving()">Save contact</span>
-          <span :show="saving()" style="display:none">Saving...</span>
-        </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Cancel</button>
+        <button type="button" @click="addContact()" :disabled="busy() !== ''" :aria-busy="busy() === 'add'" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'add')">Save contact</span>
+            <span :show="busy() === 'add'" style="display:none">Saving...</span>
+          </button>
+        <button type="button" @click="closePanel()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Cancel</button>
+      </div>
+    </section>
+
+    <section :if="panel() === 'edit'" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="edit-contact-title">
+      <h2 id="edit-contact-title" class="font-bold text-sm">Edit contact</h2>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">
+        <label class="block font-bold text-xs">
+          Email address
+          <input x-model.trim="email" type="email" autocomplete="off" maxlength="255" class="mt-1 field">
+        </label>
+        <label class="block font-bold text-xs">
+          Phone
+          <input x-model.trim="phone" type="tel" autocomplete="off" maxlength="32" class="mt-1 field">
+        </label>
+        <label class="block font-bold text-xs">
+          First name
+          <input x-model.trim="firstName" type="text" autocomplete="off" maxlength="100" class="mt-1 field">
+        </label>
+        <label class="block font-bold text-xs">
+          Last name
+          <input x-model.trim="lastName" type="text" autocomplete="off" maxlength="100" class="mt-1 field">
+        </label>
+      </div>
+      <p :if="panelError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ panelError() }}</p>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button type="button" @click="saveContact()" :disabled="busy() !== ''" :aria-busy="busy() === 'save'" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'save')">Save changes</span>
+            <span :show="busy() === 'save'" style="display:none">Saving...</span>
+          </button>
+        <button type="button" @click="closePanel()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Cancel</button>
+        <button :if="editing()?.status !== 'archived'" type="button" @click="setArchived('archived')" :disabled="busy() !== ''" :aria-busy="busy() === 'archive'" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Archive</button>
+        <button :if="editing()?.status === 'archived'" type="button" @click="setArchived('active')" :disabled="busy() !== ''" :aria-busy="busy() === 'archive'" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Bring back</button>
+      </div>
+      <div :if="canManage()" class="mt-5 pt-5 border-line border-t">
+        <h3 class="font-bold text-sm">Their data</h3>
+        <p class="mt-1 max-w-2xl text-fg-muted text-xs">When somebody asks for what you hold about them, download it. When they ask to be forgotten, erase them. An unsubscribe is remembered either way, so they are not written to again.</p>
+        <div :if="confirming() !== 'erase'" class="flex flex-wrap gap-2 mt-3">
+          <button type="button" @click="downloadData()" :disabled="busy() !== ''" :aria-busy="busy() === 'data'" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'data')">Download their data</span>
+            <span :show="busy() === 'data'" style="display:none">Preparing...</span>
+          </button>
+          <button type="button" @click="confirming.set('erase')" class="px-5 min-h-11 font-bold text-danger text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Erase this person</button>
+        </div>
+        <div :if="confirming() === 'erase'" class="mt-3" role="group" aria-label="Confirm erasing">
+          <p class="font-bold text-sm">Erase {{ editing()?.name }} for good? This cannot be undone.</p>
+          <div class="flex flex-wrap gap-2 mt-3">
+            <button type="button" @click="erase()" :disabled="busy() !== ''" :aria-busy="busy() === 'erase'" class="px-5 min-h-11 font-bold text-danger text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'erase')">Erase for good</span>
+            <span :show="busy() === 'erase'" style="display:none">Erasing...</span>
+          </button>
+            <button type="button" @click="confirming.set('')" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Keep them</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section :if="panel() === 'import'" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="import-title">
+      <h2 id="import-title" class="font-bold text-sm">Import a list</h2>
+      <p class="mt-1 max-w-2xl text-fg-muted text-xs">A CSV file with a heading row and an Email column, up to 10,000 rows. First name, last name and phone are read when they are there. Details you already have are kept.</p>
+      <label class="block mt-4 max-w-md font-bold text-xs">
+        CSV file
+        <input type="file" accept=".csv,.tsv,.txt,text/csv" @change="chooseFile($event)" class="mt-1 field">
+      </label>
+      <label class="flex gap-3 items-start mt-4 text-sm">
+        <input x-model="agreed" type="checkbox" class="mt-1">
+        <span>Everybody in this file agreed to receive email from us.<span class="block text-fg-muted text-xs">Without this they are added and sent nothing. Anyone who unsubscribed before stays unsubscribed.</span></span>
+      </label>
+      <p :if="audience()" class="mt-3 text-fg-muted text-xs">Everybody in the file joins {{ heading() }}.</p>
+      <p :if="panelError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ panelError() }}</p>
+      <div :if="report()" class="mt-4 p-4 text-sm bg-surface-sunken rounded-control" role="status">
+        <p class="font-bold">{{ report()?.summary }}</p>
+        <template :for="(note, index) in report()?.notes ?? []" :key="index">
+          <p class="mt-1">{{ note }}</p>
+        </template>
+        <div class="overflow-y-auto mt-2 max-h-40 text-fg-muted text-xs">
+          <template :for="(line, index) in report()?.rejected ?? []" :key="index">
+            <p>{{ line }}</p>
+          </template>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-4">
+        <button type="button" @click="runImport()" :disabled="busy() !== ''" :aria-busy="busy() === 'import'" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'import')">Import</span>
+            <span :show="busy() === 'import'" style="display:none">Importing...</span>
+          </button>
+        <button type="button" @click="closePanel()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Close</button>
+      </div>
+    </section>
+
+    <section class="mb-5" aria-labelledby="audiences-title">
+      <h2 id="audiences-title" class="sr-only">Audiences</h2>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" @click="openAudience(0)" :aria-pressed="audienceId() === 0" :class="audienceId() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Everybody</button>
+        <template :for="item in audiences()" :key="item.id">
+          <button type="button" @click="openAudience(item.id)" :aria-pressed="audienceId() === item.id" :class="audienceId() === item.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">{{ item.name }} <span class="font-normal">{{ item.size }}</span></button>
+        </template>
+        <button :if="canWrite()" type="button" @click="openPanel('audience')" :aria-expanded="panel() === 'audience'" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 text-fg bg-panel hover:bg-surface-hover">New audience</button>
+      </div>
+      <div :if="panel() === 'audience'" class="mt-3 p-5 bg-panel border border-line rounded-panel">
+        <label class="block max-w-md font-bold text-xs">
+          Audience name
+          <input x-model.trim="audienceName" @keydown.enter="createAudience()" type="text" maxlength="120" autocomplete="off" class="mt-1 field" placeholder="Newsletter readers">
+        </label>
+      <p :if="panelError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ panelError() }}</p>
+        <div class="flex gap-2 mt-4">
+          <button type="button" @click="createAudience()" :disabled="busy() !== ''" :aria-busy="busy() === 'audience'" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'audience')">Create audience</span>
+            <span :show="busy() === 'audience'" style="display:none">Creating...</span>
+          </button>
+          <button type="button" @click="closePanel()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Cancel</button>
+        </div>
       </div>
     </section>
 
     <section class="overflow-hidden bg-panel border border-line rounded-panel" aria-labelledby="contacts-title">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
         <div>
-          <h2 id="contacts-title" class="font-bold">Contacts</h2>
+          <h2 id="contacts-title" class="font-bold">{{ heading() }}</h2>
           <p class="text-fg-muted text-xs">Showing {{ countLabel() }}</p>
+          <button :if="audience() && canWrite() && confirming() !== 'audience'" type="button" @click="confirming.set('audience')" class="mt-1 min-h-11 font-bold text-fg-muted hover:text-fg text-xs underline underline-offset-4 focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Delete this audience</button>
+          <div :if="confirming() === 'audience'" class="mt-2" role="group" aria-label="Confirm deleting the audience">
+            <p class="text-sm">Delete {{ heading() }}? Its people stay as contacts.</p>
+            <div class="flex gap-2 mt-2">
+              <button type="button" @click="deleteAudience()" :disabled="busy() !== ''" :aria-busy="busy() === 'delete-audience'" class="px-5 min-h-11 font-bold text-danger text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+            <span :show="!(busy() === 'delete-audience')">Delete</span>
+            <span :show="busy() === 'delete-audience'" style="display:none">Deleting...</span>
+          </button>
+              <button type="button" @click="confirming.set('')" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Keep it</button>
+            </div>
+          </div>
         </div>
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <label class="block relative">
             <span class="sr-only">Search contacts</span>
             <span aria-hidden="true" class="absolute left-3 top-3 h-4 w-4 text-fg-muted i-hugeicons-search-01"></span>
-            <input x-model.trim="search" @input="onSearchInput()" type="search" class="pl-9 field" placeholder="Search name or email">
+            <input x-model.trim="search" @input="runSearch()" type="search" class="pl-9 field" placeholder="Search name or email">
           </label>
           <label class="block">
             <span class="sr-only">Filter by status</span>
@@ -275,6 +601,15 @@ onMount(() => {
             </select>
           </label>
         </div>
+      </div>
+
+      <div :if="picked().length > 0" class="flex flex-wrap gap-2 items-center p-4 bg-surface-sunken border-b border-line" role="group" aria-label="Change the picked contacts">
+        <p class="font-bold text-sm">{{ picked().length }} picked</p>
+        <template :for="item in otherAudiences()" :key="item.id">
+          <button type="button" @click="changeMembers(item.id, 'add')" :disabled="busy() !== ''" :aria-busy="busy() === 'add:' + item.id" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Add to {{ item.name }}</button>
+        </template>
+        <button :if="audience()" type="button" @click="changeMembers(audienceId(), 'remove')" :disabled="busy() !== ''" :aria-busy="busy() === 'remove:' + audienceId()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Remove from {{ heading() }}</button>
+        <button type="button" @click="openPanel('audience')" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Add to a new audience</button>
       </div>
 
       {{-- Loading. A row-shaped skeleton rather than a spinner, so the table
@@ -297,8 +632,9 @@ onMount(() => {
 
       <div :if="showEmpty()" class="p-10 text-center">
         <span aria-hidden="true" class="inline-block h-7 w-7 text-fg-muted i-hugeicons-user-multiple-02"></span>
-        <p class="mt-3 font-bold">No contacts match this view.</p>
-        <p class="mt-1 text-fg-muted text-sm">Clear the search and the status filter to see everyone, or add the first contact to this workspace.</p>
+        <p class="mt-3 font-bold">{{ filtered() ? 'Nobody matches this view.' : 'No contacts yet.' }}</p>
+        <p :if="!filtered()" class="mt-1 text-fg-muted text-sm">Import a list, add somebody by hand, or put a signup form on your site.</p>
+        <button :if="filtered()" type="button" @click="clearFilters()" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Show everybody</button>
       </div>
 
       {{-- Phone: one card per person. The table below carries five columns,
@@ -306,7 +642,10 @@ onMount(() => {
       <div :if="showTable()" class="sm:hidden divide-line divide-y">
         <template :for="contact in contacts()" :key="contact.id">
           <article class="p-5">
-            <h3 class="font-bold text-sm">{{ contact.name }}</h3>
+            <div class="flex gap-3 items-start justify-between">
+              <h3 class="font-bold text-sm">{{ contact.name }}</h3>
+              <input :if="canWrite()" type="checkbox" :checked="picked().includes(contact.id)" @change="togglePick(contact.id)" :aria-label="'Pick ' + contact.name" class="h-5 w-5">
+            </div>
             <p class="mt-0.5 break-all text-fg-muted text-xs">{{ contact.address }}</p>
             <dl class="grid gap-3 grid-cols-2 mt-4 text-xs">
               <div>
@@ -322,31 +661,36 @@ onMount(() => {
                 <dd><span class="audience-consent-badge">{{ contact.statusLabel }}</span></dd>
               </div>
             </dl>
+            <button :if="canWrite()" type="button" @click="openEdit(contact)" :aria-label="'Edit ' + contact.name" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Edit</button>
           </article>
         </template>
       </div>
 
       <div :if="showTable()" class="hidden sm:block overflow-x-auto">
-        <table class="min-w-[760px] w-full text-left">
+        <table class="min-w-[640px] w-full text-left">
           <caption class="sr-only">Contacts in this workspace</caption>
           <thead class="text-[10px] text-fg-muted tracking-[0.14em] uppercase bg-surface-sunken">
             <tr>
+              <th :if="canWrite()" scope="col" class="pl-5 py-3 w-10"><input type="checkbox" :checked="allPicked()" @change="toggleAll()" aria-label="Pick everybody on this page" class="h-4 w-4"></th>
               <th scope="col" class="px-5 py-3">Contact</th>
-              <th scope="col" class="px-5 py-3">Source</th>
+              <th scope="col" class="hidden xl:table-cell px-5 py-3">Source</th>
               <th scope="col" class="px-5 py-3">Status</th>
               <th scope="col" class="px-5 py-3">Last engaged</th>
+              <th :if="canWrite()" scope="col" class="px-5 py-3"><span class="sr-only">Edit</span></th>
             </tr>
           </thead>
           <tbody>
             <template :for="contact in contacts()" :key="contact.id">
               <tr class="hover:bg-surface-hover border-line border-t">
+                <td :if="canWrite()" class="pl-5 py-4"><input type="checkbox" :checked="picked().includes(contact.id)" @change="togglePick(contact.id)" :aria-label="'Pick ' + contact.name" class="h-4 w-4"></td>
                 <td class="px-5 py-4">
                   <p class="font-bold text-sm">{{ contact.name }}</p>
                   <p class="mt-0.5 text-fg-muted text-xs">{{ contact.address }}</p>
                 </td>
-                <td class="px-5 py-4 text-sm">{{ contact.source }}</td>
+                <td class="hidden xl:table-cell px-5 py-4 text-sm">{{ contact.source }}</td>
                 <td class="px-5 py-4"><span class="audience-consent-badge">{{ contact.statusLabel }}</span></td>
-                <td class="px-5 py-4 text-sm">{{ contact.lastSeen }}</td>
+                <td class="px-5 py-4 text-sm whitespace-nowrap">{{ contact.lastSeen }}</td>
+                <td :if="canWrite()" class="px-5 py-2 text-right"><button type="button" @click="openEdit(contact)" :aria-label="'Edit ' + contact.name" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Edit</button></td>
               </tr>
             </template>
           </tbody>

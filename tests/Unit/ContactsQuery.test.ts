@@ -1,32 +1,19 @@
-/**
- * The contacts listing request, and the rows it turns into.
- *
- * These assertions are written against what `@stacksjs/orm`'s route generator
- * actually does, not against the OpenAPI document, which declares none of
- * these parameters. The generator reserves a fixed set of names (`page`,
- * `per_page`, `sort`, `fields`, `search`, `include`, `limit`, `offset`,
- * `with_count`, `withTrashed`, `onlyTrashed`) and turns EVERY OTHER parameter
- * that names a real column into an equality filter. Two consequences this file
- * pins down:
- *
- *   - `status` is a filter because `status` is a column, with no filter syntax
- *     involved. If the parameter were ever renamed, these tests say so.
- *   - an empty value must not be sent. The generator skips a blank today
- *     (`if (M.has(x) || !v) continue`), so a stray `status=` is harmless by
- *     luck rather than by design, and the next parameter the page adds may not
- *     be as lucky.
- */
+/** The audience page's requests, and the rows and messages it makes of them. */
 import { describe, expect, test } from 'bun:test'
 import {
+  changeError,
   CONTACTS_ENDPOINT,
   CONTACTS_PER_PAGE,
   CONTACT_STATUSES,
   contactsUrl,
   formatSeen,
+  importFileError,
   listErrorMessage,
+  sourceLabel,
   statusLabel,
   toContactView,
   toContactViews,
+  toImportReport,
 } from '../../resources/data/contacts-query'
 
 /** The query half of a built URL, as a plain object. */
@@ -35,14 +22,13 @@ function params(url: string): Record<string, string> {
 }
 
 describe('building the listing request', () => {
-  test('it asks the endpoint the model publishes', () => {
+  test('it asks the contacts endpoint', () => {
     expect(contactsUrl().startsWith(`${CONTACTS_ENDPOINT}?`)).toBe(true)
   })
 
   test('the default request is page one, newest first', () => {
     expect(params(contactsUrl())).toEqual({
       per_page: String(CONTACTS_PER_PAGE),
-      sort: '-created_at',
     })
   })
 
@@ -67,7 +53,7 @@ describe('building the listing request', () => {
     expect(params(contactsUrl({ search: '  maya  ' })).search).toBe('maya')
   })
 
-  test('a status is sent as the plain column filter the generator expects', () => {
+  test('a status is sent by its stored name', () => {
     expect(params(contactsUrl({ status: 'suppressed' })).status).toBe('suppressed')
   })
 
@@ -79,9 +65,9 @@ describe('building the listing request', () => {
     expect(url).not.toContain('a+b@example.com')
   })
 
-  test('sort names the column, not the attribute', () => {
-    // Model attributes are camelCase; `sort` is resolved against columns.
-    expect(params(contactsUrl()).sort).toBe('-created_at')
+  test('an audience is asked for by its id, and everybody by leaving it out', () => {
+    expect(params(contactsUrl({ audience: 12 })).audience).toBe('12')
+    expect(params(contactsUrl({ audience: 0 })).audience).toBeUndefined()
   })
 })
 
@@ -103,6 +89,10 @@ describe('turning a row into something readable', () => {
       status: 'active',
       statusLabel: 'Active',
       lastSeen: 'Mar 4, 2026',
+      email: 'maya@example.com',
+      phone: '',
+      firstName: 'Maya',
+      lastName: 'Alvarez',
     })
   })
 
@@ -128,6 +118,10 @@ describe('turning a row into something readable', () => {
       status: '',
       statusLabel: 'Unknown',
       lastSeen: '-',
+      email: '',
+      phone: '',
+      firstName: '',
+      lastName: '',
     })
   })
 
@@ -203,5 +197,34 @@ describe('explaining a refusal', () => {
   test('no message uses the punctuation the house rule bans', () => {
     for (const status of [401, 403, 429, 500, 503, 418])
       expect(listErrorMessage(status)).not.toMatch(/[—–]/)
+  })
+})
+
+describe('what the page says', () => {
+  test('a source is named, without the id it is stored under', () => {
+    expect(sourceLabel('import:9f1c')).toBe('Import')
+    expect(sourceLabel('form:9f1c')).toBe('Signup form')
+    expect(sourceLabel('dashboard')).toBe('Added by hand')
+    expect(sourceLabel('app:shop')).toBe('app:shop')
+  })
+
+  test('a refusal uses the server\'s words, and a crash does not', () => {
+    expect(changeError({ error: 'Audience not found' }, 404, 'no')).toBe('Audience not found')
+    expect(changeError({ error: 'SQLITE_ERROR near' }, 500, 'It could not be saved.')).toBe('It could not be saved.')
+    expect(changeError(null, 403, 'no')).toContain('role')
+  })
+
+  test('a spreadsheet and a large file are caught before they are sent', () => {
+    expect(importFileError(null)).toContain('Choose')
+    expect(importFileError({ name: 'List.XLSX', size: 10 })).toContain('CSV')
+    expect(importFileError({ name: 'list.csv', size: 6_000_000 })).toContain('5 MB')
+    expect(importFileError({ name: 'list.csv', size: 60 })).toBe('')
+  })
+
+  test('an import says what became of every row', () => {
+    const report = toImportReport({ data: { total: 8, created: 4, updated: 1, unchanged: 0, overLimit: 1, heldBack: 0, rejectedCount: 2, rejected: [{ row: 4, reason: 'No email address' }, { row: 5, reason: 'x' }] } })
+    expect(report.summary).toBe('4 people added from 8 rows.')
+    expect(report.notes).toHaveLength(3)
+    expect(report.rejected[0]).toBe('Row 4: No email address')
   })
 })

@@ -1,37 +1,10 @@
 /**
- * Reading the contacts list out of the application's own API.
+ * The audience page's requests, and the rows and messages it makes of them.
  *
- * `Contact` declares `useApi: { prefix: 'v1', uri: 'contacts', middleware:
- * ['auth', 'team'] }`, so `/api/v1/contacts` already exists, is already
- * team-scoped by the auto-CRUD layer's `belongsTo: ['Team']`, and already
- * paginates. Nothing here is a new endpoint; this is the request the dashboard
- * makes and the shape it gets back, written down so the page can be read
- * without also reading the generator.
- *
- * It lives in a module rather than inside the page's `<script client>` so the
- * query building and row formatting can be unit-tested without a browser, and
- * so the page is markup plus state rather than markup plus string arithmetic.
- * stx registers an imported module on the page and the client script reads its
- * exports off that registry, which is why this import works from a `<script
- * client>` block at all.
- *
- * ## What the generated endpoint actually supports
- *
- * Measured against `@stacksjs/orm`'s route generator rather than the OpenAPI
- * document, which declares none of these:
- *
- *   page, per_page   1-based, with `per_page` clamped by the generator
- *   search           LIKE %term% across the FIRST FIVE `useSearch.searchable`
- *                    fields, which for Contact is email, firstName, lastName
- *   sort             comma-separated columns, `-` prefix for descending
- *   <column>=<value> any other known column becomes an equality filter, which
- *                    is where `status` comes from. There is no dedicated
- *                    filter syntax to learn.
- *
- * The response envelope is `{ data, ...paginator }`. `has_more_pages` is the
- * only paginator field read here: the generator's runtime spells the current
- * page `page` while its published type says `current_page`, and a page number
- * this module already knows is not worth depending on either spelling for.
+ * A module rather than part of the page's `<script client>`, so the query
+ * building and the wording can be tested without a browser. The endpoints are
+ * the actions in `app/Actions/Api/V1/Contacts` and `.../Audiences`; reading,
+ * naming and renaming an audience is the generated `/api/v1/audiences`.
  */
 
 /** A contact exactly as the generated endpoint returns it: snake_case columns. */
@@ -52,6 +25,8 @@ export interface ContactListResponse {
   data?: ContactRow[]
   has_more_pages?: boolean
   total?: number
+  /** What the person asking may do: change contacts, and take them out of the workspace. */
+  can?: { write?: boolean, manage?: boolean }
 }
 
 /** What the page asks for. */
@@ -61,6 +36,8 @@ export interface ContactQuery {
   search?: string
   /** One of the `status` enum values, or empty for every status. */
   status?: string
+  /** An audience's id, or 0 for everybody. */
+  audience?: number
 }
 
 export const CONTACTS_ENDPOINT = '/api/v1/contacts'
@@ -83,14 +60,7 @@ export const CONTACT_STATUSES = [
   { value: 'archived', label: 'Archived' },
 ] as const
 
-/**
- * Build the listing URL.
- *
- * Empty values are left out rather than sent blank, because the generator
- * treats any unreserved parameter with a value as an equality filter: a bare
- * `status=` would be skipped today (it checks for a value) but `source=` next
- * to an empty input is one refactor away from filtering every row out.
- */
+/** The listing's address. What is not asked for is left out. Newest first is the endpoint's own order. */
 export function contactsUrl(query: ContactQuery = {}): string {
   const params = new URLSearchParams()
   const page = Math.max(1, Math.trunc(query.page ?? 1))
@@ -102,8 +72,8 @@ export function contactsUrl(query: ContactQuery = {}): string {
     params.set('search', search)
   if (query.status)
     params.set('status', query.status)
-  // Newest first. The column is created_at, not createdAt: sort names columns.
-  params.set('sort', '-created_at')
+  if (query.audience)
+    params.set('audience', String(query.audience))
   return `${CONTACTS_ENDPOINT}?${params.toString()}`
 }
 
@@ -118,6 +88,10 @@ export interface ContactView {
   status: string
   statusLabel: string
   lastSeen: string
+  email: string
+  phone: string
+  firstName: string
+  lastName: string
 }
 
 /** The words for a status, falling back to the raw value rather than hiding it. */
@@ -150,11 +124,28 @@ export function toContactView(row: ContactRow, locale?: string): ContactView {
     id: row.id,
     name: name || address || `Contact ${row.id}`,
     address,
-    source: row.source || 'Unknown',
+    source: sourceLabel(row.source),
     status: row.status || '',
     statusLabel: statusLabel(row.status),
     lastSeen: formatSeen(row.last_engaged_at, locale),
+    email: row.email || '',
+    phone: row.phone || '',
+    firstName: row.first_name || '',
+    lastName: row.last_name || '',
   }
+}
+
+/** Where they came from, without the id a form or an import is stored under. */
+export function sourceLabel(source?: string | null): string {
+  const value = (source || '').trim()
+  const kind = value.split(':')[0]
+  if (kind === 'form')
+    return 'Signup form'
+  if (kind === 'import')
+    return 'Import'
+  if (value === 'dashboard')
+    return 'Added by hand'
+  return value || 'Unknown'
 }
 
 /** Normalize a whole response, tolerating a body that carries no rows. */
@@ -181,4 +172,72 @@ export function listErrorMessage(status: number): string {
   if (status >= 500)
     return 'Contacts could not be loaded because the API is not answering.'
   return `Contacts could not be loaded (${status}).`
+}
+
+export const AUDIENCES_ENDPOINT = '/api/v1/audiences'
+export const AUDIENCE_NAME_MAX = 120
+
+export function audienceListUrl(): string {
+  return `${AUDIENCES_ENDPOINT}?per_page=100&sort=name`
+}
+
+export interface AudienceView { id: number, name: string, size: number }
+
+export function toAudienceViews(body: unknown): AudienceView[] {
+  const rows = (body as { data?: Array<Record<string, unknown>> } | null)?.data ?? []
+  return rows.map(row => ({ id: Number(row.id), name: String(row.name ?? '').trim() || `Audience ${row.id}`, size: Number(row.member_count) || 0 }))
+}
+
+/** What one refused request says: the server's words where it gave some a person can read. */
+export function changeError(body: unknown, status: number, fallback: string): string {
+  if (status === 401)
+    return 'Your session has ended. Sign in again to carry on.'
+  if (status === 429)
+    return 'Too many requests just now. Wait a moment and try again.'
+  const text = String((body as { error?: unknown } | null)?.error ?? '').trim()
+  if (status < 500 && text && text.length <= 240)
+    return text
+  return status === 403 ? 'Your role in this workspace does not allow that.' : fallback
+}
+
+/** The largest file the page reads. It is sent as text, in one request. */
+export const IMPORT_FILE_MAX = 5_000_000
+
+/** Why a file cannot be sent, or an empty string when it can. */
+export function importFileError(file: { name: string, size: number } | null | undefined): string {
+  if (!file)
+    return 'Choose a CSV file first.'
+  if (/\.(?:xlsx?|numbers|ods)$/i.test(file.name))
+    return 'That is a spreadsheet. Save or export it as CSV, then choose the CSV file.'
+  if (file.size > IMPORT_FILE_MAX)
+    return 'That file is larger than 5 MB. Split it and import each part.'
+  return ''
+}
+
+export interface ImportReport { summary: string, notes: string[], rejected: string[] }
+
+const people = (count: number): string => `${count.toLocaleString('en-US')} ${count === 1 ? 'person' : 'people'}`
+
+/** What an import did, in the order somebody would ask. */
+export function toImportReport(body: unknown): ImportReport {
+  const data = ((body as { data?: unknown } | null)?.data ?? {}) as Record<string, unknown>
+  const number = (key: string): number => Number(data[key]) || 0
+  const rows = Array.isArray(data.rejected) ? data.rejected as Array<{ row?: unknown, reason?: unknown }> : []
+  const notes: string[] = []
+  if (number('updated') > 0)
+    notes.push(`${people(number('updated'))} already here had missing details filled in.`)
+  if (number('unchanged') > 0)
+    notes.push(`${people(number('unchanged'))} already here needed no change.`)
+  if (number('heldBack') > 0)
+    notes.push(`${people(number('heldBack'))} unsubscribed or bounced before, so nothing will be sent to them.`)
+  if (number('overLimit') > 0)
+    notes.push(`${people(number('overLimit'))} did not fit in this workspace's plan and were left out.`)
+  const refused = number('rejectedCount')
+  if (refused > 0)
+    notes.push(`${refused.toLocaleString('en-US')} ${refused === 1 ? 'row was' : 'rows were'} not usable${refused > rows.length ? `. The first ${rows.length} are listed` : ''}.`)
+  return {
+    summary: `${people(number('created'))} added from ${number('total').toLocaleString('en-US')} ${number('total') === 1 ? 'row' : 'rows'}.`,
+    notes,
+    rejected: rows.map(row => `Row ${row.row}: ${row.reason}`),
+  }
 }
