@@ -341,6 +341,8 @@ export interface OutgoingMessage {
   html?: string
   text?: string
   headers: Record<string, string>
+  /** What kind of mail this is. Transactional unless it says otherwise. */
+  tag?: 'transactional' | 'marketing'
   /** Set when the message goes out from the app's own domain. */
   signing?: { domain: string, privateKey: string }
 }

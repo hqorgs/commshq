@@ -6,7 +6,7 @@ import { config } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
 import * as emailPackage from '@stacksjs/email'
 import { createHqService, sqlConnectCodeStore } from '@stacksjs/hq/service'
-import { IS_POSTGRES, sqlRun } from '../Support/sqlRun'
+import { IS_POSTGRES, JSON_PARAM, sqlRun } from '../Support/sqlRun'
 import { createCommshqAdapter } from './apps'
 import { createSqlAppStore } from './sqlStore'
 import { DKIM_SELECTOR } from './sendingDomain'
@@ -21,7 +21,7 @@ import { DKIM_SELECTOR } from './sendingDomain'
 
 export const sqlAppStore: AppStore = createSqlAppStore({
   run: sqlRun,
-  json: IS_POSTGRES ? 'CAST(CAST(? AS TEXT) AS jsonb)' : '?',
+  json: JSON_PARAM,
   appKey: () => String(config.app?.key || process.env.APP_KEY || ''),
   joinAudience: async (teamId, audienceId, contactId) => {
     const { joinAudience } = await import('../Support/audienceMembership')
@@ -132,7 +132,7 @@ export async function transport(message: OutgoingMessage): Promise<{ ok: boolean
     html: message.html,
     text: message.text,
     headers: message.headers,
-    tag: 'transactional',
+    tag: message.tag ?? 'transactional',
     // Bounces come back to CommsHQ, and SPF is checked against CommsHQ's own
     // domain, whose record covers the mail server. The signature carries the
     // app's domain.
