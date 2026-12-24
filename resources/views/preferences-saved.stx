@@ -1,6 +1,10 @@
 @extends('marketing')
 @section('title', 'Preferences saved | CommsHQ')
 @section('description', 'Your communication preferences have been saved.')
+<script server>
+/* Reached from a link in an email. Marked so that search engines and the sitemap leave it out. */
+useSeoMeta({ robots: 'noindex, nofollow' })
+</script>
 @section('content')
   <section class="mx-auto px-5 py-24 sm:py-32 lg:px-8 max-w-4xl text-center" aria-labelledby="preferences-title">
     <span class="block mx-auto h-10 w-10 coral i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>

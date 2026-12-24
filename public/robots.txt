@@ -5,8 +5,8 @@
 # This file stops well-behaved crawlers spending the request at all, and is the
 # only place that can speak for routes that never render HTML.
 #
-# No sitemap is published yet (sitemap.xml is a 404). Add a Sitemap: line here
-# when one exists rather than pointing crawlers at a missing file.
+# The sitemap is made from the pages under resources/views, leaving out the
+# ones marked noindex.
 
 User-agent: *
 
@@ -22,3 +22,5 @@ Disallow: /subscription-confirmed
 Disallow: /api/
 
 Allow: /
+
+Sitemap: https://commshq.org/sitemap.xml
