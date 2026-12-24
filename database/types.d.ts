@@ -544,6 +544,9 @@ declare module '@stacksjs/database' {
       description: string
       type: "email" | "sms" | "push" | "social" | "multi-channel"
       status: "draft" | "scheduled" | "sending" | "sent" | "paused" | "cancelled" | "failed" | "active" | "completed" | "archived"
+      status_reason: string
+      snapshot_at: string
+      resume_at: string
       subject: string
       template: string
       text: string

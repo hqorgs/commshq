@@ -3956,6 +3956,31 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "status_reason",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 500
+          },
+          {
+            "name": "snapshot_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "resume_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -25652,7 +25677,7 @@
       }
     ]
   },
-  "hash": "4b898d9ac88bcd2b6619942b210bbdba7d6ca658555b8dd11c66dfda825ea9b2",
+  "hash": "0d6c957d9b64988917c6e80938d9567847011e078b84f0dc6d942fb0ef449925",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T03:53:14.706Z"
+  "updatedAt": "2026-12-24T03:53:16.985Z"
 }
