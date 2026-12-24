@@ -117,6 +117,41 @@ export async function ensureOpenMeters(run: MeterSqlRun, teamId: number, options
   seen.add(mark)
 }
 
+/** The row a meter counts against at this moment. */
+const OPEN_METER = 'team_id = ? AND key = ? AND period_start <= ? AND period_end > ?'
+
+/**
+ * Count `quantity` against a team's meter if it fits, in one statement, so
+ * two sends at once cannot both take the last of an allowance. False when it
+ * does not fit.
+ */
+export async function reserveMeter(run: MeterSqlRun, teamId: number, meter: MeterKey, quantity: number): Promise<boolean> {
+  // A month nobody has sent in yet is opened by the first send in it.
+  await ensureOpenMeters(run, teamId)
+  const at = new Date().toISOString()
+  const rows = await run(
+    `UPDATE usage_meters SET quantity = quantity + ?, updated_at = ? WHERE ${OPEN_METER} AND (included_quantity IS NULL OR quantity + ? <= included_quantity) RETURNING id`,
+    [quantity, at, teamId, meter, at, at, quantity],
+  )
+  return rows.length > 0
+}
+
+/** How much of a meter is left this month. `null` is no limit. */
+export async function meterRemaining(run: MeterSqlRun, teamId: number, meter: MeterKey): Promise<number | null> {
+  await ensureOpenMeters(run, teamId)
+  const at = new Date().toISOString()
+  const row = (await run(`SELECT quantity, included_quantity FROM usage_meters WHERE ${OPEN_METER}`, [teamId, meter, at, at]))[0]
+  if (!row)
+    return 0
+  return row.included_quantity === null || row.included_quantity === undefined ? null : Math.max(0, Number(row.included_quantity) - Number(row.quantity))
+}
+
+/** Give back what was reserved for something that was never sent. */
+export async function releaseMeter(run: MeterSqlRun, teamId: number, meter: MeterKey, quantity: number): Promise<void> {
+  const at = new Date().toISOString()
+  await run(`UPDATE usage_meters SET quantity = CASE WHEN quantity >= ? THEN quantity - ? ELSE 0 END, updated_at = ? WHERE ${OPEN_METER}`, [quantity, quantity, at, teamId, meter, at, at])
+}
+
 /** `ensureOpenMeters` on this app's own database. */
 export async function ensureOpenMetersNow(teamId: number): Promise<void> {
   const { sqlRun } = await import('./sqlRun')

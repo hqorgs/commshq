@@ -1,6 +1,6 @@
 import type { MeterReading } from '@stacksjs/hq/service'
 import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow } from './apps'
-import { ensureOpenMeters } from '../Support/usagePeriods'
+import { ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
 import { seal, unseal } from './sealed'
 import { DKIM_SELECTOR } from './sendingDomain'
 
@@ -87,9 +87,6 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
     const row = (await query('SELECT id FROM connected_apps WHERE uuid = ? LIMIT 1', [appId]))[0]
     return row ? Number(row.id) : null
   }
-
-  /** The open period's meter row for a team. */
-  const OPEN_METER = 'team_id = ? AND key = ? AND period_start <= ? AND period_end > ?'
 
   const store: AppStore = {
     async teamOf(userId) {
@@ -240,21 +237,9 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
       return meters.length > 0 ? meters : [{ meter: 'emails', used: 0, limit: 0 }]
     },
 
-    async reserve(teamId, meter, quantity) {
-      // A month nobody has sent in yet is opened by the first send in it.
-      await ensureOpenMeters(query, teamId)
-      const at = now()
-      const rows = await query(
-        `UPDATE usage_meters SET quantity = quantity + ?, updated_at = ? WHERE ${OPEN_METER} AND (included_quantity IS NULL OR quantity + ? <= included_quantity) RETURNING id`,
-        [quantity, at, teamId, meter, at, at, quantity],
-      )
-      return rows.length > 0
-    },
+    reserve: (teamId, meter, quantity) => reserveMeter(query, teamId, meter, quantity),
 
-    async release(teamId, meter, quantity) {
-      const at = now()
-      await query(`UPDATE usage_meters SET quantity = CASE WHEN quantity >= ? THEN quantity - ? ELSE 0 END, updated_at = ? WHERE ${OPEN_METER}`, [quantity, quantity, at, teamId, meter, at, at])
-    },
+    release: (teamId, meter, quantity) => releaseMeter(query, teamId, meter, quantity),
 
     async suppressed(teamId, recipients) {
       if (recipients.length === 0)

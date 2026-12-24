@@ -14,6 +14,13 @@ export type SqlRun = (sql: string, params?: unknown[]) => Promise<Record<string,
 
 export const IS_POSTGRES: boolean = (process.env.DB_CONNECTION ?? String((config as any).database?.default ?? 'sqlite')) === 'postgres'
 
+/**
+ * The placeholder of a JSON value. On Postgres a string bound to a `jsonb`
+ * column is stored as a JSON *string*, a document inside quotes that no query
+ * can look into; binding it as text and casting stores the document.
+ */
+export const JSON_PARAM: string = IS_POSTGRES ? 'CAST(CAST(? AS TEXT) AS jsonb)' : '?'
+
 export const sqlRun: SqlRun = (sql, params = []) => {
   let i = 0
   return db.unsafe(IS_POSTGRES ? sql.replace(/\?/g, () => `$${++i}`) : sql, params) as unknown as Promise<Record<string, unknown>[]>
