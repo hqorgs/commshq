@@ -65,3 +65,17 @@ describe('a domain added in the dashboard', () => {
     expect((await one('SELECT sender_domain_id FROM connected_apps WHERE id = ?', [app])).sender_domain_id).toBeNull()
   })
 })
+
+describe('a sender', () => {
+  it('is removed only by somebody who could have added it', async () => {
+    const sender = await insert('sender_identities', { team_id: teamId, channel: 'email', name: 'Shop', address: 'hi@removed.example', status: 'pending' })
+    const member = await person(teamId, 'member')
+    expect((await member.as.delete(`/api/v1/sender-identities/${sender}`)).status).toBe(403)
+    expect((await rival.as.delete(`/api/v1/sender-identities/${sender}`)).status).toBe(404)
+    expect((await one('SELECT address FROM sender_identities WHERE id = ?', [sender])).address).toBe('hi@removed.example')
+
+    expect((await owner.as.delete(`/api/v1/sender-identities/${sender}`)).status).toBe(200)
+    expect(Number((await one('SELECT COUNT(*) AS n FROM sender_identities WHERE id = ?', [sender])).n)).toBe(0)
+    expect((await one('SELECT metadata FROM audit_events WHERE action = ? AND team_id = ?', ['sender_identity.deleted', teamId])).metadata).toContain('hi@removed.example')
+  })
+})

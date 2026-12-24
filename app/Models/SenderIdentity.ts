@@ -8,8 +8,9 @@ export default defineModel({
   // not, so a generated update could move a verified sender to an address at
   // a domain nobody proved while it stayed verified. Creating goes through
   // `CreateSenderIdentityAction`, which derives the status from the domain;
-  // changing an address means removing the sender and adding it again.
-  traits: { useUuid: true, useTimestamps: true, observe: true, useApi: { prefix: 'v1', uri: 'sender-identities', routes: ['index', 'show', 'destroy'], middleware: ['auth', 'team'] } },
+  // changing an address means removing the sender and adding it again. No
+  // generated `destroy` either: it asked for no role, and adding one does.
+  traits: { useUuid: true, useTimestamps: true, observe: true, useApi: { prefix: 'v1', uri: 'sender-identities', routes: ['index', 'show'], middleware: ['auth', 'team'] } },
   attributes: {
     channel: { required: true, fillable: true, validation: { rule: schema.enum(['email', 'sms']) } },
     name: { required: true, fillable: true, validation: { rule: schema.string().max(160) } },

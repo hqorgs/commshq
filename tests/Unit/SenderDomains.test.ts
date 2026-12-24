@@ -131,9 +131,9 @@ describe('no request body verifies anything', () => {
     expect(await source('app/Actions/Api/V1/Sending/VerifySenderDomainAction.ts')).not.toContain('request.get(')
   })
 
-  test('a sender has no generated create or update, and its status is derived', async () => {
+  test('a sender has no generated write, and its status is derived', async () => {
     const model = await source('app/Models/SenderIdentity.ts')
-    expect(model).toContain("routes: ['index', 'show', 'destroy']")
+    expect(model).toContain("routes: ['index', 'show']")
     const create = await source('app/Actions/Api/V1/Sending/CreateSenderIdentityAction.ts')
     expect(create).not.toContain("request.get('status')")
     expect(create).toContain("const status = verified ? 'verified' : 'pending'")
