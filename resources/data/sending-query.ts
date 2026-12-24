@@ -9,16 +9,15 @@
  * `DispatchCampaign` that requires a verified sending domain.
  *
  * The routes behind these pages are in `routes/api.ts` under
- * `Actions/Api/V1/Sending`. A domain is added as pending and given one TXT
- * record to publish; checking it looks that record up in DNS. A sender is an
- * email address, verified exactly when its domain is.
+ * `Actions/Api/V1/Sending`. A domain is added as pending and given the TXT
+ * records to publish; checking it looks them up in DNS. A sender is an email
+ * address, verified exactly when its domain is.
  *
  * ## What the pages do not show
  *
- * No SPF, DKIM or DMARC results, no TLS and no web domains. The check here
- * proves who may send as a domain. Whether receiving servers trust the mail
- * depends on the mail server's own records, which this application does not
- * read. No bounce or complaint rates either: nothing aggregates them.
+ * No SPF result, no TLS and no web domains. The check here proves who may
+ * send as a domain and that its mail can be signed as its own. No bounce or
+ * complaint rates either.
  */
 import { formatSeen } from './contacts-query'
 
@@ -95,7 +94,16 @@ export interface DomainRow {
   status?: string | null
   dns_records?: unknown
   verified_at?: string | null
+  /** When its signing key was last seen in DNS. */
+  dkim_verified_at?: string | null
   last_checked_at?: string | null
+}
+
+export interface DomainRecordView {
+  host: string
+  value: string
+  /** What publishing it does. */
+  why: string
 }
 
 export interface DomainView {
@@ -104,13 +112,21 @@ export interface DomainView {
   status: string
   statusLabel: string
   verified: boolean
-  /** The TXT record to publish, empty once verified or when the row has none. */
-  recordHost: string
-  recordValue: string
+  /** Verified, and its mail carries a signature receivers can check against it. */
+  signed: boolean
+  /** The TXT records still to publish, or none. */
+  records: DomainRecordView[]
   checkedLabel: string
 }
 
-function firstTxtRecord(dnsRecords: unknown): { host: string, value: string } {
+const RECORD_REASONS = {
+  ownership: 'Shows the domain is yours. Email cannot be sent from it until this is found.',
+  dkim: 'Lets inboxes check that your email is really from you. Without it, more of it lands in spam.',
+  dmarc: 'Optional. Asks receivers to report on mail that uses your domain. Skip it if you already have a DMARC record.',
+}
+
+/** The stored TXT records that are not known to be published yet. */
+function openRecords(dnsRecords: unknown, verified: boolean, signed: boolean): DomainRecordView[] {
   let records: unknown = dnsRecords
   if (typeof records === 'string') {
     try {
@@ -120,17 +136,21 @@ function firstTxtRecord(dnsRecords: unknown): { host: string, value: string } {
       records = null
     }
   }
-  const found = Array.isArray(records)
-    ? records.find((record: any) => record && record.type === 'TXT' && typeof record.host === 'string' && typeof record.value === 'string')
-    : undefined
-  return found ? { host: String(found.host), value: String(found.value) } : { host: '', value: '' }
+  if (!Array.isArray(records) || (verified && signed))
+    return []
+  return records
+    .filter((record: any) => record && record.type === 'TXT' && typeof record.host === 'string' && typeof record.value === 'string')
+    // A domain added before there were several has one record, its ownership.
+    .map((record: any) => ({ host: String(record.host), value: String(record.value), purpose: (record.purpose in RECORD_REASONS ? record.purpose : 'ownership') as keyof typeof RECORD_REASONS }))
+    .filter(record => !(record.purpose === 'ownership' && verified) && !(record.purpose === 'dkim' && signed))
+    .map(({ host, value, purpose }) => ({ host, value, why: RECORD_REASONS[purpose] }))
 }
 
 /** Normalize one domain row into the shape the list renders. */
 export function toDomainView(row: DomainRow, locale?: string): DomainView {
   const status = String(row.status || 'pending')
   const verified = status === 'verified'
-  const record = firstTxtRecord(row.dns_records)
+  const signed = verified && !!row.dkim_verified_at
 
   let checkedLabel = 'Not checked yet'
   if (verified)
@@ -142,11 +162,10 @@ export function toDomainView(row: DomainRow, locale?: string): DomainView {
     id: row.id,
     domain: (row.domain || '').trim() || `Domain ${row.id}`,
     status,
-    statusLabel: domainStatusLabel(status),
+    statusLabel: verified && !signed ? 'Verified, signing not set up' : domainStatusLabel(status),
     verified,
-    // A verified domain no longer needs the record on screen.
-    recordHost: verified ? '' : record.host,
-    recordValue: verified ? '' : record.value,
+    signed,
+    records: openRecords(row.dns_records, verified, signed),
     checkedLabel,
   }
 }
@@ -172,9 +191,11 @@ export function domainPayload(value?: string): { domain: string } {
 }
 
 /** What a DNS check answered with, in words. */
-export function verifyResultMessage(body: { data?: { verified?: boolean } } | null | undefined, domain: string): string {
+export function verifyResultMessage(body: { data?: { verified?: boolean, signed?: boolean } } | null | undefined, domain: string): string {
+  if (body?.data?.verified === true && body.data.signed === true)
+    return `${domain} is verified and its email is signed. Senders at this domain can be used.`
   if (body?.data?.verified === true)
-    return `${domain} is verified. Senders at this domain can now be used.`
+    return `${domain} is verified, so senders at it can be used. Its signing key was not found in DNS yet, so check again once that record is published.`
   return `The record for ${domain} was not found yet. DNS changes can take up to an hour to appear, so check again later.`
 }
 
@@ -286,7 +307,7 @@ export function listErrorMessage(status: number, what: string): string {
 /** What to tell someone when a change to a domain was refused. */
 export function domainErrorMessage(status: number): string {
   if (status === 409)
-    return 'That domain is already registered, here or in another workspace.'
+    return 'That domain is already in this workspace, or verified in another one.'
   if (status === 422)
     return 'That domain was rejected as invalid. Use a hostname such as mail.example.com.'
   if (status === 404)
