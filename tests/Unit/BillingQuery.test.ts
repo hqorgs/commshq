@@ -12,7 +12,10 @@ import {
   defaultPeriodKey,
   metersForPeriod,
   periodLabel,
+  planNote,
+  planPoints,
   subscriptionsUrl,
+  toPlanCards,
   toSubscriptionView,
   toSubscriptionViews,
   toUsagePeriods,
@@ -142,6 +145,37 @@ describe('the subscription on record', () => {
   test('no rows is an empty list, which the page reports as no subscription', () => {
     expect(toSubscriptionViews(null)).toEqual([])
     expect(toSubscriptionViews({ data: [] })).toEqual([])
+  })
+})
+
+describe('the plans on offer', () => {
+  const limits = { seats: 3, contacts: 5000, emailsPerMonth: 50000, publications: null, customDomains: 1, aiGenerations: 0, sms: false }
+  const offers = [
+    { key: 'free', name: 'Free', price: 0, limits },
+    { key: 'creator', name: 'Creator', price: 2900, limits },
+    { key: 'business', name: 'Business', price: 9900, limits: { ...limits, sms: true } },
+    { key: 'enterprise', name: 'Enterprise', price: null, limits },
+  ]
+  const billing = { plan: null, offers, canBuy: true, canManage: true, hasBillingAccount: false }
+  const card = (key: string, over = {}) => toPlanCards({ ...billing, ...over }, 'en-US').find(item => item.key === key)!
+
+  test('says what a plan allows and leaves out what it does not', () => {
+    expect(planPoints(limits)).toEqual(['3 seats', '5,000 contacts', '50,000 emails a month', 'Unlimited publications'])
+    expect(card('business').points).toContain('Text messages')
+  })
+
+  test('a first plan goes to Stripe, a change is confirmed with its cost', () => {
+    expect(card('creator')).toMatchObject({ price: '$29 a month', action: 'Choose Creator', confirm: '' })
+    expect(card('business', { plan: 'creator' })).toMatchObject({ action: 'Change to Business' })
+    expect(card('business', { plan: 'creator' }).confirm).toContain('$99 a month')
+    expect(card('creator', { plan: 'business' }).confirm).toContain('lower limits apply at once')
+  })
+
+  test('offers no button where it would do nothing', () => {
+    expect([card('free').action, card('creator', { plan: 'creator' }).action, card('creator', { canManage: false }).action, card('creator', { canBuy: false }).action]).toEqual(['', '', '', ''])
+    expect(card('enterprise')).toBeUndefined()
+    expect(card('enterprise', { plan: 'enterprise' }).current).toBe(true)
+    expect([planNote({ ...billing, canManage: false }), planNote({ ...billing, canBuy: false }), planNote(billing)]).toEqual(['An owner or admin of this workspace can change its plan.', 'Plans cannot be bought here yet.', ''])
   })
 })
 

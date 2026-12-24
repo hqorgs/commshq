@@ -1,24 +1,27 @@
 /**
  * Reading billing out of the application's own API.
  *
- * Two endpoints, both already published by `useApi` behind `auth` and `team`:
- * `/api/v1/usage-meters` and `/api/v1/subscriptions`. Both are read-only on
- * the model (`routes: ['index', 'show']`), so this page reads and never
- * writes.
+ * `/api/v1/usage-meters` and `/api/v1/subscriptions` are read-only on their
+ * models. `/api/v1/billing` says which plans there are and what the caller may
+ * do about them. Choosing one posts to `/api/v1/billing/plan`, which answers
+ * with Stripe's page to pay on, or changes the plan of a workspace that pays
+ * already. Cards, invoices and cancelling are on Stripe's own page.
  *
  * The billing page used to state a Business plan at $99 monthly, 84,219
  * emails sent, 24,816 contacts, an invoice address at a company that is in no
  * table, and a Visa ending 4242. None of it was read from anything. What
  * replaces it is what the two tables hold: the meters for each period, and
  * the subscription if there is one. Where a workspace has no subscription row
- * the page says so. There is no invoice, payment method or alert setting on
- * any model here, so the page shows none.
+ * the page says so.
  */
 import type { UsageMeterRow, UsageView } from './workspace-summary'
 import { formatSeen } from './contacts-query'
 import { formatMoney, toUsageView } from './workspace-summary'
 
 export const USAGE_METERS_ENDPOINT = '/api/v1/usage-meters'
+export const BILLING_ENDPOINT = '/api/v1/billing'
+export const PLAN_ENDPOINT = '/api/v1/billing/plan'
+export const PORTAL_ENDPOINT = '/api/v1/billing/portal'
 export const SUBSCRIPTIONS_ENDPOINT = '/api/v1/subscriptions'
 
 /**
@@ -181,6 +184,101 @@ export function toSubscriptionView(row: SubscriptionRow, locale?: string): Subsc
 
 export function toSubscriptionViews(body: { data?: SubscriptionRow[] } | null | undefined, locale?: string): SubscriptionView[] {
   return (body?.data ?? []).map(row => toSubscriptionView(row, locale))
+}
+
+/** A plan as `GET /api/v1/billing` offers it. */
+export interface PlanOfferRow {
+  key: string
+  name: string
+  price: number | null
+  limits: Record<'seats' | 'contacts' | 'emailsPerMonth' | 'publications' | 'customDomains' | 'aiGenerations', number | null> & { sms: boolean }
+}
+
+export interface BillingRow {
+  plan: string | null
+  offers: PlanOfferRow[]
+  canBuy: boolean
+  canManage: boolean
+  hasBillingAccount: boolean
+}
+
+export interface PlanCard {
+  key: string
+  name: string
+  price: string
+  points: string[]
+  current: boolean
+  /** The button's words, or an empty string where there is nothing to press. */
+  action: string
+  /** What pressing it does, said before it is done. Empty when the next page says it. */
+  confirm: string
+}
+
+const COUNTED: { key: keyof PlanOfferRow['limits'], one: string, many: string }[] = [
+  { key: 'seats', one: 'seat', many: 'seats' },
+  { key: 'contacts', one: 'contact', many: 'contacts' },
+  { key: 'emailsPerMonth', one: 'email a month', many: 'emails a month' },
+  { key: 'publications', one: 'publication', many: 'publications' },
+  { key: 'aiGenerations', one: 'AI draft a month', many: 'AI drafts a month' },
+]
+
+/** What a plan allows, in words. What it does not allow at all is left out. */
+export function planPoints(limits: PlanOfferRow['limits'], locale = 'en-US'): string[] {
+  const points = COUNTED.flatMap(({ key, one, many }) => {
+    const allowed = limits[key] as number | null
+    if (allowed === 0)
+      return []
+    return [allowed === null ? `Unlimited ${many}` : `${allowed.toLocaleString(locale)} ${allowed === 1 ? one : many}`]
+  })
+  return limits.sms ? [...points, 'Text messages'] : points
+}
+
+/** The plans somebody could be on here. One agreed in person is only shown to who is on it. */
+export function toPlanCards(billing: BillingRow | null, locale?: string): PlanCard[] {
+  const paying = !!billing?.plan
+  const nowAt = billing?.offers.find(offer => offer.key === billing.plan)?.price ?? 0
+  return (billing?.offers ?? []).filter(offer => offer.price !== null || offer.key === billing?.plan).map((offer) => {
+    const current = offer.key === (billing?.plan ?? 'free')
+    const price = offer.price === null ? 'Agreed with you' : `${formatMoney(offer.price, locale)} a month`
+    const buyable = !!billing?.canBuy && billing.canManage && !current && !!offer.price
+    return {
+      key: offer.key,
+      name: offer.name,
+      price,
+      points: planPoints(offer.limits, locale),
+      current: current && paying,
+      action: buyable ? `${paying ? 'Change to' : 'Choose'} ${offer.name}` : '',
+      confirm: !paying
+        ? ''
+        : (offer.price ?? 0) > nowAt
+            ? `${offer.name} starts now at ${price}. The difference for the rest of this month is added to your next invoice.`
+            : `${offer.name} starts now at ${price}, and its lower limits apply at once. What you have paid ahead is taken off your next invoice.`,
+    }
+  })
+}
+
+/** Why the buttons are not there, or an empty string when they are. */
+export function planNote(billing: BillingRow | null): string {
+  if (!billing)
+    return ''
+  if (!billing.canBuy)
+    return 'Plans cannot be bought here yet.'
+  return billing.canManage ? '' : 'An owner or admin of this workspace can change its plan.'
+}
+
+/** What to tell someone when choosing a plan, or opening Stripe's page, was refused. */
+export function planErrorMessage(status: number, message?: unknown): string {
+  if ((status === 409 || status === 502) && typeof message === 'string' && message)
+    return `${message}.`
+  if (status === 401)
+    return 'Your session has ended. Sign in again to change the plan.'
+  if (status === 403)
+    return 'Only an owner or admin of this workspace can manage billing.'
+  if (status === 429)
+    return 'Too many requests just now. Wait a moment and try again.'
+  if (status === 503)
+    return 'Payments are not set up on this server yet.'
+  return `The plan could not be changed (${status}).`
 }
 
 /** What to tell someone when either request failed. */

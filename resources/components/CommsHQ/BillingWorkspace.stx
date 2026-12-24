@@ -9,31 +9,46 @@
  * `GET /api/v1/subscriptions`, both published by `useApi` behind the `auth`
  * and `team` middleware and scoped to the caller's team.
  *
- * Both endpoints are read-only on their models, so this page performs no
- * writes and sends no CSRF token. There is no "Manage plan" button: nothing
- * here can change a plan, and a button that does nothing is worse than none.
- * There is no invoice, payment method or alert setting on any model either,
- * so none is shown.
+ * Paying is on Stripe's pages. Coming back from one says only that somebody
+ * came back: the plan here is the one Stripe has reported to the server, so
+ * after a checkout the page looks again until it has.
  *
- * The two requests are made together and the page waits for both. A plan
+ * The three requests are made together and the page waits for all. A plan
  * panel that lands a moment before the usage beneath it reads as two pages.
  */
 import {
+  BILLING_ENDPOINT,
   billingErrorMessage,
   defaultPeriodKey,
   metersForPeriod,
+  PLAN_ENDPOINT,
+  planErrorMessage,
+  planNote,
+  PORTAL_ENDPOINT,
   subscriptionsUrl,
+  toPlanCards,
   toSubscriptionViews,
   toUsagePeriods,
   usageMetersUrl,
 } from '../../data/billing-query'
-import type { SubscriptionView } from '../../data/billing-query'
+import type { BillingRow, PlanCard, SubscriptionView } from '../../data/billing-query'
 
 const meterRows = state([])
 const subscriptions = state<SubscriptionView[]>([])
 const periodKey = state('')
 const loading = state(true)
 const errorText = state('')
+const billing = state<BillingRow | null>(null)
+const busyPlan = state('')
+const confirmPlan = state('')
+const planError = state('')
+const planNotice = state('')
+const csrfToken = useCookie('X-CSRF-Token')
+const route = useRoute()
+
+const cards = derived(() => toPlanCards(billing()))
+const note = derived(() => planNote(billing()))
+const canOpenPortal = derived(() => ready() && !!billing()?.hasBillingAccount && !!billing()?.canManage)
 
 const periods = derived(() => toUsagePeriods(meterRows()))
 const meters = derived(() => metersForPeriod(meterRows(), periodKey()))
@@ -48,17 +63,83 @@ function selectPeriod(key: ReturnType<typeof toUsagePeriods>[number]['key']) {
   periodKey.set(key)
 }
 
-async function load() {
-  loading.set(true)
+/** Post to one of the billing endpoints, answering its data, or null once the refusal is on the page. */
+async function send(endpoint: string, body: object) {
+  planError.set('')
+  planNotice.set('')
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() || '' },
+      body: JSON.stringify(body),
+    })
+    const answer = await response.json().catch(() => null)
+    if (response.ok)
+      return answer?.data ?? {}
+    planError.set(planErrorMessage(response.status, answer?.error))
+  }
+  catch {
+    planError.set('The server could not be reached. Check your connection and try again.')
+  }
+  return null
+}
+
+async function choose(card: PlanCard) {
+  /* A first plan is confirmed on Stripe's page. A change is charged to the card on file, so it is confirmed here. */
+  if (card.confirm && confirmPlan() !== card.key) {
+    confirmPlan.set(card.key)
+    return
+  }
+  busyPlan.set(card.key)
+  const answer = await send(PLAN_ENDPOINT, { plan: card.key })
+  if (answer?.url) {
+    navigate(answer.url, { reload: true })
+    return
+  }
+  busyPlan.set('')
+  confirmPlan.set('')
+  if (answer) {
+    await load()
+    planNotice.set(`This workspace is on ${card.name} now.`)
+  }
+}
+
+async function openPortal() {
+  busyPlan.set('portal')
+  const answer = await send(PORTAL_ENDPOINT, {})
+  if (answer?.url)
+    navigate(answer.url, { reload: true })
+  else
+    busyPlan.set('')
+}
+
+/** After a checkout: look until Stripe's report has arrived, for as long as it plausibly takes. */
+async function awaitPlan() {
+  planNotice.set('Waiting for Stripe to confirm the plan.')
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (billing()?.plan) {
+      planNotice.set('Your plan is active.')
+      return
+    }
+    await sleep(2000)
+    await load(true)
+  }
+  planNotice.set('Stripe has not confirmed the plan yet. It will appear here as soon as it does.')
+}
+
+async function load(quiet = false) {
+  loading.set(!quiet)
   errorText.set('')
   try {
     const options: RequestInit = { credentials: 'same-origin', headers: { Accept: 'application/json' } }
-    const [usage, plans] = await Promise.all([
+    const [usage, plans, offered] = await Promise.all([
       fetch(usageMetersUrl(), options),
       fetch(subscriptionsUrl(), options),
+      fetch(BILLING_ENDPOINT, options),
     ])
 
-    const failed = [usage, plans].find(response => !response.ok)
+    const failed = [usage, plans, offered].find(response => !response.ok)
     if (failed) {
       errorText.set(billingErrorMessage(failed.status))
       meterRows.set([])
@@ -70,6 +151,7 @@ async function load() {
     const rows = Array.isArray(usageBody?.data) ? usageBody.data : []
     meterRows.set(rows)
     subscriptions.set(toSubscriptionViews(await plans.json()))
+    billing.set((await offered.json())?.data ?? null)
     /* Keep the reader's period across a refresh when it still exists, and
      * otherwise open on the one containing today. */
     const available = toUsagePeriods(rows)
@@ -87,8 +169,10 @@ async function load() {
   }
 }
 
-onMount(() => {
-  void load()
+onMount(async () => {
+  await load()
+  if (route.query.checkout === 'done' && !errorText())
+    await awaitPlan()
 })
 </script>
 
@@ -98,7 +182,7 @@ onMount(() => {
       <div>
         <p class="font-bold text-[11px] text-accent tracking-[0.2em] uppercase">Billing and usage</p>
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Know what you use before the invoice arrives.</h1>
-        <p class="mt-2 max-w-2xl text-fg-muted text-sm">The plan on record for this workspace and what its meters have counted, period by period.</p>
+        <p class="mt-2 max-w-2xl text-fg-muted text-sm">This workspace's plan, what its meters have counted, and the card and invoices behind them.</p>
       </div>
       <div class="flex gap-2">
         <button type="button" @click="load()" :disabled="loading()" :aria-busy="loading()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
@@ -121,11 +205,14 @@ onMount(() => {
     </div>
 
     <section :if="ready()" class="overflow-hidden mb-5 bg-panel border border-line rounded-panel" aria-labelledby="plan-title">
-      <div class="p-5 border-b border-line">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5 border-b border-line">
         <h2 id="plan-title" class="font-bold">Plan</h2>
+        <button :if="canOpenPortal()" type="button" @click="openPortal()" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">Card, invoices and cancelling</button>
       </div>
 
-      <p :if="showNoPlan()" class="p-5 text-fg-muted text-sm">No subscription is recorded for this workspace. The allowances below are the ones its meters were created with.</p>
+      <p :if="planNotice()" role="status" class="p-5 text-sm border-b border-line">{{ planNotice() }}</p>
+      <p :if="planError()" role="alert" class="p-5 text-danger text-sm border-b border-line">{{ planError() }}</p>
+      <p :if="showNoPlan()" class="p-5 text-fg-muted text-sm">This workspace has no paid plan.</p>
 
       <dl :if="showPlans()" class="divide-line divide-y">
         <template :for="plan in subscriptions()" :key="plan.id">
@@ -139,6 +226,28 @@ onMount(() => {
           </div>
         </template>
       </dl>
+
+      <div class="grid gap-4 md:grid-cols-3 p-5 border-t border-line">
+        <template :for="card in cards()" :key="card.key">
+          <div class="flex flex-col p-5 border rounded-panel" :class="card.current ? 'border-[var(--coral)]' : 'border-line'">
+            <h3 class="font-bold text-sm">{{ card.name }}</h3>
+            <p class="mt-1 font-semibold text-xl tracking-[-0.03em]">{{ card.price }}</p>
+            <ul class="mt-4 mb-5 space-y-2 text-fg-muted text-sm">
+              <template :for="point in card.points" :key="point"><li>{{ point }}</li></template>
+            </ul>
+            <p :if="card.current" class="mt-auto font-bold text-accent text-sm">This workspace's plan</p>
+            <button :if="card.action && confirmPlan() !== card.key" type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="mt-auto px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">{{ card.action }}</button>
+            <div :if="card.action && confirmPlan() === card.key" role="group" :aria-label="card.action" class="mt-auto">
+              <p class="text-sm">{{ card.confirm }}</p>
+              <div class="flex flex-wrap gap-2 mt-3">
+                <button type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Confirm</button>
+                <button type="button" @click="confirmPlan.set('')" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">Keep the current plan</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+      <p :if="note()" class="px-5 pb-5 text-fg-muted text-sm">{{ note() }}</p>
     </section>
 
     <section :if="ready()" class="overflow-hidden bg-panel border border-line rounded-panel" aria-labelledby="usage-title">
