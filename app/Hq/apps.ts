@@ -173,7 +173,7 @@ export function createCommshqAdapter(deps: CommshqAdapterDeps): HqServiceAdapter
       project: { id: found.id, name: found.name },
       ingestKey: sendKey,
       readKey,
-      dashboardUrl: `${deps.origin()}/dashboard/settings?app=${encodeURIComponent(found.id)}`,
+      dashboardUrl: `${deps.origin()}/dashboard/commshq/settings?app=${encodeURIComponent(found.id)}`,
     }
   }
 

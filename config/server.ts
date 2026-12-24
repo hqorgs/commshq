@@ -72,5 +72,10 @@ export default {
    *
    * `buddy dev` prints the effective rules at boot.
    */
-  redirects: {},
+  // The workspace is the dashboard here. `/dashboard` itself is an empty
+  // framework page, and apps connected earlier were handed `/dashboard/settings`.
+  redirects: {
+    '/dashboard': { to: '/dashboard/commshq', status: 302 },
+    '/dashboard/settings': { to: '/dashboard/commshq/settings', status: 302 },
+  },
 } satisfies ServerConfig
