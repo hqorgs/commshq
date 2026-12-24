@@ -165,3 +165,6 @@ storage/framework/core/defaults/*
 /storage/benchmarks/
 # Request records and the sign-in token of @stacksjs/debugbar (development only).
 storage/framework/debugbar/
+
+# TypeScript's own record of its last run
+*.tsbuildinfo
