@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { config } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
+import { transaction } from '@stacksjs/orm'
 
 /**
  * One statement, run on this app's database, answering its rows.
@@ -21,7 +22,15 @@ export const IS_POSTGRES: boolean = (process.env.DB_CONNECTION ?? String((config
  */
 export const JSON_PARAM: string = IS_POSTGRES ? 'CAST(CAST(? AS TEXT) AS jsonb)' : '?'
 
-export const sqlRun: SqlRun = (sql, params = []) => {
+function numbered(sql: string): string {
   let i = 0
-  return db.unsafe(IS_POSTGRES ? sql.replace(/\?/g, () => `$${++i}`) : sql, params) as unknown as Promise<Record<string, unknown>[]>
+  return IS_POSTGRES ? sql.replace(/\?/g, () => `$${++i}`) : sql
+}
+
+export const sqlRun: SqlRun = (sql, params = []) =>
+  db.unsafe(numbered(sql), params) as unknown as Promise<Record<string, unknown>[]>
+
+/** Several statements that all happen or none do. Everything inside has to go through the `run` it is handed. */
+export function sqlTransaction<T>(work: (run: SqlRun) => Promise<T>): Promise<T> {
+  return transaction(trx => work((sql, params = []) => (trx as unknown as typeof db).unsafe(numbered(sql), params) as unknown as Promise<Record<string, unknown>[]>))
 }

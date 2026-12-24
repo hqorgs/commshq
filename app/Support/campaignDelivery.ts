@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { deliveryIdempotencyKey } from '@stacksjs/newsletter'
 import { normalizedRecipient } from './deliveryPolicy'
+import { jsonDocument } from './jsonDocument'
 import { JSON_PARAM, sqlRun } from './sqlRun'
 
 /**
@@ -44,21 +45,6 @@ function dateOf(value: unknown): Date | null {
     return null
   const date = new Date(value as string | Date)
   return Number.isNaN(date.getTime()) ? null : date
-}
-
-/** A JSON column, whichever way the database hands it back. */
-export function jsonDocument(value: unknown): Record<string, any> {
-  let doc: unknown = value
-  // Twice at most: a document written as a string into `jsonb` comes back as one.
-  for (let i = 0; i < 2 && typeof doc === 'string'; i++) {
-    try {
-      doc = JSON.parse(doc)
-    }
-    catch {
-      return {}
-    }
-  }
-  return doc && typeof doc === 'object' ? doc as Record<string, any> : {}
 }
 
 /**
