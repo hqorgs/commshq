@@ -21,17 +21,22 @@ export interface SendingCounts {
   pausedReason: string | null
   /** Recipients the workspace's apps sent to in the last 24 hours. */
   sentLastDay: number
-  /** Recipients the workspace's apps sent to in the last 7 days. */
+  /** Recipients this app sent to in the last 7 days, or since its last pause was lifted. */
   sentLastWeek: number
-  /** Addresses that hard-bounced in the last 7 days. */
+  /** Addresses this app's mail hard-bounced from in that time. */
   bouncesLastWeek: number
-  /** Recipients who marked mail as spam in the last 7 days. */
+  /** Recipients who marked this app's mail as spam in that time. */
   complaintsLastWeek: number
   /** When the workspace's apps first sent, ISO, or null if never. */
   firstSentAt: string | null
 }
 
 const DAY = 86_400_000
+
+/** `source` of a suppression made by mail an app sent, which is what its bounces and complaints are counted by. */
+export function appReturnSource(appId: string): string {
+  return `returned_mail:${appId}`
+}
 
 /**
  * How many recipients a workspace's apps may reach in 24 hours.

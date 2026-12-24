@@ -36,7 +36,7 @@ function dsn(over: { status?: string, action?: string, recipient?: string } = {}
 
 describe('what a returned message says', () => {
   test('a permanent failure is a bounce, for the address the report names', () => {
-    expect(parseReturnedMail(dsn())).toEqual({ kind: 'bounce', recipient: 'gone@example.com', status: '5.1.1', detail: '550 5.1.1 The email account that you tried to reach does not exist' })
+    expect(parseReturnedMail(dsn())).toEqual({ kind: 'bounce', recipient: 'gone@example.com', sendId: undefined, fromOwnServer: true, status: '5.1.1', detail: '550 5.1.1 The email account that you tried to reach does not exist' })
     expect(parseReturnedMail(dsn({ status: '5.0.0', recipient: '<gone@example.com>' }))?.recipient).toBe('gone@example.com')
   })
 
@@ -60,8 +60,20 @@ describe('what a returned message says', () => {
       '',
       '--b--',
     )
-    expect(parseReturnedMail(report)).toEqual({ kind: 'complaint', recipient: 'reader@example.com', detail: 'abuse' })
+    expect(parseReturnedMail(report)).toEqual({ kind: 'complaint', recipient: 'reader@example.com', sendId: undefined, fromOwnServer: true, detail: 'abuse' })
     expect(parseReturnedMail(report.replace('Feedback-Type: abuse', 'Feedback-Type: not-spam'))).toBeNull()
+  })
+
+  test('the message it is about is the one it quotes, never one it claims', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const quoting = dsn().replace('--=_Bounce_1_0--', lines('--=_Bounce_1_0', 'Content-Type: message/rfc822', '', 'From: Shop <news@shop.example>', `X-CommsHQ-Message: ${id}`, '', 'Hello', '--=_Bounce_1_0--'))
+    expect(parseReturnedMail(quoting)?.sendId).toBe(id)
+    expect(parseReturnedMail(lines(`X-CommsHQ-Message: ${id}`, dsn()))?.sendId).toBeUndefined()
+    // Anything that arrived over SMTP was given a trace line by the server that took it in.
+    expect(parseReturnedMail(lines('Received: from elsewhere ([192.0.2.1]) by mail.stacksjs.com', dsn()))).toMatchObject({ fromOwnServer: false })
+    // A provider that leaves the address out of its report still says which message.
+    const redacted = lines('Content-Type: multipart/report; report-type=feedback-report; boundary="b"', '', '--b', 'Feedback-Type: abuse', '', '--b', `X-CommsHQ-Message: ${id}`, '')
+    expect(parseReturnedMail(redacted)).toMatchObject({ kind: 'complaint', sendId: id, recipient: undefined })
   })
 
   test('an auto-reply, or a person writing back, is neither', () => {

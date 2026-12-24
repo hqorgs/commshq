@@ -59,7 +59,8 @@ export function sendMarketingMail(message: MarketingMessage): ReturnType<typeof 
     subject: message.subject,
     html: message.html,
     text: message.text,
-    headers: { ...message.headers, 'X-CommsHQ-Message': message.sendId },
+    // First, so a report that quotes only the start of the message still has it.
+    headers: { 'X-CommsHQ-Message': message.sendId, ...message.headers },
     tag: 'marketing',
     signing: message.signing,
   }).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))

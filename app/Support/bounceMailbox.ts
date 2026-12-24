@@ -19,8 +19,16 @@ import * as tls from 'node:tls'
 
 export interface ReturnedMail {
   kind: 'bounce' | 'complaint'
-  /** The address the mail did not reach, or whose owner complained. Lower-cased. */
-  recipient: string
+  /** The address the mail did not reach, or whose owner complained. Lower-cased. A complaint may leave it out. */
+  recipient?: string
+  /** The `X-CommsHQ-Message` of the message the report is about, when it quotes that far. */
+  sendId?: string
+  /**
+   * Whether CommsHQ's own mail server wrote the report. It puts one straight
+   * into the mailbox, and gives anything that arrives from outside a
+   * `Received` line, so a report without one did not come from outside.
+   */
+  fromOwnServer: boolean
   /** The enhanced status code of a bounce (`5.1.1`), when the report gave one. */
   status?: string
   /** What the remote server said. One line, bounded. */
@@ -54,6 +62,9 @@ export function parseReturnedMail(raw: string): ReturnedMail | null {
   const split = raw.search(/\r?\n\r?\n/)
   const headers = split === -1 ? raw : raw.slice(0, split)
   const contentType = field(headers, 'Content-Type') ?? ''
+  const fromOwnServer = field(headers, 'Received') === undefined
+  // Only in what the report quotes: its own headers are the reporter's to write.
+  const sendId = /^X-CommsHQ-Message:[ \t]*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})[ \t]*$/im.exec(split === -1 ? '' : raw.slice(split))?.[1]?.toLowerCase()
 
   if (/report-type\s*=\s*"?feedback-report/i.test(contentType) || /^Feedback-Type:/im.test(raw)) {
     const type = field(raw, 'Feedback-Type') ?? 'abuse'
@@ -61,7 +72,7 @@ export function parseReturnedMail(raw: string): ReturnedMail | null {
     if (/not-spam/i.test(type))
       return null
     const recipient = addressIn(field(raw, 'Original-Rcpt-To')) ?? addressIn(field(raw, 'Removal-Recipient'))
-    return recipient ? { kind: 'complaint', recipient, detail: type.slice(0, 80) } : null
+    return recipient || sendId ? { kind: 'complaint', recipient, sendId, fromOwnServer, detail: type.slice(0, 80) } : null
   }
 
   if (!/report-type\s*=\s*"?delivery-status/i.test(contentType) && !/^Final-Recipient:/im.test(raw))
@@ -73,10 +84,10 @@ export function parseReturnedMail(raw: string): ReturnedMail | null {
   if (action !== 'failed' || (status && !status.startsWith('5.')))
     return null
   const recipient = addressIn(field(raw, 'Final-Recipient')) ?? addressIn(field(raw, 'Original-Recipient'))
-  if (!recipient)
+  if (!recipient && !sendId)
     return null
   const detail = field(raw, 'Diagnostic-Code')?.replace(/^smtp;\s*/i, '').slice(0, 300)
-  return { kind: 'bounce', recipient, status, detail }
+  return { kind: 'bounce', recipient, sendId, fromOwnServer, status, detail }
 }
 
 export interface MailboxOptions {
