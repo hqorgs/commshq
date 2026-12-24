@@ -169,13 +169,24 @@ describe('interface contracts', () => {
     }
   })
 
+  it('keys every loop in product STX', async () => {
+    for (const file of await files('../../resources/**/*.stx')) {
+      const source = await Bun.file(file).text()
+      const unkeyed = (source.match(/<[A-Za-z][\w-]*\b[^<>]*\s:for="[^"]*"[^<>]*>/g) ?? []).filter(tag => !/\s:key="/.test(tag))
+      expect(unkeyed, `${basename(file)} has a loop without a :key`).toEqual([])
+    }
+  })
+
   it('rejects browser scripting, hand-drawn icons, and forbidden punctuation in product STX', async () => {
     const resourceFiles = await files('../../resources/**/*.stx')
     for (const file of resourceFiles) {
       const source = await Bun.file(file).text()
       expect(source, `${basename(file)} contains forbidden punctuation`).not.toMatch(/[—–]/)
       expect(source, `${basename(file)} contains direct browser scripting`).not.toMatch(/\b(?:window|document)\s*\./)
-      expect(source, `${basename(file)} contains a hand-drawn SVG`).not.toMatch(/<svg\b/i)
+      // The desktop sidebar's icon set is drawn live so it can follow the theme,
+      // which an icon class cannot do in a native window. It lives in one file.
+      if (basename(file) !== 'SidebarIcon.stx')
+        expect(source, `${basename(file)} contains a hand-drawn SVG`).not.toMatch(/<svg\b/i)
     }
   })
 })

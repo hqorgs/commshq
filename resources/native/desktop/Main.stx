@@ -1,6 +1,7 @@
 <script client>
 import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
 import { computeLaunchSplashVisuals, playLaunchSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
+import { usePreferredReducedMotion } from '@stacksjs/stx/composables/use-media-query'
 import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { CommsDomain, CommsProfile, CommsSend, CommsSummary, CommsUsageMeter } from '../comms-client'
 import {
@@ -350,7 +351,9 @@ function disconnectProfile(id: string): void {
 
 
 
-const _initialLaunchSplash = takeLaunchSplash()
+// Claimed either way, so a later remount never replays it. The shared splash
+// still holds the window for about two seconds under Reduce Motion.
+const _initialLaunchSplash = takeLaunchSplash() && !usePreferredReducedMotion().matches
 const _splashPhase = state<LaunchSplashPhase>(_initialLaunchSplash ? 'full' : 'done')
 const _splashCollapse = state(_initialLaunchSplash ? 0 : 1)
 const _splashOpacity = state(_initialLaunchSplash ? 1 : 0)
@@ -558,13 +561,7 @@ onMount(() => {
           :style="activeSection() === 'overview' ? theme().selection : theme().plain"
           @click="switcherOpen.set(false); activeSection.set('overview')"
         >
-          <View class="items-center justify-center shrink-0 h-[18px] w-[22px] rounded-[5px]" :style="sidebarIconFrameStyle(scheme(), themeId(), iconMode(), activeSection() === 'overview')">
-  <View class="items-center justify-center h-[14px] w-[18px] rounded-[3px]" :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode(), activeSection() === 'overview')">
-    <svg testID="sidebar-icon-overview" viewBox="8 5 24 24" class="h-[11px] w-[11px]">
-      <path :d="sidebarIconPath('overview')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === 'overview')" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </View>
-</View>
+          <SidebarIcon id="overview" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'overview'" />
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
           <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘1'" />
         </DesktopSidebarItem>
@@ -578,13 +575,7 @@ onMount(() => {
             :style="activeSection() === 'sends' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('sends')"
           >
-            <View class="items-center justify-center shrink-0 h-[18px] w-[22px] rounded-[5px]" :style="sidebarIconFrameStyle(scheme(), themeId(), iconMode(), activeSection() === 'sends')">
-  <View class="items-center justify-center h-[14px] w-[18px] rounded-[3px]" :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode(), activeSection() === 'sends')">
-    <svg testID="sidebar-icon-sends" viewBox="8 5 24 24" class="h-[11px] w-[11px]">
-      <path :d="sidebarIconPath('sends')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === 'sends')" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </View>
-</View>
+            <SidebarIcon id="sends" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'sends'" />
             <DesktopSidebarLabel :style="activeSection() === 'sends' ? theme().text : theme().sidebarText" :text="'Sends'" />
             <View :if="summary().recentSends.length > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(summary().recentSends.length)" />
@@ -598,13 +589,7 @@ onMount(() => {
             :style="activeSection() === 'domains' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('domains')"
           >
-            <View class="items-center justify-center shrink-0 h-[18px] w-[22px] rounded-[5px]" :style="sidebarIconFrameStyle(scheme(), themeId(), iconMode(), activeSection() === 'domains')">
-  <View class="items-center justify-center h-[14px] w-[18px] rounded-[3px]" :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode(), activeSection() === 'domains')">
-    <svg testID="sidebar-icon-domains" viewBox="8 5 24 24" class="h-[11px] w-[11px]">
-      <path :d="sidebarIconPath('domains')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === 'domains')" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </View>
-</View>
+            <SidebarIcon id="domains" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'domains'" />
             <DesktopSidebarLabel :style="activeSection() === 'domains' ? theme().text : theme().sidebarText" :text="'Domains'" />
             <View :if="pendingDomainCount() > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" :style="theme().primary">
               <Text class="text-[10px] font-bold text-center" :style="theme().onPrimary" :text="formatCount(pendingDomainCount())" />
@@ -618,13 +603,7 @@ onMount(() => {
             :style="activeSection() === 'quotas' ? theme().selection : theme().plain"
             @click="switcherOpen.set(false); activeSection.set('quotas')"
           >
-            <View class="items-center justify-center shrink-0 h-[18px] w-[22px] rounded-[5px]" :style="sidebarIconFrameStyle(scheme(), themeId(), iconMode(), activeSection() === 'quotas')">
-  <View class="items-center justify-center h-[14px] w-[18px] rounded-[3px]" :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode(), activeSection() === 'quotas')">
-    <svg testID="sidebar-icon-quotas" viewBox="8 5 24 24" class="h-[11px] w-[11px]">
-      <path :d="sidebarIconPath('quotas')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === 'quotas')" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </View>
-</View>
+            <SidebarIcon id="quotas" :scheme="scheme()" :themeId="themeId()" :mode="iconMode()" :active="activeSection() === 'quotas'" />
             <DesktopSidebarLabel :style="activeSection() === 'quotas' ? theme().text : theme().sidebarText" :text="'Quotas'" />
             <Text :if="commandHeld()" class="text-[10px] font-medium" :style="theme().caption" :text="'⌘4'" />
           </DesktopSidebarItem>
