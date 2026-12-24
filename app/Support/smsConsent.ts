@@ -17,7 +17,8 @@ const MORE_OPT_OUT = ['REVOKE', 'OPTOUT']
 
 /** What a text asks for. "Stop." and "STOP!" are as plain as "STOP". */
 export function smsIntent(body: string): ReturnType<typeof classifySmsIntent> {
-  const words = body.replace(/[^\p{L}\p{N}\s]+/gu, ' ').trim()
+  // Around a word only: "Stop." is a stop, "End-to-end?" is not an END.
+  const words = body.split(/\s+/).map(word => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, '')).filter(Boolean).join(' ')
   const read = classifySmsIntent(words)
   if (read.intent !== 'message')
     return read

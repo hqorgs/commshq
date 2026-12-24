@@ -20,7 +20,7 @@ describe('Twilio compliance responses', () => {
   it('takes a stop however it is written, and in any language the framework knows', () => {
     for (const body of ['stop', 'STOP.', ' Stop! ', '"stop"', 'STOP please', 'Revoke', 'optout', 'STOPP'])
       expect(smsIntent(body).intent).toBe('opt-out')
-    for (const body of ['', '...', 'nonstop fun', 'when do you stop?'])
+    for (const body of ['', '...', 'nonstop fun', 'End-to-end?', 'when do you stop?'])
       expect(smsIntent(body).intent).toBe('message')
   })
 
