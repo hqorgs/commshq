@@ -124,7 +124,7 @@ onMount(() => {
         <template :for="tile in tiles()" :key="tile.label">
           <article class="p-5 bg-panel border border-line rounded-panel">
             <span aria-hidden="true" class="grid place-items-center mb-6 h-9 w-9 text-accent bg-accent-soft rounded-pill">
-              <span class="h-[18px] w-[18px] {{ tile.icon }}"></span>
+              <span class="h-[18px] w-[18px]" :class="tile.icon"></span>
             </span>
             <p class="font-semibold text-3xl tracking-[-0.04em]">{{ tile.value }}</p>
             <p class="mt-1 font-medium text-sm">{{ tile.label }}</p>

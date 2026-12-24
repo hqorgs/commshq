@@ -149,6 +149,23 @@ describe('the navigation registry', () => {
   })
 })
 
+describe('markup drawn in the browser', () => {
+  test('a loop binds its attributes, since `{{ }}` in one is only filled in on the server', () => {
+    // The command center's icons were blank for this: the class was the literal text.
+    const folder = join(root, 'resources/components/CommsHQ')
+    const wrong: string[] = []
+    for (const file of readdirSync(folder).filter(name => name.endsWith('.stx'))) {
+      const markup = markupOnly(readFileSync(join(folder, file), 'utf8'))
+      const names = new Set([...markup.matchAll(/<template :for="\(?(\w+)/g)].map(match => match[1]))
+      for (const [attribute, name] of markup.matchAll(/\s[a-z-]+="[^"]*\{\{\s*(\w+)[^"]*"/g)) {
+        if (names.has(name!) && !markup.includes(`as ${name})`))
+          wrong.push(`${file}:${attribute}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+})
+
 describe('resolving the current row', () => {
   test('an exact page path selects that page', () => {
     expect(dashboardLinkFor(`${DASHBOARD_ROOT}/audience`)?.id).toBe('audience')
