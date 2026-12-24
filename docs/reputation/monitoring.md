@@ -1,21 +1,21 @@
 ---
 title: Reputation
-description: Watch your Google Business and Yelp reviews and be told when they turn.
+description: Watch your Yelp reviews and be told when they turn.
 ---
 
 # Reputation
 
 ## Listings
 
-Connect Google Business by signing in with Google, or Yelp with an API key, on the Integrations page. Then add each listing on the Reputation page. New reviews are fetched on a schedule.
+Connect Yelp with an API key on the Integrations page. Then add each listing on the Reputation page. New reviews are fetched on a schedule.
 
-Only Google Business and Yelp are supported. Social networks are not watched.
+Only Yelp is supported for now. Google and social networks are not watched.
 
 ## Reviews
 
 Each review is kept with its rating, text and link, and is judged positive, neutral or negative from its rating and wording. That is a help in sorting, not a verdict, so read the review before you act on it.
 
-Mark a review as being looked at, answered or ignored. Answers are written on Google or Yelp, not here.
+Mark a review as being looked at, answered or ignored. Answers are written on Yelp, not here.
 
 ## Alerts
 

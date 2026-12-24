@@ -24,7 +24,7 @@ const featureGroups = [
       { href: '/commerce', title: 'Commerce', text: 'Orders, cart reminders and revenue', icon: 'i-hugeicons-shopping-bag-02' },
       { href: '/monetization', title: 'Sponsors and earnings', text: 'Who pays for your work, and how much', icon: 'i-hugeicons-money-receive-circle' },
       { href: '/analytics', title: 'Analytics', text: 'Growth, sending and store revenue', icon: 'i-hugeicons-chart-line-data-02' },
-      { href: '/integrations', title: 'Integrations', text: 'Stores, review sites and your own apps', icon: 'i-hugeicons-plug-socket' },
+      { href: '/integrations', title: 'Integrations', text: 'Stores, Yelp reviews and your own apps', icon: 'i-hugeicons-plug-socket' },
     ],
   },
 ]

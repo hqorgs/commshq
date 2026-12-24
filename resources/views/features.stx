@@ -12,7 +12,7 @@ const areas = [
   { href: '/analytics', icon: 'i-hugeicons-analytics-01', title: 'Analytics', text: 'Growth, signups by form, sending, consent changes and store revenue, without a tracking pixel.' },
   { href: '/ai', icon: 'i-hugeicons-ai-innovation-01', title: 'AI drafts', text: 'Email and text drafts from a short description. A person accepts or turns down every one.' },
   { href: '/deliverability', icon: 'i-hugeicons-mail-validation-01', title: 'Deliverability', text: 'Domain verification, a careful start for new domains, and bounces and complaints acted on.' },
-  { href: '/integrations', icon: 'i-hugeicons-plug-socket', title: 'Integrations', text: 'Shopify, WooCommerce, Twilio, Google Business, Yelp and your own apps.' },
+  { href: '/integrations', icon: 'i-hugeicons-plug-socket', title: 'Integrations', text: 'Shopify, WooCommerce, Twilio, Yelp and your own apps.' },
   { href: '/monetization', icon: 'i-hugeicons-money-receive-circle', title: 'Sponsors and earnings', text: 'A record of who sponsors you and what they have paid.' },
   { href: '/publishing', icon: 'i-hugeicons-news-01', title: 'Publishing', text: 'Set up publications and draft their pages. Public pages are still being built.' },
 ]

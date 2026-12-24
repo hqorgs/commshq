@@ -11,7 +11,7 @@ CommsHQ sends email and texts to people who agreed to hear from you, and keeps t
 - Automations after a signup, a purchase or an abandoned cart
 - Signup forms for your own site
 - Orders from Shopify and WooCommerce, and the revenue that followed an email
-- Google Business and Yelp reviews, with alerts
+- Yelp reviews, with alerts
 - AI drafts, sponsors and earnings, billing and usage
 
 Public pages, paid subscriptions, podcasts and split tests are [not here yet](docs/introduction.md).

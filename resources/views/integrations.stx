@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Integrations | CommsHQ')
-@section('description', 'Connect CommsHQ to Shopify, WooCommerce, Twilio, Google Business, Yelp and your own apps.')
+@section('description', 'Connect CommsHQ to Shopify, WooCommerce, Twilio, Yelp and your own apps.')
 @section('content')
   <FeatureStory feature="integrations" />
 
