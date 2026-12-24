@@ -15,7 +15,8 @@
  *   "listName": "Chris Breuer",
  *   "senderIdentityId": 3,
  *   "successUrl": "https://chrisbreuer.me/?subscribed=1",
- *   "allowedOrigins": ["https://chrisbreuer.me"]
+ *   "allowedOrigins": ["https://chrisbreuer.me"],
+ *   "smsOptIn": true
  * }
  * ```
  */
@@ -32,9 +33,16 @@ export interface FormSettings {
    * answered by the router for every origin; this is the check that decides.
    */
   allowedOrigins: string[]
+  /** Names of the fields this form collects besides the ones every form has. Kept with the submission. */
+  extraFields: string[]
+  /** Whether a phone number with a ticked `smsConsent` box is texted and asked to reply YES. Off unless set. */
+  smsOptIn: boolean
   /** The connected app this form was made for: its confirmation comes from the app's own address. */
   connectedApp?: string
 }
+
+/** Read by the signup itself, or never to be kept. */
+const BUILT_IN_FIELDS = new Set(['email', 'firstName', 'lastName', 'phone', 'smsConsent', 'jurisdiction', 'password', '_token'])
 
 function httpUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim())
@@ -71,7 +79,13 @@ export function parseFormSettings(schemaDocument: unknown): FormSettings {
 
   const connectedApp = typeof doc.connectedApp === 'string' && /^[0-9a-f-]{36}$/i.test(doc.connectedApp) ? doc.connectedApp : undefined
 
-  return { listName, senderIdentityId, successUrl: httpUrl(doc.successUrl), allowedOrigins, connectedApp }
+  const extraFields = Array.isArray(doc.fields)
+    ? [...new Set(doc.fields.map(field => (typeof field === 'object' && field ? (field as { name?: unknown }).name : field)))]
+        .filter((name): name is string => typeof name === 'string' && /^[\w-]{1,64}$/.test(name) && !BUILT_IN_FIELDS.has(name))
+        .slice(0, 50)
+    : []
+
+  return { listName, senderIdentityId, successUrl: httpUrl(doc.successUrl), allowedOrigins, extraFields, smsOptIn: doc.smsOptIn === true, connectedApp }
 }
 
 /** Whether a browser on `origin` may call the form. No Origin header is a server, or a plain form post. */

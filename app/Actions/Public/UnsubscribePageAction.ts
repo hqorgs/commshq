@@ -3,7 +3,8 @@ import { Action } from '@stacksjs/actions'
 import { config } from '@stacksjs/config'
 import Contact from '../../Models/Contact'
 import { escapeHtml, pageResponse } from '../../Support/publicResponse'
-import { verifyPublicToken } from '../../Support/signedToken'
+import { createPublicToken, verifyPublicToken } from '../../Support/signedToken'
+import { contactAddress } from '../../Support/subscription'
 
 /**
  * What the unsubscribe link in an email opens.
@@ -26,13 +27,16 @@ export default new Action({
     if (!payload || !contact)
       return pageResponse('This link has expired', '<p>Reply to any email you got from us and ask to be removed, and we will take care of it.</p>', 400)
 
-    const address = String(payload.channel === 'sms' ? contact.phone : contact.email)
+    const address = contactAddress(contact, payload.channel)
+    // From a link in a message to the page where both channels can be set.
+    const preferences = createPublicToken({ teamId: payload.teamId, contactId: payload.contactId, channel: payload.channel, purpose: 'preferences', expiresAt: payload.expiresAt }, String(config.app.key))
+    const choose = `<p><a href="/preferences/${escapeHtml(encodeURIComponent(preferences))}">Choose what you get instead</a></p>`
     if (contact.status === 'unsubscribed' && payload.channel === 'email')
-      return pageResponse('You are unsubscribed', `<p>${escapeHtml(address)} is not on this list any more.</p>`)
+      return pageResponse('You are unsubscribed', `<p>${escapeHtml(address)} is not on this list any more.</p>${choose}`)
 
     return pageResponse(
       'Unsubscribe?',
-      `<p>Stop sending emails to ${escapeHtml(address)}.</p><form method="post" action="/unsubscribe/${escapeHtml(encodeURIComponent(rawToken))}"><button type="submit">Unsubscribe</button></form>`,
+      `<p>Stop sending ${payload.channel === 'sms' ? 'texts' : 'emails'} to ${escapeHtml(address)}.</p><form method="post" action="/unsubscribe/${escapeHtml(encodeURIComponent(rawToken))}"><button type="submit">Unsubscribe</button></form>${choose}`,
     )
   },
 })

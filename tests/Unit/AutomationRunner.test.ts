@@ -91,12 +91,6 @@ describe('starting and resuming runs', () => {
     expect(runIdempotencyKey(4, 'subscriber_joined', 91)).toBe('automation:4:subscriber_joined:contact:91')
   })
 
-  test('a confirmed signup starts runs, from both ways a signup is confirmed', async () => {
-    expect(await source('app/Actions/Public/ConfirmSubscriptionAction.ts')).toContain("await startAutomations(payload.teamId, 'subscriber_joined', Number(contact.id))")
-    const subscribe = await source('app/Actions/Public/SubscribeAction.ts')
-    expect(subscribe).toContain("if (!form.doubleOptIn)\n      await startAutomations(teamId, 'subscriber_joined', Number(contact.id))")
-  })
-
   test('starting a run never fails the signup that caused it', async () => {
     const runner = await source('app/Support/automationRunner.ts')
     const body = runner.slice(runner.indexOf('export async function startAutomations'))

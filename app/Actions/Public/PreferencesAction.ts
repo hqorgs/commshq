@@ -5,27 +5,13 @@ import { resourcesPath } from '@stacksjs/path'
 import { response } from '@stacksjs/router'
 import { renderTemplate } from '@stacksjs/stx'
 import Contact from '../../Models/Contact'
+import type { ConsentChannel } from '../../Support/consentLedger'
+import { consentAllows } from '../../Support/emailDelivery'
 import { verifyPublicToken } from '../../Support/signedToken'
+import { contactAddress } from '../../Support/subscription'
 
-async function channelPreference(teamId: number, channel: 'email' | 'sms', recipient: string) {
-  if (!recipient) return { available: false, enabled: false }
-  const suppression = await CommunicationSuppression
-    .where('team_id', teamId)
-    .where('channel', channel)
-    .where('recipient', recipient)
-    .whereNull('liftedAt')
-    .first()
-  const consent = await ConsentEvent
-    .where('team_id', teamId)
-    .where('channel', channel)
-    .where('recipient', recipient)
-    .orderByDesc('occurredAt')
-    .first()
-
-  return {
-    available: true,
-    enabled: !suppression && !!consent && ['granted', 'confirmed'].includes(String(consent.action)),
-  }
+async function channelPreference(teamId: number, channel: ConsentChannel, recipient: string) {
+  return { available: !!recipient, enabled: !!recipient && await consentAllows(teamId, channel, recipient) }
 }
 
 export default new Action({
@@ -40,8 +26,8 @@ export default new Action({
     const contact = await Contact.where('id', payload.contactId).where('team_id', payload.teamId).first()
     if (!contact) return response.json({ error: 'Preference link is invalid or expired' }, 400)
 
-    const email = String(contact.email || '').trim().toLowerCase()
-    const sms = String(contact.phone || '').trim()
+    const email = contactAddress(contact, 'email')
+    const sms = contactAddress(contact, 'sms')
     const [emailPreference, smsPreference] = await Promise.all([
       channelPreference(payload.teamId, 'email', email),
       channelPreference(payload.teamId, 'sms', sms),

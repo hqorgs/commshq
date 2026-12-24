@@ -9,7 +9,8 @@ import { brandInitial, renderEmail } from '../../app/Mail/layout'
 describe('form settings', () => {
   it('reads the list, sender, landing page and origins from the schema document', () => {
     const settings = parseFormSettings(JSON.stringify({
-      fields: [{ name: 'email' }],
+      fields: [{ name: 'email' }, { name: 'company' }, 'role', { name: 'password' }, { name: 'a b' }, { name: 'company' }],
+      smsOptIn: true,
       listName: '  Chris Breuer ',
       senderIdentityId: 3,
       successUrl: 'https://chrisbreuer.me/?subscribed=1',
@@ -20,12 +21,14 @@ describe('form settings', () => {
       senderIdentityId: 3,
       successUrl: 'https://chrisbreuer.me/?subscribed=1',
       allowedOrigins: ['https://chrisbreuer.me', 'https://www.chrisbreuer.me'],
+      extraFields: ['company', 'role'],
+      smsOptIn: true,
     })
   })
 
   it('treats a missing or malformed document as a plain form', () => {
     for (const doc of [undefined, '', 'not json', '[1,2]', { successUrl: 'javascript:alert(1)', senderIdentityId: 'x' }])
-      expect(parseFormSettings(doc)).toEqual({ listName: undefined, senderIdentityId: undefined, successUrl: undefined, allowedOrigins: [] })
+      expect(parseFormSettings(doc)).toEqual({ listName: undefined, senderIdentityId: undefined, successUrl: undefined, allowedOrigins: [], extraFields: [], smsOptIn: false })
   })
 
   it('lets any site post when the form names none, and only those it names otherwise', () => {

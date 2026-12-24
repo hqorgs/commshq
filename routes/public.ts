@@ -8,7 +8,8 @@ import { route } from '@stacksjs/router'
  * the views server's API proxy (config/server.ts).
  */
 route.post('/forms/{form}/submit', 'Actions/Public/SubscribeAction').skipCsrf().rateLimit(20, 'minute')
-route.get('/confirm/{token}', 'Actions/Public/ConfirmSubscriptionAction').rateLimit(30, 'minute')
+route.get('/confirm/{token}', 'Actions/Public/ConfirmSubscriptionPageAction').rateLimit(60, 'minute')
+route.post('/confirm/{token}', 'Actions/Public/ConfirmSubscriptionAction').skipCsrf().rateLimit(30, 'minute')
 route.get('/preferences/{token}', 'Actions/Public/PreferencesAction').rateLimit(60, 'minute')
 route.post('/preferences/{token}', 'Actions/Public/UpdatePreferencesAction').skipCsrf().rateLimit(30, 'minute')
 route.get('/unsubscribe/{token}', 'Actions/Public/UnsubscribePageAction').rateLimit(60, 'minute')

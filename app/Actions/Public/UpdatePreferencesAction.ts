@@ -1,34 +1,14 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { config } from '@stacksjs/config'
-import { job } from '@stacksjs/queue'
 import { response } from '@stacksjs/router'
 import Contact from '../../Models/Contact'
-import { buildConfirmationMessage } from '../../Mail/ConfirmSubscription'
-import { appendConsentOnce, consentIdempotencyKey, consentStateMatches, ensureSuppressed, findActiveSuppression, findLatestConsent } from '../../Support/consentLedger'
+import type { ConsentChannel } from '../../Support/consentLedger'
+import { appendConsentOnce, consentIdempotencyKey, consentStateMatches, findActiveSuppression, findLatestConsent } from '../../Support/consentLedger'
+import { consentAllows } from '../../Support/emailDelivery'
 import { parsePreferenceChoice } from '../../Support/preferencePolicy'
-import { createPublicToken, verifyPublicToken } from '../../Support/signedToken'
-
-async function suppress(teamId: number, channel: 'email' | 'sms', recipient: string, token: string): Promise<void> {
-  if (!recipient) return
-  const [activeSuppression, latestConsent] = await Promise.all([
-    findActiveSuppression(teamId, channel, recipient),
-    findLatestConsent(teamId, channel, recipient),
-  ])
-  const alreadyApplied = !!activeSuppression && consentStateMatches(latestConsent, 'revoked', 'preference_center')
-
-  await ensureSuppressed({ teamId, recipient, channel, source: 'preference_center' })
-  if (alreadyApplied) return
-  await appendConsentOnce({
-    teamId,
-    recipient,
-    channel,
-    action: 'revoked',
-    source: 'preference_center',
-    idempotencyKey: consentIdempotencyKey({ scope: 'preferences', token, channel, action: 'revoked', predecessorId: latestConsent?.id }),
-    proof: JSON.stringify({ signedPreferenceToken: true }),
-  })
-}
+import { verifyPublicToken } from '../../Support/signedToken'
+import { contactAddress, optOut, personMayLift, sendConfirmation } from '../../Support/subscription'
 
 export default new Action({
   name: 'Update Public Preferences',
@@ -42,56 +22,44 @@ export default new Action({
 
     const contact = await Contact.where('id', payload.contactId).where('team_id', payload.teamId).first()
     if (!contact) return response.json({ error: 'Preference link is invalid or expired' }, 400)
+    const { teamId } = payload
 
-    const email = String(contact.email || '').trim().toLowerCase()
-    const sms = String(contact.phone || '').trim()
-    const wantsEmail = parsePreferenceChoice(request.get('email'))
-    const wantsSms = parsePreferenceChoice(request.get('sms'))
-    const result = { emailConfirmationRequired: false, smsStartRequired: false }
-
-    if (wantsEmail === false) {
-      await suppress(payload.teamId, 'email', email, rawToken)
-      await contact.update({ status: 'unsubscribed' })
+    /** Record the wish to be written to again, and answer its key, or null when there is nothing to ask. */
+    const requestOptIn = async (channel: ConsentChannel): Promise<string | null> => {
+      const recipient = contactAddress(contact, channel)
+      if (!recipient || await consentAllows(teamId, channel, recipient) || !personMayLift(await findActiveSuppression(teamId, channel, recipient)))
+        return null
+      const latest = await findLatestConsent(teamId, channel, recipient)
+      if (consentStateMatches(latest, 'requested', 'preference_center'))
+        return String(latest.idempotencyKey || latest.idempotency_key)
+      const key = consentIdempotencyKey({ scope: 'preferences', token: rawToken, channel, action: 'requested', predecessorId: latest?.id })
+      await appendConsentOnce({ teamId, recipient, channel, action: 'requested', source: 'preference_center', idempotencyKey: key, proof: JSON.stringify({ signedPreferenceToken: true }) })
+      return key
     }
-    else if (wantsEmail === true && email) {
-      const [activeSuppression, latestConsent] = await Promise.all([
-        findActiveSuppression(payload.teamId, 'email', email),
-        findLatestConsent(payload.teamId, 'email', email),
-      ])
-      const alreadyRequested = consentStateMatches(latestConsent, 'requested', 'preference_center')
-      const alreadyEnabled = !activeSuppression && !!latestConsent && ['granted', 'confirmed'].includes(String(latestConsent.action))
-      const transitionKey = consentIdempotencyKey({ scope: 'preferences', token: rawToken, channel: 'email', action: 'requested', predecessorId: latestConsent?.id })
-      const requestKey = alreadyRequested
-        ? String(latestConsent.idempotencyKey || latestConsent.idempotency_key || transitionKey)
-        : transitionKey
-      const created = alreadyRequested || alreadyEnabled ? false : await appendConsentOnce({
-        teamId: payload.teamId,
-        recipient: email,
-        channel: 'email',
-        action: 'requested',
-        source: 'preference_center',
-        idempotencyKey: requestKey,
-        proof: JSON.stringify({ signedPreferenceToken: true }),
-      })
-      if (created || alreadyRequested) {
+
+    const result = { emailConfirmationRequired: false, smsStartRequired: false }
+    const wantsEmail = parsePreferenceChoice(request.get('email'))
+    if (wantsEmail === false) {
+      await optOut({ teamId, contact, channel: 'email', token: rawToken, source: 'preference_center' })
+    }
+    else if (wantsEmail === true) {
+      const key = await requestOptIn('email')
+      if (key) {
+        await sendConfirmation({ teamId, contactId: Number(contact.id), email: contactAddress(contact, 'email'), key })
         result.emailConfirmationRequired = true
-        const token = createPublicToken({ teamId: payload.teamId, contactId: contact.id, channel: 'email', purpose: 'confirm', expiresAt: Date.now() + 48 * 60 * 60 * 1000 }, String(config.app.key))
-        const confirmationUrl = `${String(config.app.url).replace(/\/$/, '')}/confirm/${token}`
-        await job('SendEmail', {
-          message: buildConfirmationMessage(email, confirmationUrl),
-          driver: config.email.default,
-        })
-          .withIdempotencyKey(`confirmation:${requestKey}`)
-          .onQueue('emails')
-          .dispatch()
       }
     }
 
-    if (wantsSms === false) await suppress(payload.teamId, 'sms', sms, rawToken)
-    else if (wantsSms === true && sms) result.smsStartRequired = true
+    const wantsSms = parsePreferenceChoice(request.get('sms'))
+    if (wantsSms === false)
+      await optOut({ teamId, contact, channel: 'sms', token: rawToken, source: 'preference_center' })
+    // The carrier lets nothing through to a number that said STOP, so the
+    // START has to come from the phone itself.
+    else if (wantsSms === true)
+      result.smsStartRequired = !!await requestOptIn('sms')
 
     if (request.headers.get('accept')?.includes('text/html'))
-      return response.redirect('/preferences-saved')
+      return response.redirect('/preferences-saved', 303)
 
     return response.json({ updated: true, ...result })
   },

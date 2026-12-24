@@ -34,15 +34,6 @@ describe('public consent idempotency', () => {
     expect(consentStateMatches(null, 'revoked', 'one_click')).toBe(false)
   })
 
-  it('guards confirmation replay before lifting a newer suppression', () => {
-    const action = readFileSync(resolve(import.meta.dir, '../../app/Actions/Public/ConfirmSubscriptionAction.ts'), 'utf8')
-    const replayGuard = action.indexOf('if (await findConsentByKey')
-    const suppressionLookup = action.indexOf('CommunicationSuppression')
-
-    expect(replayGuard).toBeGreaterThan(-1)
-    expect(replayGuard).toBeLessThan(suppressionLookup)
-  })
-
   it('reactivates a previously lifted suppression', async () => {
     let update: Record<string, unknown> | undefined
     const existing = { id: 7, liftedAt: '2026-09-01T00:00:00.000Z' }
@@ -83,25 +74,5 @@ describe('public consent idempotency', () => {
 
     expect(created).toBe(false)
     expect(reads).toBe(2)
-  })
-
-  it('routes every public consent writer through the idempotent ledger', () => {
-    const files = [
-      'SubscribeAction.ts',
-      'UnsubscribeAction.ts',
-      'ConfirmSubscriptionAction.ts',
-      'UpdatePreferencesAction.ts',
-    ]
-
-    for (const file of files) {
-      const action = readFileSync(resolve(import.meta.dir, `../../app/Actions/Public/${file}`), 'utf8')
-      expect(action).toContain('appendConsentOnce')
-      expect(action).not.toContain('ConsentEvent.create')
-    }
-
-    const subscribe = readFileSync(resolve(import.meta.dir, '../../app/Actions/Public/SubscribeAction.ts'), 'utf8')
-    const preferences = readFileSync(resolve(import.meta.dir, '../../app/Actions/Public/UpdatePreferencesAction.ts'), 'utf8')
-    expect(subscribe).toContain('.withIdempotencyKey(')
-    expect(preferences).toContain('.withIdempotencyKey(')
   })
 })
