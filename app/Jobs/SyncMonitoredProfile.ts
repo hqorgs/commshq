@@ -1,4 +1,5 @@
 import type { ReputationPlatform } from '../Support/reputationPlatforms'
+import type { NormalizedMention } from '../Support/reputationProviders'
 import { log } from '@stacksjs/logging'
 import { isUniqueViolation } from '@stacksjs/orm'
 import { Job } from '@stacksjs/queue'
@@ -15,6 +16,8 @@ interface SyncPayload {
 /** How far back a first sync reaches when the profile has never seen a mention. */
 const FIRST_SYNC_LOOKBACK_DAYS = 30
 const PAGE_SIZE = 50
+/** A first sync of a busy listing. Each page is one request, and a job may run two minutes. */
+const MAX_PAGES = 20
 /** Consecutive failures before the profile stops being polled and asks for attention. */
 const FAILURE_LIMIT = 5
 
@@ -25,6 +28,51 @@ function minutesFromNow(minutes: number): string {
 /** Exponential backoff on repeated failure, capped so a recovered profile resumes promptly. */
 function backoffMinutes(baseInterval: number, failures: number): number {
   return Math.min(baseInterval * 2 ** Math.min(failures, 4), 720)
+}
+
+interface MentionTarget { teamId: number, profileId: number, platform: ReputationPlatform, fetchedAt: string }
+
+/** Store a mention, or bring the stored one up to date. True when it is new. */
+async function saveMention(target: MentionTarget, mention: NormalizedMention): Promise<boolean> {
+  const { sentiment, score } = classifyMention({ body: mention.body, rating: mention.rating })
+  const content = {
+    authorName: mention.authorName,
+    authorHandle: mention.authorHandle,
+    body: mention.body,
+    rating: mention.rating,
+    sentiment,
+    sentimentScore: score,
+    language: mention.language,
+    url: mention.url,
+    raw: JSON.stringify(mention.raw),
+    fetchedAt: target.fetchedAt,
+  }
+  // Answered at the provider is answered: nobody here needs to do it again.
+  const answered = mention.repliedAt ? { status: 'responded' as const, respondedAt: mention.repliedAt } : {}
+  try {
+    await ReputationMention.forceCreate({
+      team_id: target.teamId,
+      monitored_profile_id: target.profileId,
+      platform: target.platform,
+      kind: mention.kind,
+      externalId: mention.externalId,
+      postedAt: mention.postedAt,
+      status: 'new',
+      ...content,
+      ...answered,
+    })
+    return true
+  }
+  catch (error) {
+    // One row per mention of a profile, held by a unique index.
+    if (!isUniqueViolation(error)) throw error
+  }
+  const existing = await ReputationMention.where('monitored_profile_id', target.profileId).where('externalId', mention.externalId).first()
+  if (existing) {
+    const open = existing.status === 'new' || existing.status === 'triaged'
+    await ReputationMention.forceUpdate(existing.id, { ...content, ...(open ? answered : {}) })
+  }
+  return false
 }
 
 export default new Job({
@@ -71,68 +119,52 @@ export default new Job({
     }
 
     const since = profile.lastMentionAt
-      ? String(profile.lastMentionAt)
+      ? new Date(profile.lastMentionAt as string).toISOString()
       : new Date(Date.now() - FIRST_SYNC_LOOKBACK_DAYS * 86_400_000).toISOString()
 
     try {
-      const { mentions, cursor } = await provider.fetchMentions({
-        externalId: String(profile.externalId),
-        handle: profile.handle ? String(profile.handle) : null,
-        cursor: profile.cursor ? String(profile.cursor) : null,
-        since,
-        limit: PAGE_SIZE,
-        secret,
-      })
-
+      const authorized = provider.authorize ? await provider.authorize(secret) : secret
       const fetchedAt = new Date().toISOString()
       let stored = 0
-      let latestPostedAt = profile.lastMentionAt ? String(profile.lastMentionAt) : null
+      let fetched = 0
+      let latest = profile.lastMentionAt ? new Date(profile.lastMentionAt as string).toISOString() : null
+      let cursor: string | null = null
 
-      for (const mention of mentions) {
-        const { sentiment, score } = classifyMention({ body: mention.body, rating: mention.rating })
-        try {
-          await ReputationMention.forceCreate({
-            team_id: input.teamId,
-            monitored_profile_id: Number(profile.id),
-            platform,
-            kind: mention.kind,
-            externalId: mention.externalId,
-            authorName: mention.authorName,
-            authorHandle: mention.authorHandle,
-            body: mention.body,
-            rating: mention.rating,
-            sentiment,
-            sentimentScore: score,
-            language: mention.language,
-            url: mention.url,
-            status: 'new',
-            raw: JSON.stringify(mention.raw),
-            postedAt: mention.postedAt,
-            fetchedAt,
-          })
-          stored++
+      // Every page of this sync now. A page token kept for the next poll would
+      // start that one in the middle of the list, behind whatever is new.
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = await provider.fetchMentions({
+          externalId: String(profile.externalId),
+          handle: profile.handle ? String(profile.handle) : null,
+          cursor,
+          since,
+          limit: PAGE_SIZE,
+          secret: authorized,
+        })
+        fetched += result.mentions.length
+        for (const mention of result.mentions) {
+          if (await saveMention({ teamId: input.teamId, profileId: Number(profile.id), platform, fetchedAt }, mention))
+            stored++
+          const changedAt = mention.updatedAt ?? mention.postedAt
+          if (!latest || Date.parse(changedAt) > Date.parse(latest))
+            latest = changedAt
         }
-        catch (error) {
-          // The (profile, external_id) unique index is the dedupe mechanism, so
-          // a collision means we already have this mention and can move on.
-          if (!isUniqueViolation(error)) throw error
-        }
-
-        if (!latestPostedAt || Date.parse(mention.postedAt) > Date.parse(latestPostedAt))
-          latestPostedAt = mention.postedAt
+        cursor = result.cursor
+        if (!cursor)
+          break
       }
 
       await MonitoredProfile.forceUpdate(profile.id, {
         status: 'active',
-        cursor,
+        cursor: null,
         lastError: null,
         consecutiveFailures: 0,
         lastPolledAt: fetchedAt,
-        lastMentionAt: latestPostedAt,
+        lastMentionAt: latest,
         nextPollAt: minutesFromNow(Number(profile.pollIntervalMinutes) || 30),
       })
 
-      return { stored, fetched: mentions.length }
+      return { stored, fetched }
     }
     catch (error) {
       const failures = Number(profile.consecutiveFailures || 0) + 1
