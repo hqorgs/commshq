@@ -60,6 +60,7 @@ export { default as ReputationMention } from '../../../app/Models/ReputationMent
 export { default as Segment } from '../../../app/Models/Segment'
 export { default as SegmentRule } from '../../../app/Models/SegmentRule'
 export { default as SegmentSnapshot } from '../../../app/Models/SegmentSnapshot'
+export { default as SenderDomain } from '../../../app/Models/SenderDomain'
 export { default as SenderDomainKey } from '../../../app/Models/SenderDomainKey'
 export { default as SenderIdentity } from '../../../app/Models/SenderIdentity'
 export { default as SmsMessage } from '../../../app/Models/SmsMessage'
@@ -119,7 +120,6 @@ export { default as ReferralCode } from '@stacksjs/defaults/app/Models/ReferralC
 export { default as Release } from '@stacksjs/defaults/app/Models/Release.ts'
 // Skipped 'Request' - would shadow a built-in global. Import directly if needed.
 // export { default as Request } from '@stacksjs/defaults/app/Models/Request.ts'
-export { default as SenderDomain } from '@stacksjs/defaults/app/Models/SenderDomain.ts'
 export { default as Site } from '@stacksjs/defaults/app/Models/Site.ts'
 export { default as SiteDomain } from '@stacksjs/defaults/app/Models/SiteDomain.ts'
 export { default as SmsOptOut } from '@stacksjs/defaults/app/Models/SmsOptOut.ts'

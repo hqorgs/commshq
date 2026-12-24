@@ -43,6 +43,12 @@ export default new Action({
       .where('team_id' as any, '=', teamId)
       .where('sender_domain_id' as any, '=', id)
       .execute()
+    // An app that sent from it goes back to CommsHQ's own address.
+    await db.updateTable('connected_apps' as any).set({ sender_domain_id: null, updated_at: now } as any)
+      .where('team_id' as any, '=', teamId)
+      .where('sender_domain_id' as any, '=', id)
+      .execute()
+    await db.deleteFrom('sender_domain_keys' as any).where('sender_domain_id' as any, '=', id).execute()
     await db.deleteFrom('sender_domains' as any).where('id' as any, '=', id).where('team_id' as any, '=', teamId).execute()
 
     await audit(teamId, Number(user.id), 'sender_domain.deleted', 'SenderDomain', id, { domain: row.domain })

@@ -1,5 +1,6 @@
 import type { MeterReading } from '@stacksjs/hq/service'
 import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow } from './apps'
+import { isUniqueViolation } from '@stacksjs/orm'
 import { countContacts, ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
 import { seal, unseal } from './sealed'
 import { DKIM_SELECTOR } from './sendingDomain'
@@ -153,8 +154,8 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
       await query('UPDATE app_keys SET last_used_at = ? WHERE key_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)', [now(), keyHash, new Date(Date.now() - 60_000).toISOString()])
     },
 
-    async findDomain(domain) {
-      return toDomain((await query(`SELECT ${DOMAIN_COLUMNS} FROM ${DOMAIN_FROM} WHERE d.domain = ? LIMIT 1`, [domain]))[0])
+    async findDomain(teamId, domain) {
+      return toDomain((await query(`SELECT ${DOMAIN_COLUMNS} FROM ${DOMAIN_FROM} WHERE d.team_id = ? AND d.domain = ? LIMIT 1`, [teamId, domain]))[0])
     },
 
     async findDomainById(id) {
@@ -203,10 +204,26 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
       // back by a later miss: DNS answers come and go, and a campaign must not
       // fail on one. The key's presence is tracked beside it, and that is
       // what an app's From line waits for.
-      if (checks.ownership)
-        await query('UPDATE sender_domains SET status = ?, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, updated_at = ? WHERE id = ? AND status <> ?', ['verified', at, at, at, domainId, 'disabled'])
-      else
+      if (checks.ownership) {
+        try {
+          await query('UPDATE sender_domains SET status = ?, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, updated_at = ? WHERE id = ? AND status <> ?', ['verified', at, at, at, domainId, 'disabled'])
+        }
+        catch (error) {
+          // One workspace may have a domain verified, and one already has.
+          if (isUniqueViolation(error))
+            return null
+          throw error
+        }
+        // An address is provable exactly when its domain is.
+        await query(
+          `UPDATE sender_identities SET status = ?, sender_domain_id = ?, updated_at = ?
+            WHERE channel = ? AND status = ? AND team_id = (SELECT team_id FROM sender_domains WHERE id = ?) AND LOWER(address) LIKE '%@' || (SELECT domain FROM sender_domains WHERE id = ?)`,
+          ['verified', domainId, at, 'email', 'pending', domainId, domainId],
+        )
+      }
+      else {
         await query('UPDATE sender_domains SET last_checked_at = ?, updated_at = ? WHERE id = ?', [at, at, domainId])
+      }
       await query('UPDATE sender_domain_keys SET dkim_verified_at = ?, updated_at = ? WHERE sender_domain_id = ?', [checks.dkim ? at : null, at, domainId])
       return (await this.findDomainById(domainId))!
     },

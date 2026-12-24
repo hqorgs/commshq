@@ -245,12 +245,11 @@ describe('the sending domain', () => {
     expect(checked).toMatchObject({ ok: true, data: { status: 'pending', checks: { dkim: false } } })
   })
 
-  test('another workspace\'s domain cannot be claimed, and DNS that cannot be asked proves nothing', async () => {
+  test('another workspace\'s claim is not this one\'s, and DNS that cannot be asked proves nothing', async () => {
     const s = setup({ teams: { 1: { teamId: 10, role: 'owner' }, 2: { teamId: 20, role: 'owner' } }, meters: {} })
     const mine = await s.connect('Votescape', { id: 1 })
     const theirs = await s.connect('Other', { id: 2 })
     await registerSendingDomain(mine.app, 'votescape.org', s.domainDeps)
-    expect(await registerSendingDomain(theirs.app, 'votescape.org', s.domainDeps)).toMatchObject({ ok: false, status: 409 })
     expect(await verifySendingDomain(theirs.app, 'votescape.org', s.domainDeps)).toMatchObject({ ok: false, status: 404 })
 
     const down = await verifySendingDomain(mine.app, 'votescape.org', { ...s.domainDeps, lookupTxt: async () => ({ answer: [], failed: true }) })

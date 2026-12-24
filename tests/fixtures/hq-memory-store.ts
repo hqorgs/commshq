@@ -59,8 +59,8 @@ export function memoryAppStore(options: {
       if (key)
         key.touched++
     },
-    async findDomain(domain) {
-      const row = domains.find(d => d.domain === domain)
+    async findDomain(teamId, domain) {
+      const row = domains.find(d => d.teamId === teamId && d.domain === domain)
       return row ? { ...row } : null
     },
     async findDomainById(id) {
@@ -92,6 +92,8 @@ export function memoryAppStore(options: {
     },
     async markDomainChecked(domainId, checks, now) {
       const row = domains.find(d => d.id === domainId)!
+      if (checks.ownership && domains.some(d => d.id !== domainId && d.domain === row.domain && d.status === 'verified'))
+        return null
       if (checks.ownership)
         row.status = 'verified'
       row.dkimVerifiedAt = checks.dkim ? now : null

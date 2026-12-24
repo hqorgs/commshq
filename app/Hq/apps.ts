@@ -72,14 +72,16 @@ export interface AppStore {
   rememberFrom: (appId: string, address: string) => Promise<void>
   touchKey?: (keyHash: string) => Promise<void>
 
-  findDomain: (domain: string) => Promise<SenderDomainRow | null>
+  /** The team's own row for a domain. Another workspace may have one too. */
+  findDomain: (teamId: number, domain: string) => Promise<SenderDomainRow | null>
   findDomainById: (id: number) => Promise<SenderDomainRow | null>
   /** Add a pending domain with its records and its sealed private key. */
   createDomain: (input: { teamId: number, domain: string, dnsRecords: unknown, publicKey: string, privateKey: string }) => Promise<SenderDomainRow>
   /** Give a domain that was added in the dashboard its signing key and records. */
   attachDomainKey: (domainId: number, input: { dnsRecords: unknown, publicKey: string, privateKey: string }) => Promise<SenderDomainRow>
   setAppDomain: (appId: string, domainId: number) => Promise<void>
-  markDomainChecked: (domainId: number, checks: DomainChecks, now: string) => Promise<SenderDomainRow>
+  /** Record what DNS said. Null when the domain is verified in another workspace, which leaves this one as it was. */
+  markDomainChecked: (domainId: number, checks: DomainChecks, now: string) => Promise<SenderDomainRow | null>
   /** The domain's private key, PEM. Null when it has none. */
   domainPrivateKey: (domainId: number) => Promise<string | null>
 
@@ -255,6 +257,52 @@ function describe(app: ConnectedApp, row: SenderDomainRow, deps: DomainDeps, che
 }
 
 /**
+ * A workspace's row for a domain, with a signing key and the records to
+ * publish: the one it has, or a new one, pending.
+ *
+ * Whether another workspace has the domain too is neither asked nor said.
+ * The records are this workspace's own, and publishing them is what decides.
+ */
+export async function claimDomain(store: AppStore, teamId: number, domain: string): Promise<SenderDomainRow> {
+  const row = await store.findDomain(teamId, domain)
+  if (!row) {
+    const keys = generateDkimKeyPair()
+    return store.createDomain({
+      teamId,
+      domain,
+      dnsRecords: sendingDomainRecords(domain, newVerificationToken(), keys.record),
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+    })
+  }
+  if (row.status === 'disabled' || await store.domainPrivateKey(row.id))
+    return row
+  // Added before every domain was given a key. It keeps its ownership record,
+  // and its token, and gains one.
+  const keys = generateDkimKeyPair()
+  const ownership = recordsForApi(row.dnsRecords).find(record => record.purpose === 'ownership')
+  const token = ownership?.content.replace(/^commshq-verify=/, '') || newVerificationToken()
+  return store.attachDomainKey(row.id, {
+    dnsRecords: sendingDomainRecords(domain, token, keys.record),
+    publicKey: keys.publicKey,
+    privateKey: keys.privateKey,
+  })
+}
+
+/** Look a domain's records up in DNS and record what was found. */
+export async function checkDomain(row: SenderDomainRow, deps: Pick<DomainDeps, 'store' | 'lookupTxt' | 'now'>): Promise<{ ok: true, row: SenderDomainRow, checks: DomainChecks } | { ok: false, status: 409 | 503, error: string }> {
+  if (row.status === 'disabled')
+    return { ok: false, status: 409, error: 'This domain is disabled' }
+  const checks = await checkSendingDomain(row.dnsRecords, deps.lookupTxt)
+  if (checks.unreachable)
+    return { ok: false, status: 503, error: 'DNS could not be reached to check this domain. Try again shortly.' }
+  const updated = await deps.store.markDomainChecked(row.id, checks, (deps.now?.() ?? new Date()).toISOString())
+  if (!updated)
+    return { ok: false, status: 409, error: 'This domain is already verified in another workspace. Remove it there first' }
+  return { ok: true, row: updated, checks }
+}
+
+/**
  * Register the domain an app wants to send from, or answer the one it has.
  *
  * Always as it is in the database: there is no body that makes a domain
@@ -266,35 +314,9 @@ export async function registerSendingDomain(app: ConnectedApp, requested: unknow
   if (!domain)
     return { ok: false, status: 422, error: 'domain must be a hostname such as example.com' }
 
-  let row = await deps.store.findDomain(domain)
-  // One workspace per domain, as the dashboard has it.
-  if (row && row.teamId !== app.teamId)
-    return { ok: false, status: 409, error: 'This domain is registered to another workspace' }
-  if (row?.status === 'disabled')
+  const row = await claimDomain(deps.store, app.teamId, domain)
+  if (row.status === 'disabled')
     return { ok: false, status: 409, error: 'This domain is disabled' }
-
-  if (!row) {
-    const keys = generateDkimKeyPair()
-    row = await deps.store.createDomain({
-      teamId: app.teamId,
-      domain,
-      dnsRecords: sendingDomainRecords(domain, newVerificationToken(), keys.record),
-      publicKey: keys.publicKey,
-      privateKey: keys.privateKey,
-    })
-  }
-  else if (!(await deps.store.domainPrivateKey(row.id))) {
-    // Added in the dashboard, where a domain has only its ownership record.
-    // It keeps that record, and its token, and gains a key.
-    const keys = generateDkimKeyPair()
-    const ownership = recordsForApi(row.dnsRecords).find(record => record.purpose === 'ownership')
-    const token = ownership?.content.replace(/^commshq-verify=/, '') || newVerificationToken()
-    row = await deps.store.attachDomainKey(row.id, {
-      dnsRecords: sendingDomainRecords(domain, token, keys.record),
-      publicKey: keys.publicKey,
-      privateKey: keys.privateKey,
-    })
-  }
 
   if (app.senderDomainId !== row.id)
     await deps.store.setAppDomain(app.id, row.id)
@@ -305,18 +327,12 @@ export async function registerSendingDomain(app: ConnectedApp, requested: unknow
 /** Look the app's domain up in DNS and record what was found. */
 export async function verifySendingDomain(app: ConnectedApp, requested: unknown, deps: DomainDeps): Promise<DomainResult> {
   const domain = normalizeDomain(requested)
-  const row = domain ? await deps.store.findDomain(domain) : null
-  if (!row || row.teamId !== app.teamId)
+  const row = domain ? await deps.store.findDomain(app.teamId, domain) : null
+  if (!row)
     return { ok: false, status: 404, error: 'Register the domain first' }
-  if (row.status === 'disabled')
-    return { ok: false, status: 409, error: 'This domain is disabled' }
 
-  const checks = await checkSendingDomain(row.dnsRecords, deps.lookupTxt)
-  if (checks.unreachable)
-    return { ok: false, status: 503, error: 'DNS could not be reached to check this domain. Try again shortly.' }
-
-  const updated = await deps.store.markDomainChecked(row.id, checks, (deps.now?.() ?? new Date()).toISOString())
-  return { ok: true, data: describe(app, updated, deps, checks) }
+  const checked = await checkDomain(row, deps)
+  return checked.ok ? { ok: true, data: describe(app, checked.row, deps, checked.checks) } : checked
 }
 
 // --- Sending ---

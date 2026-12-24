@@ -18356,18 +18356,27 @@
         ],
         "indexes": [
           {
-            "name": "sender_domains_domain_unique",
-            "columns": [
-              "domain"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "sender_domains_uuid_unique",
             "columns": [
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "sender_domains_team_domain_unique",
+            "columns": [
+              "team_id",
+              "domain"
+            ],
+            "type": "unique"
+          },
+          {
+            "name": "sender_domains_verified_unique",
+            "columns": [
+              "domain"
+            ],
+            "type": "unique",
+            "where": "status = 'verified'"
           }
         ]
       },
@@ -24010,6 +24019,15 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "failed_attempts",
+            "type": "integer",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": true,
+            "defaultValue": 0
           }
         ],
         "indexes": [
@@ -25679,7 +25697,7 @@
       }
     ]
   },
-  "hash": "821a3afcaf2260e10b6687752233a7bf5e9a287deddf5698a1ca5cef252f6894",
+  "hash": "d9c584179caeb677766b98db4081287fb5bf7891900e11b2c26a9b207e08b5e1",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:24:37.056Z"
+  "updatedAt": "2026-12-24T04:32:30.511Z"
 }

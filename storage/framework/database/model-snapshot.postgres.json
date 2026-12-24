@@ -18360,18 +18360,27 @@
         ],
         "indexes": [
           {
-            "name": "sender_domains_domain_unique",
-            "columns": [
-              "domain"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "sender_domains_uuid_unique",
             "columns": [
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "sender_domains_team_domain_unique",
+            "columns": [
+              "team_id",
+              "domain"
+            ],
+            "type": "unique"
+          },
+          {
+            "name": "sender_domains_verified_unique",
+            "columns": [
+              "domain"
+            ],
+            "type": "unique",
+            "where": "status = 'verified'"
           }
         ]
       },
@@ -24022,6 +24031,15 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "failed_attempts",
+            "type": "integer",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": true,
+            "defaultValue": 0
           }
         ],
         "indexes": [
@@ -25694,7 +25712,7 @@
       }
     ]
   },
-  "hash": "3ca92ddb6bc6df4a6dc9ba59eb6fc7d62375f80e30e17baebe86e51ed2da8b41",
+  "hash": "21c68070dc292d183b233feb7a12604fa6b23e94feab86d5c6f350e296a1bbbf",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T04:24:37.883Z"
+  "updatedAt": "2026-12-24T04:32:31.569Z"
 }

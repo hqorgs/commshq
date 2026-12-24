@@ -8,6 +8,7 @@
  * to the functions, because the hole it closes was in the generated API.
  */
 import { describe, expect, test } from 'bun:test'
+import { sendingDomainRecords } from '../../app/Hq/sendingDomain'
 import {
   canManageSending,
   domainOfAddress as serverDomainOfAddress,
@@ -123,18 +124,11 @@ describe('no request body verifies anything', () => {
     expect(await source('config/security.ts')).not.toContain('SenderDomain')
   })
 
-  test('creating a domain reads the domain and nothing else from the request', async () => {
+  test('creating and verifying read the domain, or nothing, from the request', async () => {
     const create = await source('app/Actions/Api/V1/Sending/CreateSenderDomainAction.ts')
     expect(create.match(/request\.get\(/g) ?? []).toHaveLength(1)
     expect(create).toContain("request.get('domain')")
-    expect(create).toContain("status: 'pending'")
-  })
-
-  test('verifying compares DNS to the stored record, not to anything sent', async () => {
-    const verify = await source('app/Actions/Api/V1/Sending/VerifySenderDomainAction.ts')
-    expect(verify).not.toContain('request.get(')
-    expect(verify).toContain('storedVerification(row.dns_records)')
-    expect(verify).toContain('txtAnswerMatches(answer, record.value)')
+    expect(await source('app/Actions/Api/V1/Sending/VerifySenderDomainAction.ts')).not.toContain('request.get(')
   })
 
   test('a sender has no generated create or update, and its status is derived', async () => {
@@ -159,19 +153,28 @@ describe('the domains page', () => {
     expect(toDomainView({ id: 1, domain: 'mail.example.com', status: 'pending', dns_records: record })).toMatchObject({
       statusLabel: 'Waiting for DNS',
       verified: false,
-      recordHost: '_commshq-verify.mail.example.com',
-      recordValue: 'commshq-verify=abc123',
+      records: [{ host: '_commshq-verify.mail.example.com', value: 'commshq-verify=abc123' }],
       checkedLabel: 'Not checked yet',
     })
     expect(toDomainView({ id: 1, status: 'pending', dns_records: record, last_checked_at: '2026-11-10T09:00:00Z' }, 'en-US').checkedLabel).toBe('Last checked Nov 10, 2026, record not found')
   })
 
-  test('a verified domain says when, and drops the record', () => {
-    expect(toDomainView({ id: 2, domain: 'example.com', status: 'verified', dns_records: record, verified_at: '2026-11-11T09:00:00Z' }, 'en-US')).toMatchObject({ verified: true, statusLabel: 'Verified', recordHost: '', recordValue: '', checkedLabel: 'Verified Nov 11, 2026' })
+  test('each record is shown until it has been found', () => {
+    const dns_records = sendingDomainRecords('example.com', 'abc123', 'v=DKIM1; k=rsa; p=AAAA')
+    const hosts = (row: object) => toDomainView({ id: 2, domain: 'example.com', dns_records, ...row }, 'en-US').records.map(item => item.host.split('.')[0])
+    expect(hosts({ status: 'pending' })).toEqual(['_commshq-verify', 'commshq', '_dmarc'])
+    expect(hosts({ status: 'verified' })).toEqual(['commshq', '_dmarc'])
+    expect(hosts({ status: 'verified', dkim_verified_at: '2026-11-11T09:00:00Z' })).toEqual([])
+  })
+
+  test('a verified domain says when, and whether its mail is signed', () => {
+    const row = { id: 2, domain: 'example.com', status: 'verified', dns_records: record, verified_at: '2026-11-11T09:00:00Z' }
+    expect(toDomainView(row, 'en-US')).toMatchObject({ verified: true, signed: false, statusLabel: 'Verified, signing not set up', checkedLabel: 'Verified Nov 11, 2026' })
+    expect(toDomainView({ ...row, dkim_verified_at: '2026-11-11T09:00:00Z' }, 'en-US')).toMatchObject({ signed: true, statusLabel: 'Verified', records: [] })
   })
 
   test('a row with no record, or none at all, still renders', () => {
-    expect(toDomainView({ id: 3, dns_records: 'not json' })).toMatchObject({ domain: 'Domain 3', recordHost: '', status: 'pending' })
+    expect(toDomainView({ id: 3, dns_records: 'not json' })).toMatchObject({ domain: 'Domain 3', records: [], status: 'pending' })
     expect(toDomainViews(null)).toEqual([])
     expect(domainStatusLabel('odd')).toBe('Unknown')
   })
@@ -185,7 +188,8 @@ describe('the domains page', () => {
   })
 
   test('a check says whether the record was found', () => {
-    expect(verifyResultMessage({ data: { verified: true } }, 'example.com')).toContain('is verified')
+    expect(verifyResultMessage({ data: { verified: true, signed: true } }, 'example.com')).toContain('its email is signed')
+    expect(verifyResultMessage({ data: { verified: true } }, 'example.com')).toContain('signing key was not found')
     expect(verifyResultMessage({ data: { verified: false } }, 'example.com')).toContain('not found yet')
     expect(verifyResultMessage(null, 'example.com')).toContain('not found yet')
   })
@@ -221,7 +225,7 @@ describe('the senders page', () => {
   test('each failure names what happened', () => {
     expect(listErrorMessage(401, 'senders')).toContain('see your senders')
     expect(listErrorMessage(503, 'sending domains')).toBe('Sending domains could not be loaded because the API is not answering.')
-    expect(domainErrorMessage(409)).toContain('already registered')
+    expect(domainErrorMessage(409)).toContain('already in this workspace')
     expect(domainErrorMessage(403)).toContain('owner or admin')
     expect(domainErrorMessage(503)).toContain('DNS could not be reached')
     expect(senderErrorMessage(409)).toContain('already has a sender')

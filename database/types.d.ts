@@ -1517,6 +1517,7 @@ declare module '@stacksjs/database' {
       status: string
       sealed_grant: string
       claim: string
+      failed_attempts: number
       expires_at: number
       team_id: number
     }

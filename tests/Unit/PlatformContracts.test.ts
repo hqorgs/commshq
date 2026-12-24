@@ -16,7 +16,9 @@ describe('tenant model contracts', () => {
         continue
       const source = await Bun.file(file).text()
       expect(source, `${basename(file)} must belong to Team`).toMatch(/belongsTo:\s*\[[^\]]*['"]Team['"]/s)
-      expect(source, `${basename(file)} must protect API routes`).toContain("middleware: ['auth', 'team']")
+      // A model with no generated API has no route to protect.
+      if (source.includes('useApi:'))
+        expect(source, `${basename(file)} must protect API routes`).toContain("middleware: ['auth', 'team']")
     }
   })
 

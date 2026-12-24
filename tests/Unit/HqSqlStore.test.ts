@@ -39,7 +39,7 @@ function migration(table: string): string {
 function database() {
   const db = new Database(':memory:')
   // The tables the store reads that were here before it, from their own migrations.
-  for (const table of ['users', 'teams', 'team_members', 'usage_meters', 'contacts', 'communication_suppressions', 'audiences', 'sender_domains', 'form_definitions']) {
+  for (const table of ['users', 'teams', 'team_members', 'usage_meters', 'contacts', 'communication_suppressions', 'audiences', 'sender_domains', 'sender_identities', 'form_definitions']) {
     for (const statement of statements(migration(table)))
       db.run(statement)
   }
@@ -51,7 +51,7 @@ function database() {
   // Workspaces may share a name since the framework stopped indexing it as unique.
   db.run('DROP INDEX IF EXISTS "teams_name_unique"')
   // And the columns added to them since, in the order they were added.
-  for (const file of readdirSync(MIGRATIONS).sort().filter(name => /-alter-(?:connected_apps|app_sends)-columns\.sql$/.test(name))) {
+  for (const file of readdirSync(MIGRATIONS).sort().filter(name => /-alter-(?:connected_apps|app_sends|hq_connect_codes)-columns\.sql$|-in-sender_domains\.sql$/.test(name))) {
     for (const statement of statements(file))
       db.run(statement)
   }
@@ -223,12 +223,27 @@ describe('the SQL store', () => {
     expect(await sendForApp(app, { to: 'c@example.com', subject: 'Hi', text: 'x' }, w.sendDeps)).toMatchObject({ ok: false, status: 403 })
   })
 
-  test('another workspace cannot take a registered domain', async () => {
+  test('two workspaces may claim a domain, and the one whose record is in DNS gets it', async () => {
     const w = world()
     const mine = await w.connect(1, 'Votescape')
     const theirs = await w.connect(2, 'Other')
-    await registerSendingDomain(mine.app, 'votescape.org', w.domainDeps)
-    expect(await registerSendingDomain(theirs.app, 'votescape.org', w.domainDeps)).toMatchObject({ ok: false, status: 409 })
+    const squatter = await registerSendingDomain(theirs.app, 'votescape.org', w.domainDeps)
+    const owner = await registerSendingDomain(mine.app, 'votescape.org', w.domainDeps)
+    if (!squatter.ok || !owner.ok)
+      throw new Error('both may claim it')
+    // Each has records of its own, so neither can be verified by the other's.
+    expect(owner.data.records[0]!.content).not.toBe(squatter.data.records[0]!.content)
+
+    for (const record of owner.data.records)
+      w.dns.set(record.name, [[record.content]])
+    expect(await verifySendingDomain(theirs.app, 'votescape.org', w.domainDeps)).toMatchObject({ ok: true, data: { status: 'pending' } })
+    expect(await verifySendingDomain(mine.app, 'votescape.org', w.domainDeps)).toMatchObject({ ok: true, data: { status: 'verified' } })
+
+    // A second proof does not take it from the workspace that has it.
+    for (const record of squatter.data.records)
+      w.dns.set(record.name, [[record.content]])
+    expect(await verifySendingDomain(theirs.app, 'votescape.org', w.domainDeps)).toMatchObject({ ok: false, status: 409 })
+    expect(w.db.query('SELECT team_id, status FROM sender_domains WHERE domain = \'votescape.org\' ORDER BY team_id').all()).toEqual([{ team_id: 10, status: 'verified' }, { team_id: 20, status: 'pending' }])
   })
 
   test('a contact is created once, updated without losing what was not sent, and joined to the workspace\'s audience', async () => {
