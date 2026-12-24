@@ -23,7 +23,7 @@ let tokenAsked: Record<string, string>[]
 
 beforeAll(async () => {
   await refreshDatabase()
-  services.google = { ...realGoogle, clientId: 'client', clientSecret: 'hush' }
+  services.google = { ...realGoogle, clientId: 'client', clientSecret: 'hush', reviews: true }
   globalThis.fetch = (async (input: any, init: any) => {
     const url = String(input)
     if (url.startsWith('https://oauth2.googleapis.com/token')) {
@@ -88,9 +88,26 @@ describe('signing in with Google', () => {
 
   it('is for owners and admins, and says when the server has no Google client', async () => {
     expect((await (await person(teamId, 'member')).as.post('/api/v1/integrations/google/connect', {})).status).toBe(403)
-    services.google = { ...realGoogle, clientId: '', clientSecret: '' }
+    const working = services.google
+    services.google = { ...working, clientId: '', clientSecret: '' }
     expect((await owner.as.post('/api/v1/integrations/google/connect', {})).status).toBe(503)
-    services.google = { ...realGoogle, clientId: 'client', clientSecret: 'hush' }
+    services.google = working
+  })
+
+  it('is closed at every door while Google has not approved the app', async () => {
+    const working = services.google
+    services.google = { ...working, reviews: false }
+    try {
+      expect((await owner.as.post('/api/v1/integrations/google/connect', {})).status).toBe(503)
+      expect((await callback(googleState(teamId, owner.id))).headers.get('location')).toEndWith('google=failed')
+      expect(tokenAsked).toHaveLength(0)
+      const refused = await owner.as.post('/api/v1/monitored-profiles', { platform: 'google_business', displayName: 'Cafe', externalId: 'accounts/1/locations/2' })
+      expect(refused.status).toBe(422)
+      expect((await refused.json() as any).supported).toEqual(['yelp'])
+    }
+    finally {
+      services.google = working
+    }
   })
 })
 

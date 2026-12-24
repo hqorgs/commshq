@@ -77,7 +77,7 @@ const busyAction = state('')
 const pagerSource = state('')
 
 const addOpen = state(false)
-const addPlatform = state('google_business')
+const addPlatform = state('yelp')
 const addName = state('')
 const addExternalId = state('')
 const saving = state(false)

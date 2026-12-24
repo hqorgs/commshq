@@ -1,6 +1,7 @@
 import type { ReputationPlatform } from './reputationPlatforms'
 import type { ReputationProvider } from './reputationProviderTypes'
 import IntegrationCredential from '../Models/IntegrationCredential'
+import { googleReviewsOffered } from './googleBusinessAuth'
 import { googleBusinessProvider } from './googleBusinessProvider'
 import { ProviderNotConfiguredError } from './reputationProviderTypes'
 import { yelpProvider } from './yelpProvider'
@@ -20,12 +21,13 @@ export function providerFor(platform: ReputationPlatform): ReputationProvider | 
   return factory ? factory() : null
 }
 
+/** What a workspace can connect and add today. Google has a client, and waits for Google's approval. */
 export function supportedPlatforms(): ReputationPlatform[] {
-  return Object.keys(PROVIDERS) as ReputationPlatform[]
+  return (Object.keys(PROVIDERS) as ReputationPlatform[]).filter(platform => platform !== 'google_business' || googleReviewsOffered())
 }
 
 export function isSupported(platform: ReputationPlatform): boolean {
-  return Boolean(PROVIDERS[platform])
+  return supportedPlatforms().includes(platform)
 }
 
 /**

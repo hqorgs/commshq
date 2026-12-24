@@ -188,7 +188,7 @@ describe('adding a profile', () => {
   })
 
   test('a platform with no connector is never sent', () => {
-    expect(profilePayload({ platform: 'reddit', displayName: 'A', externalId: 'b' }).platform).toBe('google_business')
+    expect(profilePayload({ platform: 'reddit', displayName: 'A', externalId: 'b' }).platform).toBe('yelp')
   })
 })
 

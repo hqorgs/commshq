@@ -38,7 +38,8 @@ async function source(path: string): Promise<string> {
 
 describe('what can be connected', () => {
   test('the server list is the reputation providers, one per credential', () => {
-    expect(connectors().map(item => item.provider).sort()).toEqual(['google_business', 'yelp'])
+    // Google joins them once `google.reviews` is on.
+    expect(connectors().map(item => item.provider)).toEqual(['yelp'])
     expect(connectorFor(' Yelp ')?.platform).toBe('yelp')
     expect(connectorFor('stripe')).toBeUndefined()
     expect(connectorFor(null)).toBeUndefined()
@@ -127,13 +128,13 @@ describe('the page', () => {
 
   test('every connector is listed, connected or not', () => {
     const views = toConnectorViews({ data: [{ id: 7, provider: 'yelp', last_four: 'mnop', created_at: '2026-11-10T09:00:00Z' }] }, 'en-US')
-    expect(views.map(view => view.provider)).toEqual(['google_business', 'yelp'])
-    expect(views[0]).toMatchObject({ connected: false, credentialId: 0, standing: 'Not connected.' })
-    expect(views[1]).toMatchObject({ connected: true, credentialId: 7, standing: 'Connected. Credential ending in mnop, stored Nov 10, 2026.' })
+    expect(views.map(view => view.provider)).toEqual(['yelp'])
+    expect(toConnectorViews({ data: [] })[0]).toMatchObject({ connected: false, credentialId: 0, standing: 'Not connected.' })
+    expect(views[0]).toMatchObject({ connected: true, credentialId: 7, standing: 'Connected. Credential ending in mnop, stored Nov 10, 2026.' })
   })
 
   test('a replaced credential says when, and a short one shows no ending', () => {
-    const views = toConnectorViews({ data: [{ id: 8, provider: 'google_business', last_four: null, created_at: '2026-11-01T09:00:00Z', rotated_at: '2026-11-11T09:00:00Z' }] }, 'en-US')
+    const views = toConnectorViews({ data: [{ id: 8, provider: 'yelp', last_four: null, created_at: '2026-11-01T09:00:00Z', rotated_at: '2026-11-11T09:00:00Z' }] }, 'en-US')
     expect(views[0].standing).toBe('Connected. Credential replaced Nov 11, 2026.')
   })
 

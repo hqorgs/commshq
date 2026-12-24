@@ -21,6 +21,7 @@
  * member's role, so a 403 on a write is a role answer and is worded as one.
  */
 import { formatSeen } from './contacts-query'
+import { GOOGLE_REVIEWS } from './google-reviews'
 import { formatCount } from './workspace-summary'
 import { titleCase } from './wording'
 
@@ -34,15 +35,15 @@ export const MENTIONS_PER_PAGE = 25
 /**
  * The platforms a profile can be added for.
  *
- * Two, not the ten the model's enum lists. `CreateMonitoredProfileAction`
- * refuses a platform with no connector, and `reputationProviders.ts` registers
- * exactly these. Offering the other eight would be a form whose most likely
- * outcome is a 422.
+ * Not the ten the model's enum lists. `CreateMonitoredProfileAction` refuses a
+ * platform that `supportedPlatforms()` leaves out, and these are exactly the
+ * ones it keeps. Offering the others would be a form whose most likely outcome
+ * is a 422.
  */
-export const CONNECTOR_PLATFORMS = [
+export const CONNECTOR_PLATFORMS = ([
   { value: 'google_business', label: 'Google Business' },
   { value: 'yelp', label: 'Yelp' },
-] as const
+] as const).filter(item => item.value !== 'google_business' || GOOGLE_REVIEWS)
 
 const PLATFORM_LABELS: Record<string, string> = {
   google_business: 'Google Business',
@@ -327,7 +328,7 @@ export function profileDraftError(draft: ProfileDraft): string {
  * without a connector falls back to the first that has one.
  */
 export function profilePayload(draft: ProfileDraft): { platform: string, displayName: string, externalId: string } {
-  const platform = CONNECTOR_PLATFORMS.some(item => item.value === draft.platform) ? String(draft.platform) : CONNECTOR_PLATFORMS[0].value
+  const platform = CONNECTOR_PLATFORMS.some(item => item.value === draft.platform) ? String(draft.platform) : CONNECTOR_PLATFORMS[0]!.value
   return {
     platform,
     displayName: (draft.displayName ?? '').trim(),

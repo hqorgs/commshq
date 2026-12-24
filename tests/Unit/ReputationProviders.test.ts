@@ -149,7 +149,8 @@ describe('provider registry', () => {
   it('resolves the platforms that have a client', () => {
     expect(providerFor('yelp')?.platform).toBe('yelp')
     expect(providerFor('google_business')?.platform).toBe('google_business')
-    expect(supportedPlatforms().sort()).toEqual(['google_business', 'yelp'])
+    // Google has a client, and is offered once `google.reviews` is on.
+    expect(supportedPlatforms()).toEqual(['yelp'])
   })
 
   it('reports platforms without a client as unsupported instead of returning nothing', () => {

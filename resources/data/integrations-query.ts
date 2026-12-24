@@ -15,13 +15,14 @@
  * ## What the page does not show
  *
  * Only the services something reads a credential for, which today are the
- * two reputation providers. Mail, SMS, payments and AI are configured in the
+ * reputation providers. Mail, SMS, payments and AI are configured in the
  * deployment's environment, not per workspace, so there is nothing to
  * connect for them here. No webhook success rate and no latencies: nothing
  * aggregates them. No webhook endpoints either, whose secrets have no way
  * in yet.
  */
 import { formatSeen } from './contacts-query'
+import { GOOGLE_REVIEWS } from './google-reviews'
 import { listError } from './wording'
 
 export const CREDENTIALS_ENDPOINT = '/api/v1/integration-credentials'
@@ -36,7 +37,7 @@ export const CREDENTIAL_MAX = 4096
  * provider registry, written out here because a client module cannot import
  * the server's. A test holds the two together, hint for hint.
  */
-export const CONNECTORS = [
+const ALL_CONNECTORS = [
   {
     provider: 'google_business',
     label: 'Google Business',
@@ -52,6 +53,8 @@ export const CONNECTORS = [
     signIn: false,
   },
 ] as const
+
+export const CONNECTORS = ALL_CONNECTORS.filter(item => item.provider !== 'google_business' || GOOGLE_REVIEWS)
 
 export const GOOGLE_CONNECT_ENDPOINT = '/api/v1/integrations/google/connect'
 

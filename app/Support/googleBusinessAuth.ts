@@ -20,6 +20,11 @@ const STATE_MS = 10 * 60_000
 
 interface GoogleClient { clientId: string, clientSecret: string }
 
+/** Whether listings on Google can be connected and added here. */
+export function googleReviewsOffered(): boolean {
+  return (config.services as any)?.google?.reviews === true
+}
+
 /** This deployment's Google client, or null when it has none. */
 export function googleClient(): GoogleClient | null {
   const { clientId = '', clientSecret = '' } = (config.services as any)?.google ?? {}
