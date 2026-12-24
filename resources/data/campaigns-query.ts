@@ -192,9 +192,18 @@ export function toSenderOptions(body: { data?: SenderOptionRow[] } | null | unde
  * send went to another.
  */
 export function audienceIdOf(segmentDefinition: unknown): number | undefined {
+  return targetOf(segmentDefinition, 'audienceId')
+}
+
+/** The segment it is for instead, read the same way. */
+export function segmentIdOf(segmentDefinition: unknown): number | undefined {
+  return targetOf(segmentDefinition, 'segmentId')
+}
+
+function targetOf(segmentDefinition: unknown, key: 'audienceId' | 'segmentId'): number | undefined {
   try {
     const doc = typeof segmentDefinition === 'string' ? JSON.parse(segmentDefinition) : segmentDefinition
-    const id = Number((doc as { audienceId?: unknown } | null)?.audienceId)
+    const id = Number((doc as Record<string, unknown> | null)?.[key])
     return Number.isInteger(id) && id > 0 ? id : undefined
   }
   catch {
@@ -210,6 +219,8 @@ export interface AudienceRow {
 export interface AudienceOption {
   id: number
   name: string
+  /** A segment rather than an audience. The two are numbered separately. */
+  segment?: boolean
 }
 
 export function toAudienceOptions(body: { data?: AudienceRow[] } | null | undefined): AudienceOption[] {
@@ -277,6 +288,7 @@ export interface CampaignForm {
   subject: string
   text: string
   audienceId: number
+  segmentId: number
   /** The sender on the campaign, kept even when it is no longer one of the choices. */
   sender: { name: string, address: string, replyTo: string } | null
   /** `YYYY-MM-DDTHH:mm` on this device's clock, or '' to send when Send is pressed. */
@@ -285,7 +297,7 @@ export interface CampaignForm {
   hasTemplate: boolean
 }
 
-export const EMPTY_FORM: CampaignForm = { name: '', channel: 'email', subject: '', text: '', audienceId: 0, sender: null, sendAt: '', hasTemplate: false }
+export const EMPTY_FORM: CampaignForm = { name: '', channel: 'email', subject: '', text: '', audienceId: 0, segmentId: 0, sender: null, sendAt: '', hasTemplate: false }
 
 /** A stored moment as a `datetime-local` field holds it, on this device's clock. */
 export function toLocalInput(value?: string | null): string {
@@ -347,9 +359,10 @@ function fromLabelOf(row: CampaignRow): string {
 export function toCampaignView(row: CampaignRow, audiences: AudienceOption[] = [], locale?: string): CampaignView {
   const status = String(row.status || 'draft')
   const audienceId = audienceIdOf(row.segment_definition)
-  const audience = audienceId ? audiences.find(item => item.id === audienceId) : undefined
+  const segmentId = segmentIdOf(row.segment_definition)
+  const named = audiences.find(item => segmentId ? item.segment && item.id === segmentId : !item.segment && item.id === audienceId)
 
-  const audienceLabel = audienceId ? (audience ? audience.name : `Audience ${audienceId}`) : EVERY_CONTACT_LABEL
+  const audienceLabel = segmentId ? (named?.name ?? `Segment ${segmentId}`) : audienceId ? (named?.name ?? `Audience ${audienceId}`) : EVERY_CONTACT_LABEL
   const unsent = !row.snapshot_at
   const editable = unsent && ['draft', 'paused'].includes(status)
   // One paused before it went out is scheduled again, not resumed.
@@ -387,6 +400,7 @@ export function toCampaignView(row: CampaignRow, audiences: AudienceOption[] = [
       subject: row.subject || '',
       text: row.text || '',
       audienceId: audienceId ?? 0,
+      segmentId: segmentId ?? 0,
       sender: (row.from_address || '').trim()
         ? { name: (row.from_name || '').trim(), address: String(row.from_address).trim(), replyTo: (row.reply_to || '').trim() }
         : null,
@@ -407,6 +421,8 @@ export interface CampaignDraft {
   subject?: string
   text?: string
   audienceId?: string | number
+  /** Set instead of an audience to send to a segment. */
+  segmentId?: number
   /** The sender picked for an email, or none when it is to be chosen later. */
   sender?: { name: string, address: string, replyTo?: string } | null
   /** `YYYY-MM-DDTHH:mm` on this device's clock, or '' to send when Send is pressed. */
@@ -481,7 +497,9 @@ export function campaignPayload(draft: CampaignDraft): CampaignPayload {
     }
   }
   const audienceId = Number(draft.audienceId)
-  if (Number.isInteger(audienceId) && audienceId > 0)
+  if (draft.segmentId)
+    payload.segment_definition = JSON.stringify({ segmentId: draft.segmentId })
+  else if (Number.isInteger(audienceId) && audienceId > 0)
     payload.segment_definition = JSON.stringify({ audienceId })
   const at = fromLocalInput(draft.sendAt)
   if (at)
@@ -496,7 +514,7 @@ export function campaignChanges(draft: CampaignDraft): Record<string, unknown> {
 
 /** Whether the form holds something its last save, or an empty form, does not. */
 export function draftChanged(draft: CampaignDraft, saved: CampaignForm): boolean {
-  const held = (form: CampaignDraft): string => JSON.stringify([form.name?.trim() ?? '', form.channel ?? 'email', form.subject?.trim() ?? '', form.text?.trim() ?? '', Number(form.audienceId) || 0, form.sender?.address ?? '', form.sendAt ?? ''])
+  const held = (form: CampaignDraft): string => JSON.stringify([form.name?.trim() ?? '', form.channel ?? 'email', form.subject?.trim() ?? '', form.text?.trim() ?? '', Number(form.audienceId) || 0, form.segmentId || 0, form.sender?.address ?? '', form.sendAt ?? ''])
   return held(draft) !== held(saved)
 }
 

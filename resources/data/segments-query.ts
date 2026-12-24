@@ -1,168 +1,247 @@
 /**
- * Reading and writing segments through the application's own API.
+ * Segments for the page: the requests, the rules in words, and the rule being
+ * written.
  *
- * `Segment` declares `useApi: { prefix: 'v1', uri: 'segments', middleware:
- * ['auth', 'team'] }`, so `/api/v1/segments` already exists, is scoped to the
- * caller's team by the model's `belongsTo: ['Team']`, and paginates. Nothing
- * here is a new endpoint. It is the same arrangement as `contacts-query.ts`,
- * for the same reasons: the request and the row formatting can be tested
- * without a browser, and the page stays markup plus state.
- *
- * ## What a segment can honestly say about itself
- *
- * A segment row carries `estimated_count` and `refreshed_at`. Nothing in this
- * application evaluates a segment yet: there is no evaluator, and a workspace
- * holds no rules or snapshots until somebody writes them. So the size column
- * is only a fact when `refreshed_at` says an evaluation happened, and this
- * module prints the count only then. A never-refreshed segment reads "Not
- * evaluated yet", whatever number its row happens to hold.
- *
- * There is no search here, on purpose. The generator searches the model's
- * `useSearch.searchable` fields and `Segment` declares none, so a search box
- * would send a parameter the endpoint ignores and return every row for every
- * query, which reads as a broken filter rather than a missing one.
+ * A segment is its rules, and its size is counted each time it is listed, so
+ * nothing here remembers one. The rules are checked again by
+ * `app/Support/segments.ts`, which also turns them into the query; what each
+ * field may be compared by has to agree with it, and a test holds it to that.
  */
-import { formatSeen } from './contacts-query'
+import type { AudienceOption } from './campaigns-query'
 import { formatCount } from './workspace-summary'
 
-/** A segment exactly as the generated endpoint returns it: snake_case columns. */
-export interface SegmentRow {
-  id: number
-  name?: string | null
-  description?: string | null
-  match_type?: string | null
-  estimated_count?: number | null
-  refreshed_at?: string | null
-  created_at?: string | null
-}
-
-export interface SegmentListResponse {
-  data?: SegmentRow[]
-  has_more_pages?: boolean
-  total?: number
-}
-
 export const SEGMENTS_ENDPOINT = '/api/v1/segments'
-
+export const SEGMENT_PREVIEW_ENDPOINT = `${SEGMENTS_ENDPOINT}/preview`
 export const SEGMENTS_PER_PAGE = 25
-
-/** The longest name the model's own validation accepts. */
 export const SEGMENT_NAME_MAX = 120
-
-/** The longest description the model's own validation accepts. */
 export const SEGMENT_DESCRIPTION_MAX = 500
+export const SEGMENT_RULES_MAX = 10
+export const SEGMENT_DAYS_MAX = 3650
 
-/**
- * How a segment combines its rules, as the model's enum declares it, with the
- * words a person choosing between them should see.
- */
+export interface SegmentRule {
+  field: string
+  operator: string
+  value: string | number | null
+}
+
 export const SEGMENT_MATCH_TYPES = [
   { value: 'all', label: 'Every rule' },
   { value: 'any', label: 'Any rule' },
 ] as const
 
-/** The words for a match type, falling back to the raw value rather than hiding it. */
-export function matchLabel(matchType?: string | null): string {
-  const known = SEGMENT_MATCH_TYPES.find(item => item.value === matchType)
-  return known ? known.label : (matchType || 'Unknown')
+/** What a rule can be about. */
+export const RULE_KINDS = [
+  { value: 'audience', label: 'Audience' },
+  { value: 'added', label: 'When they were added' },
+  { value: 'source', label: 'Where they came from' },
+  { value: 'email', label: 'Email address' },
+  { value: 'ordered', label: 'Store orders' },
+  { value: 'campaign', label: 'Campaigns sent to them' },
+  { value: 'answer', label: 'An answer on a form' },
+] as const
+
+interface Choice { value: string, label: string }
+
+/** How each kind of rule compares, in the words of its button. */
+const COMPARISONS: Record<string, Choice[]> = {
+  audience: [{ value: 'equals', label: 'Is in' }, { value: 'not_equals', label: 'Is not in' }],
+  added: [{ value: 'less_than', label: 'In the last' }, { value: 'greater_than', label: 'More than' }],
+  source: [{ value: 'equals', label: 'Came from' }, { value: 'not_equals', label: 'Did not come from' }],
+  email: [{ value: 'contains', label: 'Contains' }],
+  ordered: [{ value: 'exists', label: 'Has ordered' }, { value: 'not_exists', label: 'Has not ordered' }],
+  campaign: [{ value: 'exists', label: 'Was sent one' }, { value: 'not_exists', label: 'Was not sent one' }],
+  answer: [{ value: 'equals', label: 'Is' }, { value: 'contains', label: 'Contains' }, { value: 'exists', label: 'Was given' }, { value: 'not_exists', label: 'Was not given' }],
 }
 
-/**
- * Build the listing URL.
- *
- * Sorted by name. `segments_team_name_unique` makes the name unique within a
- * workspace, so it is a total order and a row cannot appear on two pages. The
- * creation time is not: rows written in one seed run or one import share a
- * timestamp, which is the tie the contacts page had to be rescued from.
- */
+export const RULE_SOURCES: Choice[] = [
+  { value: 'form', label: 'A signup form' },
+  { value: 'import', label: 'An import' },
+  { value: 'app', label: 'A connected app' },
+  { value: 'dashboard', label: 'Added by hand' },
+]
+const SOURCE_WORDS: Record<string, string> = { form: 'a signup form', import: 'an import', app: 'a connected app', dashboard: 'being added by hand' }
+
+export const comparisonsFor = (kind: string): Choice[] => COMPARISONS[kind] ?? []
+
+/** A rule as the form edits it: every field a string, as inputs hold them. */
+export interface RuleDraft {
+  kind: string
+  operator: string
+  /** Which answer, for a rule about one. */
+  answer: string
+  value: string
+}
+
+export const newRule = (kind = 'audience'): RuleDraft => ({ kind, operator: comparisonsFor(kind)[0]?.value ?? '', answer: '', value: '' })
+
+/** What the form has to ask for besides the comparison. */
+export function valueKind(draft: Pick<RuleDraft, 'kind' | 'operator'>): 'audience' | 'source' | 'days' | 'text' | 'none' {
+  if (draft.kind === 'audience' || draft.kind === 'source')
+    return draft.kind
+  if (['added', 'ordered', 'campaign'].includes(draft.kind))
+    return 'days'
+  return draft.operator === 'exists' || draft.operator === 'not_exists' ? 'none' : 'text'
+}
+
+export function toRuleDraft(rule: SegmentRule): RuleDraft {
+  const about = rule.field.startsWith('answer:')
+  return { kind: about ? 'answer' : rule.field, operator: rule.operator, answer: about ? rule.field.slice(7) : '', value: rule.value === null ? '' : String(rule.value) }
+}
+
+/** The rule a draft describes, or what is missing from it. */
+export function fromRuleDraft(draft: RuleDraft): { rule: SegmentRule, error: '' } | { rule: null, error: string } {
+  const no = (error: string) => ({ rule: null, error })
+  if (!comparisonsFor(draft.kind).some(item => item.value === draft.operator))
+    return no('Choose how the rule compares.')
+  const field = draft.kind === 'answer' ? `answer:${draft.answer}` : draft.kind
+  const yes = (value: SegmentRule['value']) => ({ rule: { field, operator: draft.operator, value }, error: '' as const })
+  if (draft.kind === 'answer' && !draft.answer)
+    return no('Choose which answer the rule is about.')
+
+  const value = draft.value.trim()
+  switch (valueKind(draft)) {
+    case 'audience':
+      return Number(value) > 0 ? yes(Number(value)) : no('Choose an audience.')
+    case 'source':
+      return RULE_SOURCES.some(item => item.value === value) ? yes(value) : no('Choose where they came from.')
+    case 'days': {
+      if (!value && draft.kind !== 'added')
+        return yes(null)
+      const days = Number(value)
+      return Number.isInteger(days) && days >= 1 && days <= SEGMENT_DAYS_MAX ? yes(days) : no(`Give a whole number of days, from 1 to ${SEGMENT_DAYS_MAX}.`)
+    }
+    case 'text':
+      if (!value)
+        return no('Write what to look for.')
+      return value.length <= 200 ? yes(value) : no('What to look for can be at most 200 characters.')
+    default:
+      return yes(null)
+  }
+}
+
+/** A rule as a sentence about a contact. */
+export function ruleText(rule: SegmentRule, audiences: Pick<AudienceOption, 'id' | 'name'>[] = []): string {
+  const not = rule.operator.startsWith('not_')
+  const days = `${rule.value} ${Number(rule.value) === 1 ? 'day' : 'days'}`
+  const recently = rule.value === null ? '' : ` in the last ${days}`
+  switch (rule.field) {
+    case 'audience':
+      return `Is ${not ? 'not ' : ''}in ${audiences.find(item => item.id === Number(rule.value))?.name ?? `audience ${rule.value}`}`
+    case 'added':
+      return rule.operator === 'less_than' ? `Was added in the last ${days}` : `Was added more than ${days} ago`
+    case 'source':
+      return `${not ? 'Did not come' : 'Came'} from ${SOURCE_WORDS[String(rule.value)] ?? rule.value}`
+    case 'email':
+      return `Email address contains "${rule.value}"`
+    case 'ordered':
+      return not ? (recently ? `Has not ordered${recently}` : 'Has never ordered') : `Has ordered${recently}`
+    case 'campaign':
+      return not ? (recently ? `Was not sent a campaign${recently}` : 'Was never sent a campaign') : `Was sent a campaign${recently}`
+  }
+  const name = rule.field.replace(/^answer:/, '')
+  if (rule.operator === 'exists' || rule.operator === 'not_exists')
+    return `${not ? 'Did not answer' : 'Answered'} "${name}"`
+  return `Answer to "${name}" ${rule.operator === 'contains' ? 'contains' : 'is'} "${rule.value}"`
+}
+
+/** A segment as the endpoint answers it. */
+export interface SegmentRow {
+  id: number
+  name?: string | null
+  description?: string | null
+  match_type?: string | null
+  rules?: SegmentRule[] | null
+  people?: number | null
+}
+
+export interface SegmentView {
+  id: number
+  name: string
+  description: string
+  matchLabel: string
+  rules: { key: string, text: string }[]
+  peopleLabel: string
+  /** What the form opens with. */
+  form: SegmentForm
+}
+
+export interface SegmentForm {
+  name: string
+  description: string
+  matchType: string
+  rules: SegmentRule[]
+}
+
+export const EMPTY_SEGMENT: SegmentForm = { name: '', description: '', matchType: 'all', rules: [] }
+
+export function peopleLabel(count: number | null | undefined, locale?: string): string {
+  const people = Math.max(0, Number(count) || 0)
+  return `${formatCount(people, locale)} ${people === 1 ? 'person' : 'people'}`
+}
+
+export function toSegmentView(row: SegmentRow, audiences: Pick<AudienceOption, 'id' | 'name'>[] = [], locale?: string): SegmentView {
+  const rules = row.rules ?? []
+  const matchType = row.match_type === 'any' ? 'any' : 'all'
+  return {
+    id: Number(row.id),
+    name: (row.name || '').trim() || `Segment ${row.id}`,
+    description: (row.description || '').trim(),
+    matchLabel: rules.length === 0 ? 'No rules yet, so nobody is in it' : rules.length === 1 ? 'Everyone who' : `Everyone who matches ${matchType === 'any' ? 'any' : 'all'} of these`,
+    rules: rules.map((rule, index) => ({ key: `${index}:${rule.field}:${rule.operator}:${rule.value}`, text: ruleText(rule, audiences) })),
+    peopleLabel: peopleLabel(row.people, locale),
+    form: { name: row.name || '', description: row.description || '', matchType, rules },
+  }
+}
+
+export function toSegmentViews(body: { data?: SegmentRow[] } | null | undefined, audiences: Pick<AudienceOption, 'id' | 'name'>[] = [], locale?: string): SegmentView[] {
+  return (body?.data ?? []).map(row => toSegmentView(row, audiences, locale))
+}
+
+/** Segments to choose between, for a campaign. */
+export function toSegmentOptions(body: { data?: SegmentRow[] } | null | undefined): AudienceOption[] {
+  return (body?.data ?? []).map(row => ({ id: Number(row.id), name: (row.name || '').trim() || `Segment ${row.id}`, segment: true }))
+}
+
 export function segmentsUrl(query: { page?: number, perPage?: number } = {}): string {
   const params = new URLSearchParams()
   const page = Math.max(1, Math.trunc(query.page ?? 1))
   if (page > 1)
     params.set('page', String(page))
   params.set('per_page', String(Math.max(1, Math.trunc(query.perPage ?? SEGMENTS_PER_PAGE))))
-  params.set('sort', 'name')
   return `${SEGMENTS_ENDPOINT}?${params.toString()}`
 }
 
-/** A segment as the table renders it. */
-export interface SegmentView {
-  id: number
-  name: string
-  description: string
-  matchLabel: string
-  /** Whether an evaluation has ever been recorded for this segment. */
-  evaluated: boolean
-  /** The size, or a statement that there is not one yet. */
-  sizeLabel: string
-  refreshedLabel: string
-}
+export const segmentUrl = (id: number): string => `${SEGMENTS_ENDPOINT}/${Math.trunc(Number(id))}`
 
-export const NOT_EVALUATED = 'Not evaluated yet'
-
-/** Normalize one API row into the shape the table renders. */
-export function toSegmentView(row: SegmentRow, locale?: string): SegmentView {
-  const refreshed = Date.parse(String(row.refreshed_at ?? ''))
-  const evaluated = Number.isFinite(refreshed)
-
-  return {
-    id: row.id,
-    name: (row.name || '').trim() || `Segment ${row.id}`,
-    description: (row.description || '').trim(),
-    matchLabel: matchLabel(row.match_type),
-    evaluated,
-    sizeLabel: evaluated ? formatCount(row.estimated_count, locale) : NOT_EVALUATED,
-    refreshedLabel: formatSeen(row.refreshed_at, locale),
-  }
-}
-
-/** Normalize a whole response, tolerating a body that carries no rows. */
-export function toSegmentViews(body: SegmentListResponse | null | undefined, locale?: string): SegmentView[] {
-  return (body?.data ?? []).map(row => toSegmentView(row, locale))
-}
-
-/** What the create form holds. */
-export interface SegmentDraft {
-  name?: string
-  description?: string
-  matchType?: string
-}
-
-/**
- * Why a draft cannot be saved, or an empty string when it can.
- *
- * Checked here as well as by the endpoint so the form can answer before a
- * round trip, against the same limits the model declares.
- */
-export function draftError(draft: SegmentDraft): string {
-  const name = (draft.name ?? '').trim()
+/** Why a segment cannot be saved yet, or an empty string when it can. */
+export function segmentError(form: SegmentForm): string {
+  const name = form.name.trim()
   if (!name)
     return 'A segment needs a name.'
   if (name.length > SEGMENT_NAME_MAX)
     return `A segment name can be at most ${SEGMENT_NAME_MAX} characters.`
-  if ((draft.description ?? '').trim().length > SEGMENT_DESCRIPTION_MAX)
+  if (form.description.trim().length > SEGMENT_DESCRIPTION_MAX)
     return `A description can be at most ${SEGMENT_DESCRIPTION_MAX} characters.`
-  return ''
+  return form.rules.length > 0 ? '' : 'Add at least one rule.'
 }
 
-/**
- * The request body for a new segment.
- *
- * `estimated_count` and `refreshed_at` are deliberately absent. The first is
- * not fillable on the model, and neither is a thing the person creating a
- * segment knows: a size is the result of an evaluation, not an input to one.
- * An unknown match type falls back to `all`, the model's own default.
- */
-export function segmentPayload(draft: SegmentDraft): { name: string, description: string | null, match_type: string } {
-  const matchType = SEGMENT_MATCH_TYPES.some(item => item.value === draft.matchType) ? String(draft.matchType) : 'all'
-  return {
-    name: (draft.name ?? '').trim(),
-    description: (draft.description ?? '').trim() || null,
-    match_type: matchType,
-  }
+export function segmentPayload(form: SegmentForm): { name: string, description: string | null, match_type: string, rules: SegmentRule[] } {
+  return { name: form.name.trim(), description: form.description.trim() || null, match_type: form.matchType === 'any' ? 'any' : 'all', rules: form.rules }
 }
 
-/** What to tell someone when the listing failed. */
+export function segmentChanged(form: SegmentForm, saved: SegmentForm): boolean {
+  return JSON.stringify(segmentPayload(form)) !== JSON.stringify(segmentPayload(saved))
+}
+
+/** Who some rules find, as the form says it. */
+export interface SegmentPreview { count: string, names: string }
+
+export function toSegmentPreview(body: { data?: { count?: number, sample?: { name?: string, address?: string }[] } } | null | undefined, locale?: string): SegmentPreview {
+  const sample = (body?.data?.sample ?? []).map(person => person.name || person.address || '').filter(Boolean)
+  const count = Number(body?.data?.count) || 0
+  return { count: peopleLabel(count, locale), names: sample.length === 0 ? '' : `${count > sample.length ? 'Newest' : 'They are'}: ${sample.join(', ')}` }
+}
+
 export function listErrorMessage(status: number): string {
   if (status === 401)
     return 'Your session has ended. Sign in again to see your segments.'
@@ -175,20 +254,15 @@ export function listErrorMessage(status: number): string {
   return `Segments could not be loaded (${status}).`
 }
 
-/**
- * What to tell someone when the save failed.
- *
- * 409 is the auto-CRUD layer's unique-constraint answer, and `segments`
- * carries a unique index on (team_id, name), so that one can be named exactly.
- */
-export function saveErrorMessage(status: number): string {
-  if (status === 409)
-    return 'This workspace already has a segment with that name.'
-  if (status === 422)
-    return 'That segment was rejected as invalid. Check the name and try again.'
+/** Why a change was refused. The endpoint's own words come first: it knows which campaign or rule is in the way. */
+export function saveErrorMessage(status: number, reason?: string | null): string {
   if (status === 401)
-    return 'Your session has ended. Sign in again to save this segment.'
+    return 'Your session has ended. Sign in again to change segments.'
+  if (reason && status < 500)
+    return /[.!?]$/.test(reason) ? reason : `${reason}.`
   if (status === 403)
     return 'That request was refused. Reload the page and try again.'
-  return `The segment could not be saved (${status}).`
+  if (status === 429)
+    return 'Too many requests just now. Wait a moment and try again.'
+  return `That could not be done (${status}).`
 }

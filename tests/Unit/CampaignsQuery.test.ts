@@ -32,6 +32,7 @@ import {
   fromLocalInput,
   listErrorMessage,
   saveErrorMessage,
+  segmentIdOf,
   statusLabel,
   toAudienceOptions,
   toCampaignPreview,
@@ -97,6 +98,30 @@ describe('the audience a campaign is for', () => {
       { id: 9, name: 'Audience 9' },
     ])
     expect(toAudienceOptions(null)).toEqual([])
+  })
+})
+
+describe('the segment a campaign is for', () => {
+  const targets = [{ id: 5, name: 'Weekly readers' }, { id: 5, name: 'Bought this month', segment: true }]
+  const row = { id: 1, segment_definition: '{"segmentId":5}' }
+
+  test('it is named, not mistaken for the audience with the same number', () => {
+    expect(toCampaignView(row, targets).audienceLabel).toBe('Bought this month')
+    expect(toCampaignView({ id: 1, segment_definition: '{"audienceId":5}' }, targets).audienceLabel).toBe('Weekly readers')
+    expect(toCampaignView(row).audienceLabel).toBe('Segment 5')
+  })
+
+  test('it is saved in place of an audience, and changing it is a change', () => {
+    const { draft } = toCampaignView(row)
+    expect(draft).toMatchObject({ audienceId: 0, segmentId: 5 })
+    expect(campaignPayload(draft).segment_definition).toBe('{"segmentId":5}')
+    expect(draftChanged({ ...draft, segmentId: 0, audienceId: 5 }, draft)).toBe(true)
+  })
+
+  test('the sender reads it with the same rule', async () => {
+    const { campaignSegmentId } = await import('../../app/Support/campaignDelivery')
+    for (const written of ['{"segmentId":5}', { segmentId: '5' }, { segmentId: 0 }, { audienceId: 2 }, 'nope', null])
+      expect(campaignSegmentId(written)).toBe(segmentIdOf(written))
   })
 })
 

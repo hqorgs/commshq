@@ -1,104 +1,154 @@
-<script server>
-/* The match-type options are a fixed list from the model's own enum, so they
- * are rendered here rather than looped in the browser: the select is usable in
- * the first paint and there is nothing for hydration to rebuild. */
-import { SEGMENT_MATCH_TYPES } from '../../data/segments-query'
-
-export const matchOptions = SEGMENT_MATCH_TYPES
-</script>
-
 <script client>
 /**
- * The segments workspace, reading the application's own API.
+ * Segments: groups of contacts described by rules, counted as they are now.
  *
- * This page was one of seventeen areas of `WorkspaceSurface`, which holds its
- * figures as literals: 18 active segments, 24,816 marketable people, a last
- * evaluation two minutes ago, and three named segments with sizes. This
- * workspace has none of those. Everything below comes from
- * `GET /api/v1/segments`, which `Segment`'s `useApi` trait already published
- * behind the `auth` and `team` middleware and which the auto-CRUD layer scopes
- * to the caller's team. No team id is sent from the browser.
- *
- * What the page does not show is as deliberate as what it does. There is no
- * evaluator in this application yet, so a segment has a size only once its
- * `refreshed_at` says an evaluation happened; until then the size column reads
- * "Not evaluated yet". And there is no search box, because the endpoint
- * searches the model's `useSearch` fields and `Segment` declares none.
- *
- * Writes carry the CSRF token explicitly, as the audience page does: the
- * middleware is a stateless double-submit, the first listing below is the safe
- * response that sets the cookie, and it is read with `useCookie`, the
- * composable, since a client script may not reach for the DOM itself.
+ * One form makes and changes them. Its rules are kept as a list, and one at a
+ * time is open for writing, so a rule is always either complete or not in the
+ * list. Every change to the list asks who it finds.
  */
 import {
-  draftError,
+  comparisonsFor,
+  EMPTY_SEGMENT,
+  fromRuleDraft,
   listErrorMessage,
+  newRule,
+  RULE_KINDS,
+  RULE_SOURCES,
+  ruleText,
   saveErrorMessage,
+  SEGMENT_MATCH_TYPES,
+  SEGMENT_PREVIEW_ENDPOINT,
+  SEGMENT_RULES_MAX,
+  segmentChanged,
+  segmentError,
   segmentPayload,
   SEGMENTS_ENDPOINT,
-  SEGMENTS_PER_PAGE,
   segmentsUrl,
+  segmentUrl,
+  toRuleDraft,
+  toSegmentPreview,
   toSegmentViews,
+  valueKind,
 } from '../../data/segments-query'
-import type { SegmentView } from '../../data/segments-query'
+import type { SegmentForm, SegmentPreview, SegmentRule, SegmentView } from '../../data/segments-query'
+import { audiencesUrl, toAudienceOptions } from '../../data/campaigns-query'
+import type { AudienceOption } from '../../data/campaigns-query'
+import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
+
+const kinds = RULE_KINDS
+const sources = RULE_SOURCES
+const matchTypes = SEGMENT_MATCH_TYPES
 
 const segments = state<SegmentView[]>([])
-const total = state(null)
+const audiences = state<AudienceOption[]>([])
+const answers = state<string[]>([])
+const canWrite = state(false)
+const total = state(0)
 const hasMore = state(false)
 const page = state(1)
 const loading = state(true)
 const errorText = state('')
-/* Which control the in-flight load belongs to, so one busy state is announced
- * rather than three. */
+const notice = state('')
+/* Which control the in-flight load belongs to, so only that one reads busy. */
 const busySource = state('refresh')
 
-const addOpen = state(false)
-const addName = state('')
-const addDescription = state('')
-const addMatchType = state('all')
+const formOpen = state(false)
+const editId = state(0)
+const saved = state<SegmentForm>(EMPTY_SEGMENT)
+const name = state('')
+const description = state('')
+const matchType = state('all')
+const rules = state<SegmentRule[]>([])
 const saving = state(false)
-const addError = state('')
+const formError = state('')
 
+/* The rule being written: -1 for a new one, its place in the list to change one. */
+const ruleOpen = state(false)
+const ruleAt = state(-1)
+const ruleKind = state('audience')
+const ruleOperator = state('equals')
+const ruleAnswer = state('')
+const ruleValue = state('')
+const ruleError = state('')
+/* The open rule as it was when it was opened. */
+const ruleStart = state('')
+
+const preview = state<SegmentPreview | null>(null)
+const counting = state(false)
+const previewError = state('')
+/* Counts asked for, so an earlier one answering late is not shown for later rules. */
+let asked = 0
+
+const confirmId = state(0)
+const deleting = state(false)
+const deleteError = state('')
+
+/* Just above the forms: focused as one opens, so it is in view and next in line however far down the list it was opened from. */
+const formTop = useRef('formTop')
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
 const prevBusy = derived(() => loading() && busySource() === 'prev')
 const nextBusy = derived(() => loading() && busySource() === 'next')
 const showEmpty = derived(() => !loading() && !errorText() && segments().length === 0)
-const showTable = derived(() => !loading() && !errorText() && segments().length > 0)
-/* Says what is on screen, and the workspace total only when the paginator
- * supplied one. */
-const countLabel = derived(() => {
-  const shown = segments().length
-  const all = total()
-  if (typeof all === 'number')
-    return `${shown} of ${all}`
-  return String(shown)
-})
+const showList = derived(() => !loading() && !errorText() && segments().length > 0)
+const comparisons = derived(() => comparisonsFor(ruleKind()))
+const asks = derived(() => valueKind({ kind: ruleKind(), operator: ruleOperator() }))
+const ruleRows = derived(() => rules().map((rule, index) => ({ key: `${index}:${ruleText(rule, audiences())}`, index, text: ruleText(rule, audiences()) })))
+const isDirty = derived(() => formOpen() && ((ruleOpen() && heldRule() !== ruleStart()) || segmentChanged(currentForm(), saved())))
+
+function currentForm(): SegmentForm {
+  return { name: name(), description: description(), matchType: matchType(), rules: rules() }
+}
+
+function currentRule() {
+  return { kind: ruleKind(), operator: ruleOperator(), answer: ruleAnswer(), value: String(ruleValue() ?? '') }
+}
+
+function heldRule() {
+  return JSON.stringify(currentRule())
+}
+
+function writeHeaders() {
+  return { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() || '' }
+}
+
+/* For naming audiences in rules and choosing one. Without it a rule names its audience by number. */
+async function loadAudiences() {
+  try {
+    const response = await fetch(audiencesUrl(), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (response.ok)
+      audiences.set(toAudienceOptions(await response.json()))
+  }
+  catch {}
+}
 
 async function load(source = 'refresh') {
   busySource.set(source)
   loading.set(true)
   errorText.set('')
+  confirmId.set(0)
   try {
-    const response = await fetch(segmentsUrl({ page: page(), perPage: SEGMENTS_PER_PAGE }), {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    })
-
+    const response = await fetch(segmentsUrl({ page: page() }), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (!response.ok) {
       errorText.set(listErrorMessage(response.status))
       segments.set([])
       return
     }
-
     const body = await response.json()
-    segments.set(toSegmentViews(body))
-    total.set(typeof body?.total === 'number' ? body.total : null)
+    /* The last one on a page was deleted: the page before is the end now. */
+    if ((body?.data ?? []).length === 0 && page() > 1) {
+      page.update(value => value - 1)
+      await load(source)
+      return
+    }
+    segments.set(toSegmentViews(body, audiences()))
+    answers.set(Array.isArray(body?.answers) ? body.answers : [])
+    canWrite.set(body?.can?.write === true)
+    total.set(Number(body?.total) || 0)
     hasMore.set(body?.has_more_pages === true)
   }
   catch {
-    // A network failure, not a refusal: there is no status to explain.
     errorText.set('Segments could not be loaded. Check your connection and try again.')
     segments.set([])
   }
@@ -121,54 +171,225 @@ function previousPage() {
   void load('prev')
 }
 
-function toggleAdd() {
-  addOpen.update(value => !value)
-  addError.set('')
+function openForm(id: number, form: SegmentForm) {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
+  editId.set(id)
+  saved.set(form)
+  name.set(form.name)
+  description.set(form.description)
+  matchType.set(form.matchType)
+  rules.set(form.rules)
+  formError.set('')
+  notice.set('')
+  confirmId.set(0)
+  formOpen.set(true)
+  void nextTick(() => formTop.current?.focus())
+  if (form.rules.length === 0)
+    startRule()
+  else
+    ruleOpen.set(false)
+  void count()
 }
 
-async function addSegment() {
-  const draft = { name: addName(), description: addDescription(), matchType: addMatchType() }
-  const problem = draftError(draft)
-  if (problem) {
-    addError.set(problem)
+function edit(id: SegmentView['id']) {
+  const segment = segments().find(item => item.id === id)
+  if (segment)
+    openForm(id, segment.form)
+}
+
+function closeForm() {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return
+  formOpen.set(false)
+}
+
+function showRule(at: number, draft: ReturnType<typeof newRule>) {
+  ruleAt.set(at)
+  ruleKind.set(draft.kind)
+  ruleOperator.set(draft.operator)
+  ruleAnswer.set(draft.answer)
+  ruleValue.set(draft.value)
+  ruleError.set('')
+  ruleStart.set(heldRule())
+  ruleOpen.set(true)
+}
+
+function startRule() {
+  showRule(-1, newRule(audiences().length > 0 ? 'audience' : 'added'))
+}
+
+function changeRule(index: number) {
+  const rule = rules()[index]
+  if (rule)
+    showRule(index, toRuleDraft(rule))
+}
+
+function pickKind(kind: string) {
+  if (kind === ruleKind())
+    return
+  const start = ruleStart()
+  showRule(ruleAt(), newRule(kind))
+  ruleStart.set(start)
+}
+
+function pickOperator(operator: string) {
+  ruleOperator.set(operator)
+  ruleError.set('')
+}
+
+function pickAnswer(answer: string) {
+  ruleAnswer.set(answer)
+  ruleError.set('')
+}
+
+function pickValue(value: string) {
+  ruleValue.set(value)
+  ruleError.set('')
+}
+
+function keepRule() {
+  const read = fromRuleDraft(currentRule())
+  if (!read.rule) {
+    ruleError.set(read.error)
     return
   }
+  const rule = read.rule
+  const at = ruleAt()
+  rules.update(list => at < 0 ? [...list, rule] : list.map((item, index) => index === at ? rule : item))
+  ruleOpen.set(false)
+  formError.set('')
+  void count()
+}
 
-  saving.set(true)
-  addError.set('')
+function dropRule(index: number) {
+  rules.update(list => list.filter((_, at) => at !== index))
+  /* The open rule may have moved, or be the one that went. */
+  ruleOpen.set(false)
+  void count()
+}
+
+function pickMatch(value: string) {
+  matchType.set(value)
+  void count()
+}
+
+/* Who the rules find, asked again each time they change. */
+async function count() {
+  const ask = ++asked
+  previewError.set('')
+  if (rules().length === 0) {
+    preview.set(null)
+    counting.set(false)
+    return
+  }
+  counting.set(true)
   try {
-    const response = await fetch(SEGMENTS_ENDPOINT, {
+    const response = await fetch(SEGMENT_PREVIEW_ENDPOINT, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-Token': csrfToken() || '',
-      },
-      body: JSON.stringify(segmentPayload(draft)),
+      headers: writeHeaders(),
+      body: JSON.stringify({ match_type: matchType(), rules: rules() }),
     })
-
-    if (response.status === 201 || response.ok) {
-      addName.set('')
-      addDescription.set('')
-      addMatchType.set('all')
-      addOpen.set(false)
-      page.set(1)
-      await load()
+    const body = await response.json().catch(() => null)
+    if (ask !== asked)
       return
-    }
-
-    addError.set(saveErrorMessage(response.status))
+    preview.set(response.ok ? toSegmentPreview(body) : null)
+    if (!response.ok)
+      previewError.set(saveErrorMessage(response.status, body?.error))
   }
   catch {
-    addError.set('The segment could not be saved. Check your connection and try again.')
+    if (ask === asked) {
+      preview.set(null)
+      previewError.set('The contacts could not be counted. Check your connection.')
+    }
+  }
+  finally {
+    if (ask === asked)
+      counting.set(false)
+  }
+}
+
+async function save() {
+  if (saving())
+    return
+  if (ruleOpen()) {
+    keepRule()
+    if (ruleOpen())
+      return
+  }
+  const problem = segmentError(currentForm())
+  if (problem) {
+    formError.set(problem)
+    return
+  }
+  saving.set(true)
+  formError.set('')
+  try {
+    const response = await fetch(editId() ? segmentUrl(editId()) : SEGMENTS_ENDPOINT, {
+      method: editId() ? 'PATCH' : 'POST',
+      credentials: 'same-origin',
+      headers: writeHeaders(),
+      body: JSON.stringify(segmentPayload(currentForm())),
+    })
+    const body = await response.json().catch(() => null)
+    if (!response.ok) {
+      formError.set(saveErrorMessage(response.status, body?.error))
+      return
+    }
+    formOpen.set(false)
+    notice.set(`${name().trim()} is saved.`)
+    await load()
+  }
+  catch {
+    formError.set('The segment could not be saved. Check your connection and try again.')
   }
   finally {
     saving.set(false)
   }
 }
 
-onMount(() => {
+function askDelete(id: SegmentView['id']) {
+  deleteError.set('')
+  notice.set('')
+  confirmId.set(id)
+}
+
+function keepSegment() {
+  confirmId.set(0)
+}
+
+async function remove(id: SegmentView['id']) {
+  if (deleting())
+    return
+  deleting.set(true)
+  deleteError.set('')
+  try {
+    const response = await fetch(segmentUrl(id), { method: 'DELETE', credentials: 'same-origin', headers: writeHeaders() })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      deleteError.set(saveErrorMessage(response.status, body?.error))
+      return
+    }
+    if (editId() === id)
+      formOpen.set(false)
+    notice.set('The segment is deleted. Its contacts are still in the workspace.')
+    await load()
+  }
+  catch {
+    deleteError.set('The segment could not be deleted. Check your connection and try again.')
+  }
+  finally {
+    deleting.set(false)
+  }
+}
+
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
+
+onMount(async () => {
+  /* Audiences first, so the rules can name theirs on the first paint. */
+  await loadAudiences()
   void load()
 })
 </script>
@@ -179,56 +400,145 @@ onMount(() => {
       <div>
         <p class="font-bold text-[11px] text-accent tracking-[0.2em] uppercase">Segments</p>
         <h1 class="mt-2 font-semibold text-4xl tracking-[-0.04em]">Find the people behind the pattern.</h1>
-        <p class="mt-2 max-w-2xl text-fg-muted text-sm">Named groups of contacts, each defined by its own rules. A segment has no size until it has been evaluated, so a new one says so rather than guessing.</p>
+        <p class="mt-2 max-w-2xl text-fg-muted text-sm">A segment is a few rules about your contacts. Whoever matches them now is in it, and a campaign sent to it goes to whoever matches when it starts.</p>
       </div>
       <div class="flex gap-2 shrink-0">
         <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Create segment</button>
+        <button :if="canWrite()" type="button" @click="openForm(0, EMPTY_SEGMENT)" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">New segment</button>
       </div>
     </header>
 
-    <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-segment-title">
-      <h2 id="add-segment-title" class="font-bold text-sm">Create a segment</h2>
-      <p class="mt-1 text-fg-muted text-xs">It starts with no rules and no size. Nothing can be sent to a segment until it has rules to match contacts against.</p>
-      <div class="grid gap-3 sm:grid-cols-3 mt-4">
+    <p :if="notice()" class="mb-5 p-4 font-bold text-sm bg-panel border border-line rounded-panel" role="status">{{ notice() }}</p>
+
+    <div ref="formTop" tabindex="-1" class="scroll-mt-24 outline-none"></div>
+    <section :if="formOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="segment-form-title">
+      <h2 id="segment-form-title" class="font-bold text-sm">{{ editId() ? 'Change this segment' : 'New segment' }}</h2>
+      <div class="grid gap-3 sm:grid-cols-2 mt-4">
         <label class="block font-bold text-xs">
           Name
-          <input x-model.trim="addName" type="text" autocomplete="off" maxlength="120" class="mt-1 field" placeholder="Engaged readers">
+          <input x-model="name" type="text" autocomplete="off" maxlength="120" class="mt-1 field" placeholder="Bought this month">
         </label>
         <label class="block font-bold text-xs">
           Description
-          <input x-model.trim="addDescription" type="text" autocomplete="off" maxlength="500" class="mt-1 field">
-        </label>
-        <label class="block font-bold text-xs">
-          A contact must match
-          <select x-model="addMatchType" class="mt-1 field field-select">
-            @foreach(matchOptions as option)
-              <option value="{{ option.value }}">{{ option.label }}</option>
-            @endforeach
-          </select>
+          <input x-model="description" type="text" autocomplete="off" maxlength="500" class="mt-1 field" placeholder="Optional">
         </label>
       </div>
-      <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
+
+      <h3 class="mt-5 font-bold text-xs">Rules</h3>
+      <p :if="rules().length === 0" class="mt-2 text-fg-muted text-sm">No rules yet. The first one decides who is in.</p>
+      <ul :if="rules().length > 0" class="m-0 mt-2 p-0 list-none border border-line divide-line divide-y rounded-control">
+        <template :for="row in ruleRows()" :key="row.key">
+          <li class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3">
+            <p class="m-0 min-w-0 text-sm break-words">{{ row.text }}</p>
+            <div class="flex gap-1 shrink-0">
+              <button type="button" @click="changeRule(row.index)" :aria-label="'Change rule: ' + row.text" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Change</button>
+              <button type="button" @click="dropRule(row.index)" :aria-label="'Remove rule: ' + row.text" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Remove</button>
+            </div>
+          </li>
+        </template>
+      </ul>
+
+      <button :if="!ruleOpen() && rules().length < SEGMENT_RULES_MAX" type="button" @click="startRule()" class="mt-3 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Add a rule</button>
+
+      <div :if="ruleOpen()" class="mt-3 p-4 bg-surface-sunken rounded-control">
+        <fieldset>
+          <legend class="font-bold text-xs">{{ ruleAt() < 0 ? 'The rule is about' : 'Change the rule about' }}</legend>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <template :for="kind in kinds" :key="kind.value">
+              <button type="button" @click="pickKind(kind.value)" :aria-pressed="ruleKind() === kind.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="ruleKind() === kind.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ kind.label }}</button>
+            </template>
+          </div>
+        </fieldset>
+
+        <fieldset :if="ruleKind() === 'answer'" class="mt-4">
+          <legend class="font-bold text-xs">Which answer</legend>
+          <p :if="answers().length === 0" class="mt-2 text-sm">No form asks a question of its own yet. Add one on the <a href="/dashboard/commshq/forms" class="font-bold text-accent">Forms page</a>.</p>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <template :for="answer in answers()" :key="answer">
+              <button type="button" @click="pickAnswer(answer)" :aria-pressed="ruleAnswer() === answer" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="ruleAnswer() === answer ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ answer }}</button>
+            </template>
+          </div>
+        </fieldset>
+
+        <fieldset class="mt-4">
+          <legend class="font-bold text-xs">How</legend>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <template :for="item in comparisons()" :key="item.value">
+              <button type="button" @click="pickOperator(item.value)" :aria-pressed="ruleOperator() === item.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="ruleOperator() === item.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ item.label }}</button>
+            </template>
+          </div>
+        </fieldset>
+
+        <fieldset :if="asks() === 'audience'" class="mt-4">
+          <legend class="font-bold text-xs">Audience</legend>
+          <p :if="audiences().length === 0" class="mt-2 text-sm">There are no audiences yet. Make one on the <a href="/dashboard/commshq/audience" class="font-bold text-accent">Audience page</a>.</p>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <template :for="audience in audiences()" :key="audience.id">
+              <button type="button" @click="pickValue(String(audience.id))" :aria-pressed="ruleValue() === String(audience.id)" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="ruleValue() === String(audience.id) ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ audience.name }}</button>
+            </template>
+          </div>
+        </fieldset>
+        <fieldset :if="asks() === 'source'" class="mt-4">
+          <legend class="font-bold text-xs">Where from</legend>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <template :for="source in sources" :key="source.value">
+              <button type="button" @click="pickValue(source.value)" :aria-pressed="ruleValue() === source.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="ruleValue() === source.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ source.label }}</button>
+            </template>
+          </div>
+        </fieldset>
+        <label :if="asks() === 'days'" class="block mt-4 max-w-xs font-bold text-xs">
+          {{ ruleKind() === 'added' ? (ruleOperator() === 'less_than' ? 'Days' : 'Days ago') : 'In the last days' }}
+          <input x-model="ruleValue" type="number" inputmode="numeric" min="1" max="3650" class="mt-1 field" placeholder="30">
+          <span :if="ruleKind() !== 'added'" class="block mt-1 font-normal text-fg-muted">Leave it empty for any time at all.</span>
+        </label>
+        <label :if="asks() === 'text'" class="block mt-4 max-w-md font-bold text-xs">
+          What to look for
+          <input x-model="ruleValue" type="text" autocomplete="off" maxlength="200" class="mt-1 field" :placeholder="ruleKind() === 'email' ? '@example.com' : ''">
+          <span class="block mt-1 font-normal text-fg-muted">Capital letters make no difference.</span>
+        </label>
+
+        <p :if="ruleError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ ruleError() }}</p>
+        <div class="flex gap-2 mt-4">
+          <button type="button" @click="keepRule()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">{{ ruleAt() < 0 ? 'Add this rule' : 'Keep this rule' }}</button>
+          <button type="button" @click="ruleOpen.set(false)" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Cancel</button>
+        </div>
+      </div>
+
+      <fieldset :if="rules().length > 1" class="mt-5">
+        <legend class="font-bold text-xs">A contact must match</legend>
+        <div class="flex flex-wrap gap-2 mt-2">
+          <template :for="match in matchTypes" :key="match.value">
+            <button type="button" @click="pickMatch(match.value)" :aria-pressed="matchType() === match.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="matchType() === match.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ match.label }}</button>
+          </template>
+        </div>
+      </fieldset>
+
+      <div :if="rules().length > 0" class="mt-5 text-sm" role="status">
+        <p :if="counting()" class="m-0 text-fg-muted">Counting</p>
+        <p :if="!counting() && preview()" class="m-0"><strong>{{ preview()?.count }}</strong> <span class="text-fg-muted">{{ preview()?.names }}</span></p>
+        <p :if="!counting() && previewError()" class="m-0 font-bold text-danger text-xs">{{ previewError() }}</p>
+      </div>
+      <p class="mt-2 text-fg-muted text-xs">Only active contacts are counted. Whether each agreed to hear from you is checked again when something is sent.</p>
+
+      <p :if="formError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ formError() }}</p>
       <div class="flex gap-2 mt-4">
-        <button type="button" @click="addSegment()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+        <button type="button" @click="save()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!saving()">Save segment</span>
           <span :show="saving()" style="display:none">Saving...</span>
         </button>
-        <button type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Cancel</button>
+        <button type="button" @click="closeForm()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Close</button>
       </div>
     </section>
 
     <section class="overflow-hidden bg-panel border border-line rounded-panel" aria-labelledby="segments-title">
       <div class="p-5 border-b border-line">
         <h2 id="segments-title" class="font-bold">Segments</h2>
-        <p class="text-fg-muted text-xs">Showing {{ countLabel() }}</p>
+        <p :if="showList()" class="text-fg-muted text-xs">Showing {{ segments().length }} of {{ total() }}</p>
       </div>
 
-      {{-- Loading. A row-shaped skeleton rather than a spinner, so the table
-           does not jump height when the rows land. --}}
       <div :if="loading()" class="p-5 space-y-3" aria-hidden="true">
         <div class="h-10 bg-surface-sunken rounded-control"></div>
         <div class="h-10 bg-surface-sunken rounded-control"></div>
@@ -239,7 +549,7 @@ onMount(() => {
       <div :if="errorText()" class="p-8 text-center" role="alert">
         <span aria-hidden="true" class="inline-block h-6 w-6 text-danger i-hugeicons-alert-02"></span>
         <p class="mt-3 font-bold text-sm">{{ errorText() }}</p>
-        <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">
+        <button type="button" @click="load()" :disabled="refreshBusy()" :aria-busy="refreshBusy()" class="mt-4 px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
           <span :show="!refreshBusy()">Try again</span>
           <span :show="refreshBusy()" style="display:none">Loading...</span>
         </button>
@@ -248,69 +558,52 @@ onMount(() => {
       <div :if="showEmpty()" class="p-10 text-center">
         <span aria-hidden="true" class="inline-block h-7 w-7 text-fg-muted i-hugeicons-filter-horizontal"></span>
         <p class="mt-3 font-bold">This workspace has no segments yet.</p>
-        <p class="mt-1 text-fg-muted text-sm">Create the first one to start grouping contacts by what they have in common.</p>
+        <p class="mt-1 text-fg-muted text-sm">Make one to write to some of your contacts: people who bought this month, or who never got a campaign.</p>
       </div>
 
-      {{-- Phone: one card per segment. The table below carries four columns,
-           which cannot be read at 390px without horizontal scrolling. --}}
-      <div :if="showTable()" class="sm:hidden divide-line divide-y">
+      <div :if="showList()" class="divide-line divide-y">
         <template :for="segment in segments()" :key="segment.id">
-          <article class="p-5">
-            <h3 class="font-bold text-sm">{{ segment.name }}</h3>
-            <p :if="segment.description" class="mt-0.5 text-fg-muted text-xs">{{ segment.description }}</p>
-            <dl class="grid gap-3 grid-cols-2 mt-4 text-xs">
-              <div>
-                <dt class="text-fg-muted">Matching</dt>
-                <dd class="mt-1 font-medium">{{ segment.matchLabel }}</dd>
+          <article class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between p-5">
+            <div class="min-w-0">
+              <h3 class="font-bold text-sm">{{ segment.name }}</h3>
+              <p :if="segment.description" class="mt-0.5 text-fg-muted text-xs">{{ segment.description }}</p>
+              <p class="mt-2 text-fg-muted text-xs">{{ segment.matchLabel }}</p>
+              <ul :if="segment.rules.length > 0" class="m-0 mt-1 p-0 list-none space-y-1 text-sm">
+                <template :for="rule in segment.rules" :key="rule.key">
+                  <li class="break-words">{{ rule.text }}</li>
+                </template>
+              </ul>
+            </div>
+            <div class="flex flex-col gap-3 sm:items-end shrink-0">
+              <p class="m-0 font-bold text-sm">{{ segment.peopleLabel }}</p>
+              <div :if="canWrite() && confirmId() !== segment.id" class="flex gap-2">
+                <button type="button" @click="edit(segment.id)" :aria-label="'Edit ' + segment.name" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Edit</button>
+                <button type="button" @click="askDelete(segment.id)" :aria-label="'Delete ' + segment.name" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Delete</button>
               </div>
-              <div>
-                <dt class="text-fg-muted">Size</dt>
-                <dd class="mt-1 font-medium">{{ segment.sizeLabel }}</dd>
+              <div :if="confirmId() === segment.id" class="flex flex-col gap-2 sm:items-end" role="group" aria-label="Confirm deleting">
+                <p class="m-0 text-xs">Delete this segment? Its contacts stay.</p>
+                <p :if="deleteError()" class="m-0 max-w-xs font-bold text-danger text-xs" role="alert">{{ deleteError() }}</p>
+                <div class="flex gap-2">
+                  <button type="button" @click="remove(segment.id)" :disabled="deleting()" :aria-busy="deleting()" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">
+                    <span :show="!deleting()">Yes, delete it</span>
+                    <span :show="deleting()" style="display:none">Deleting...</span>
+                  </button>
+                  <button type="button" @click="keepSegment()" class="px-3 min-h-11 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Keep it</button>
+                </div>
               </div>
-              <div class="col-span-2">
-                <dt class="text-fg-muted">Last evaluated</dt>
-                <dd class="mt-1 font-medium">{{ segment.refreshedLabel }}</dd>
-              </div>
-            </dl>
+            </div>
           </article>
         </template>
       </div>
 
-      <div :if="showTable()" class="hidden sm:block overflow-x-auto">
-        <table class="min-w-[760px] w-full text-left">
-          <caption class="sr-only">Segments in this workspace</caption>
-          <thead class="text-[10px] text-fg-muted tracking-[0.14em] uppercase bg-surface-sunken">
-            <tr>
-              <th scope="col" class="px-5 py-3">Segment</th>
-              <th scope="col" class="px-5 py-3">Matching</th>
-              <th scope="col" class="px-5 py-3">Size</th>
-              <th scope="col" class="px-5 py-3">Last evaluated</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template :for="segment in segments()" :key="segment.id">
-              <tr class="hover:bg-surface-hover border-line border-t">
-                <td class="px-5 py-4">
-                  <p class="font-bold text-sm">{{ segment.name }}</p>
-                  <p :if="segment.description" class="mt-0.5 text-fg-muted text-xs">{{ segment.description }}</p>
-                </td>
-                <td class="px-5 py-4 text-sm">{{ segment.matchLabel }}</td>
-                <td class="px-5 py-4 text-sm">{{ segment.sizeLabel }}</td>
-                <td class="px-5 py-4 text-sm">{{ segment.refreshedLabel }}</td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
-
-      <div :if="showTable()" class="flex items-center justify-between p-4 border-line border-t">
+      <div :if="showList() && (page() > 1 || hasMore())" class="flex items-center justify-between p-4 border-line border-t">
         <p class="m-0 text-fg-muted text-xs">Page {{ page() }}</p>
         <div class="flex gap-2">
-          <button type="button" @click="previousPage()" :disabled="page() <= 1 || prevBusy()" :aria-busy="prevBusy()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+          <button type="button" @click="previousPage()" :disabled="page() <= 1 || prevBusy()" :aria-busy="prevBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
             <span :show="!prevBusy()">Previous</span>
             <span :show="prevBusy()" style="display:none">Loading...</span>
           </button>
-          <button type="button" @click="nextPage()" :disabled="!hasMore() || nextBusy()" :aria-busy="nextBusy()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+          <button type="button" @click="nextPage()" :disabled="!hasMore() || nextBusy()" :aria-busy="nextBusy()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
             <span :show="!nextBusy()">Next</span>
             <span :show="nextBusy()" style="display:none">Loading...</span>
           </button>
