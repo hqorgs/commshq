@@ -142,24 +142,25 @@ describe('rule evaluation', () => {
 })
 
 describe('alert identity', () => {
-  it('is stable for the same rule and window', () => {
-    const first = alertFingerprint({ teamId: 1, ruleId: 2, windowStart: minutesAgo(60) })
-    const second = alertFingerprint({ teamId: 1, ruleId: 2, windowStart: minutesAgo(60) })
+  it('is the same for everyone looking at the same rule, whenever they look', () => {
+    const first = alertFingerprint({ teamId: 1, ruleId: 2, lastTriggeredAt: '2026-03-10T10:00:00.000Z' })
+    const second = alertFingerprint({ teamId: 1, ruleId: 2, lastTriggeredAt: '2026-03-10T03:00:00-07:00' })
     expect(first).toBe(second)
   })
 
-  it('separates teams, rules, and windows', () => {
-    const base = { teamId: 1, ruleId: 2, windowStart: minutesAgo(60) }
+  it('separates teams, rules, and firings', () => {
+    const base = { teamId: 1, ruleId: 2, lastTriggeredAt: null }
     expect(alertFingerprint(base)).not.toBe(alertFingerprint({ ...base, teamId: 2 }))
     expect(alertFingerprint(base)).not.toBe(alertFingerprint({ ...base, ruleId: 3 }))
-    expect(alertFingerprint(base)).not.toBe(alertFingerprint({ ...base, windowStart: minutesAgo(30) }))
+    expect(alertFingerprint(base)).not.toBe(alertFingerprint({ ...base, lastTriggeredAt: minutesAgo(30) }))
   })
 })
 
 describe('alert channels', () => {
   it('always keeps the in-app record', () => {
     expect(parseChannels(JSON.stringify(['email']))).toEqual(['database', 'email'])
-    expect(parseChannels(JSON.stringify(['database', 'sms']))).toEqual(['database', 'sms'])
+    // Nobody here has a phone number to text.
+    expect(parseChannels(JSON.stringify(['database', 'sms']))).toEqual(['database'])
   })
 
   it('drops unsupported channels and survives malformed input', () => {

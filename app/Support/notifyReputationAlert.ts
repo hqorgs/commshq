@@ -2,9 +2,10 @@ import type { AlertMetric, Severity } from './reputationThresholds'
 import { db } from '@stacksjs/database'
 import { log } from '@stacksjs/logging'
 import { notify } from '@stacksjs/notifications'
+import { publicUrl } from './publicUrl'
 
-/** Channels a rule may fan an alert out to, intersected with what notify() supports. */
-export const ALERT_CHANNELS = ['database', 'email', 'sms', 'chat'] as const
+/** Channels a rule may fan an alert out to: the ones a workspace member has an address for. */
+export const ALERT_CHANNELS = ['database', 'email'] as const
 export type AlertChannel = typeof ALERT_CHANNELS[number]
 
 /** Only owners and admins are paged; members and viewers read alerts in the dashboard. */
@@ -89,7 +90,7 @@ export function alertBody(summary: AlertSummary): string {
     `${METRIC_LABELS[summary.metric]} is ${direction} the alert threshold.`,
     `Observed: ${formatValue(summary.metric, summary.observedValue)} (threshold ${formatValue(summary.metric, summary.thresholdValue)}).`,
     `Measured across ${summary.sampleSize} mention${summary.sampleSize === 1 ? '' : 's'} in the last ${window} window.`,
-    `Review it at /dashboard/commshq/reputation?alert=${summary.alertId}`,
+    `Review it at ${publicUrl('/dashboard/commshq/reputation')}`,
   ].join('\n')
 }
 

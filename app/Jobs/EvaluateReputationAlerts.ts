@@ -68,6 +68,7 @@ export default new Job({
         const rows = await ReputationMention
           .where('team_id', teamId)
           .where('postedAt', '>=', windowStart)
+          .orderByDesc('posted_at')
           .limit(MENTION_LIMIT)
           .get()
 
@@ -101,7 +102,7 @@ export default new Job({
         }
 
         const severity = String(rule.severity) as Severity
-        const fingerprint = alertFingerprint({ teamId, ruleId: Number(rule.id), windowStart: result.windowStart })
+        const fingerprint = alertFingerprint({ teamId, ruleId: Number(rule.id), lastTriggeredAt: rule.lastTriggeredAt ? String(rule.lastTriggeredAt) : null })
 
         let alert
         try {
@@ -127,11 +128,12 @@ export default new Job({
           })
         }
         catch (error) {
-          // The fingerprint unique index makes a concurrent or retried tick a
-          // no-op rather than a duplicate page.
+          // Another tick raised this one, and may have died before it said so:
+          // the rule is marked triggered here too, or it could never fire again.
           if (isUniqueViolation(error)) {
             await ReputationAlertRule.forceUpdate(rule.id, {
               lastEvaluatedAt: now.toISOString(),
+              lastTriggeredAt: now.toISOString(),
               nextEvaluationAt: nextEvaluationFor(windowMinutes),
             })
             continue

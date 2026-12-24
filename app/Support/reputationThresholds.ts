@@ -156,12 +156,16 @@ export function evaluateRule(rule: AlertRuleInput, mentions: readonly EvaluableM
 
 /**
  * Identity for a firing, used as a unique key so a retried job or an
- * overlapping evaluation cannot open the same alert twice. The window start is
- * included so the next window can legitimately raise a fresh alert.
+ * overlapping evaluation cannot open the same alert twice.
+ *
+ * It is "the firing after the last one". The start of the window was used
+ * here, and that is a different instant every time a rule is looked at, so two
+ * workers never agreed on it and nothing was ever caught.
  */
-export function alertFingerprint(input: { teamId: number, ruleId: number, windowStart: string }): string {
+export function alertFingerprint(input: { teamId: number, ruleId: number, lastTriggeredAt: string | null }): string {
+  const after = input.lastTriggeredAt ? new Date(input.lastTriggeredAt).toISOString() : 'first'
   return createHash('sha256')
-    .update(`${input.teamId}:${input.ruleId}:${input.windowStart}`)
+    .update(`${input.teamId}:${input.ruleId}:${after}`)
     .digest('hex')
     .slice(0, 64)
 }
