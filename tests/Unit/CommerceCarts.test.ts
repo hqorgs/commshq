@@ -150,14 +150,6 @@ describe('the text', () => {
     expect(withSmsCartLink('Hi', null)).toBe('Hi')
   })
 
-  test('is sent, and counted against the allowance, with the link in it', async () => {
-    const job = await Bun.file(new URL('../../app/Jobs/ProcessAutomationRun.ts', import.meta.url)).text()
-    expect(job).toContain('const body = withSmsCartLink(step.config.body, cartUrl)')
-    expect(job).toContain('const segments = estimateSmsSegments(body).segments')
-    expect(job).toContain('const result = await sendSms({ to: phone, body,')
-    expect(job).not.toContain('body: step.config.body')
-  })
-
   test('the editor says the line is added, only for a cart automation', async () => {
     const builder = await Bun.file(new URL('../../resources/components/CommsHQ/AutomationBuilder.stx', import.meta.url)).text()
     expect(builder).toContain("editTrigger() === 'cart_abandoned' ? ' A line linking back to the cart is added at the end.' : ''")

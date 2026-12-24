@@ -1,18 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { config } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
-import { mail } from '@stacksjs/email'
 import { log } from '@stacksjs/logging'
 import { Job } from '@stacksjs/queue'
-import { estimateSmsSegments, isWithinSmsQuietHours, sendSms } from '@stacksjs/sms'
 import { withUnsubscribe } from '../Mail/unsubscribe'
 import { messageHtml, readRunnableGraph, withCartLink, withSmsCartLink } from '../Support/automationGraph'
 import type { RunnableStep } from '../Support/automationGraph'
 import { automationStepKey } from '../Support/automationFlow'
 import { verifiedSender } from '../Support/automationRunner'
 import { runCart } from '../Support/commerceCarts'
-import { assertQuota, consentAllows } from '../Support/emailDelivery'
+import { contactTimezone } from '../Support/contactTimezone'
+import { normalizedRecipient } from '../Support/deliveryPolicy'
+import { consentAllows, quotaReason, releaseDelivery, reserveDelivery } from '../Support/emailDelivery'
+import { isPermanentRefusal, marketingSender, marketingStanding, sendMarketingMail } from '../Support/marketingMail'
 import { createPublicToken } from '../Support/signedToken'
+import { quietUntil, sendText, smsSegments } from '../Support/smsDelivery'
 
 /**
  * Walk one run through the version it started on.
@@ -30,12 +32,21 @@ import { createPublicToken } from '../Support/signedToken'
  * The job never throws to be retried. A failed send is retried by the same
  * resume path, with its own backoff, and after the last attempt the step is
  * dead-lettered and the run fails, so the queue's retries and this cannot
- * both send the same email.
+ * both send the same email. A person can then have it sent again, or skipped:
+ * see `ReplayDeadLetterAction`.
+ *
+ * A step is `running` only while its message is being handed over. One found
+ * that way was left by a worker that died doing it, and may have been sent, so
+ * it goes to a person rather than out a second time.
+ *
+ * A message that cannot go for a reason outside it, with the month's
+ * allowance spent or the domain no longer verified, is held and looked at
+ * again every hour, for up to `HOLD_DAYS`. That uses up none of its attempts.
  *
  * An email step needs the contact's email consent, and without it the run
  * ends. A text step needs a phone number and SMS consent, and without them
- * only that text is skipped. A text due inside quiet hours is held and
- * looked at again every `QUIET_HOURS_RECHECK_MINUTES`.
+ * only that text is skipped. A text due inside quiet hours is held until they
+ * end where the reader is.
  *
  * A run started for an abandoned cart reads the cart before each message:
  * once the cart is bought the run ends, and each email ends with a link
@@ -51,31 +62,9 @@ interface AutomationPayload { runId: number, teamId: number }
 export const SEND_BACKOFF_MINUTES = [5, 30, 120, 720]
 export const MAX_SEND_ATTEMPTS = SEND_BACKOFF_MINUTES.length + 1
 
-/** How long a text held for quiet hours waits before it is looked at again. */
-export const QUIET_HOURS_RECHECK_MINUTES = 30
-
-/** The contact's own timezone when its properties name a real one, else UTC. */
-export function contactTimezone(properties: unknown): string {
-  let doc: unknown = properties
-  if (typeof properties === 'string') {
-    try {
-      doc = JSON.parse(properties)
-    }
-    catch {
-      return 'UTC'
-    }
-  }
-  const zone = doc && typeof doc === 'object' ? (doc as { timezone?: unknown }).timezone : undefined
-  if (typeof zone !== 'string' || !zone.trim())
-    return 'UTC'
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone.trim() })
-    return zone.trim()
-  }
-  catch {
-    return 'UTC'
-  }
-}
+/** How often a held message is looked at again, and how long before it is given up on. */
+export const HOLD_RECHECK_MINUTES = 60
+export const HOLD_DAYS = 14
 
 /** Long enough to outlive any inbox it sits in, as for campaigns. */
 const UNSUBSCRIBE_LINK_TTL_MS = 400 * 24 * 60 * 60 * 1000
@@ -127,27 +116,78 @@ export function contextCartId(context: unknown): number {
   return Number.isInteger(id) && id > 0 ? id : 0
 }
 
-async function sendEmail(teamId: number, contact: { id: number, email: string }, senderIdentityId: number, step: Extract<RunnableStep, { type: 'send_email' }>, cartUrl: string | null): Promise<string | undefined> {
-  const sender = await verifiedSender(teamId, senderIdentityId)
-  if (!sender)
-    throw new Error('The sender is no longer verified, or its domain is not')
-  await assertQuota(teamId, 'email', 1)
+type SendResult =
+  | { outcome: 'sent', messageId: string | null, segments?: number }
+  /** Not the message's fault, and it may pass: ask again later. */
+  | { outcome: 'held', reason: string }
+  | { outcome: 'retry' | 'rejected' | 'unknown', error: string }
+
+async function sendEmail(teamId: number, contact: { id: number, email: string }, senderIdentityId: number, step: Extract<RunnableStep, { type: 'send_email' }>, cartUrl: string | null, sendId: string): Promise<SendResult> {
+  const identity = await verifiedSender(teamId, senderIdentityId)
+  const sender = identity ? await marketingSender(teamId, identity.address) : null
+  if (!identity || !sender)
+    return { outcome: 'held', reason: 'The sender is no longer verified, or its domain is not' }
+  const standing = await marketingStanding(teamId)
+  if (standing.problem)
+    return { outcome: 'held', reason: `Sending is paused to protect delivery: ${standing.problem}` }
+  if (standing.room === 0)
+    return { outcome: 'held', reason: 'A new sending domain can reach a limited number of people a day' }
+  if (!await reserveDelivery(teamId, 'email', 1))
+    return { outcome: 'held', reason: quotaReason('email') }
 
   const token = createPublicToken({ teamId, contactId: contact.id, channel: 'email', purpose: 'unsubscribe', expiresAt: Date.now() + UNSUBSCRIBE_LINK_TTL_MS }, String(config.app.key))
   const message = withCartLink(messageHtml(step.config.body), step.config.body, cartUrl)
   const body = withUnsubscribe(message.html, message.text, `${String(config.app.url).replace(/\/$/, '')}/unsubscribe/${token}`)
-  const result = await mail.send({
-    to: [contact.email],
-    from: { name: sender.name || sender.address, address: sender.address },
-    replyTo: sender.replyTo || undefined,
+  const result = await sendMarketingMail({
+    sendId,
+    from: { name: identity.name || identity.address, address: identity.address },
+    to: contact.email,
+    replyTo: identity.replyTo,
     subject: step.config.subject,
     html: body.html,
     text: body.text,
     headers: body.headers,
-  } as any)
-  if (result?.success === false)
-    throw new Error(result.message || 'Mail server rejected the message')
-  return result?.messageId
+    signing: sender.signing,
+  })
+  if (result.ok)
+    return { outcome: 'sent', messageId: result.messageId ?? null }
+  await releaseDelivery(teamId, 'email', 1)
+  return { outcome: isPermanentRefusal(result.error) ? 'rejected' : 'retry', error: result.error || 'The mail server rejected the message' }
+}
+
+async function sendSmsStep(teamId: number, phone: string, step: Extract<RunnableStep, { type: 'send_sms' }>, cartUrl: string | null): Promise<SendResult> {
+  const body = withSmsCartLink(step.config.body, cartUrl)
+  const segments = smsSegments(body)
+  if (!await reserveDelivery(teamId, 'sms', segments))
+    return { outcome: 'held', reason: quotaReason('sms') }
+  const result = await sendText(phone, body)
+  if (result.outcome === 'sent')
+    return { ...result, segments }
+  // One the provider may have taken keeps its allowance: it may be billed.
+  if (result.outcome !== 'unknown')
+    await releaseDelivery(teamId, 'sms', segments)
+  return result
+}
+
+/** Give up on a step: put it in front of a person, and end the run. */
+async function deadLetter(run: { id: number, teamId: number, automationId: number }, step: { id: number, nodeId: string, attempts: number }, errorClass: string, message: string): Promise<void> {
+  await setStep(step.id, run.teamId, { status: 'dead_lettered', error: message })
+  await db.insertInto('automation_dead_letters' as any).values({
+    team_id: run.teamId,
+    automation_id: run.automationId,
+    automation_run_id: run.id,
+    automation_step_run_id: step.id,
+    uuid: randomUUID(),
+    node_id: step.nodeId,
+    payload: JSON.stringify({ runId: run.id, nodeId: step.nodeId }),
+    error_class: errorClass,
+    error_message: message,
+    attempts: step.attempts,
+    status: 'open',
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  } as any).execute()
+  await finish(run.id, run.teamId, 'failed', `Step ${step.nodeId} could not be sent: ${message}`.slice(0, 2000))
 }
 
 export default new Job({
@@ -218,16 +258,22 @@ export default new Job({
       }
 
       let stepId = existing ? Number(existing.id) : 0
+      let stepUuid = String(existing?.uuid ?? '')
+      if (existing?.status === 'running' && step.type !== 'delay') {
+        await deadLetter({ id: runId, teamId, automationId }, { id: stepId, nodeId: step.id, attempts: Number(existing.attempt ?? 1) }, 'UnknownOutcome', 'Sending was interrupted, so this message may or may not have arrived')
+        return { review: step.id }
+      }
       if (!existing) {
         const now = nowIso()
+        stepUuid = randomUUID()
         const waitUntil = step.type === 'delay' ? new Date(Date.now() + step.config.seconds * 1000).toISOString() : null
         await db.insertInto('automation_step_runs' as any).values({
           team_id: teamId,
           automation_run_id: runId,
-          uuid: randomUUID(),
+          uuid: stepUuid,
           node_id: step.id,
           type: step.type,
-          status: step.type === 'delay' ? 'waiting' : 'running',
+          status: step.type === 'delay' ? 'waiting' : 'queued',
           attempt: 1,
           idempotency_key: automationStepKey(runId, Number(run.version), step.id),
           input: JSON.stringify(step.config),
@@ -276,7 +322,7 @@ export default new Job({
       }
 
       const address = String(contact.email ?? '').trim().toLowerCase()
-      const phone = String(contact.phone ?? '').trim()
+      const phone = normalizedRecipient('sms', String(contact.phone ?? ''))
 
       if (step.type === 'send_email' && (contact.status !== 'active' || !address || !await consentAllows(teamId, 'email', address))) {
         // Email is what these journeys are mostly made of: someone who has
@@ -293,8 +339,9 @@ export default new Job({
           await setStep(stepId, teamId, { status: 'completed', completed_at: nowIso(), output: JSON.stringify({ skipped: phone ? 'no sms consent' : 'no phone number' }) })
           continue
         }
-        if (isWithinSmsQuietHours(new Date(), { startHour: Number(config.sms?.quietHours?.startHour ?? 20), endHour: Number(config.sms?.quietHours?.endHour ?? 8), timezone: contactTimezone(contact.properties) })) {
-          const later = new Date(Date.now() + QUIET_HOURS_RECHECK_MINUTES * 60_000).toISOString()
+        const morning = quietUntil(contactTimezone(contact.properties))
+        if (morning) {
+          const later = morning.toISOString()
           await setStep(stepId, teamId, { status: 'waiting', available_at: later, output: JSON.stringify({ held: 'quiet hours' }) })
           await setRun(runId, teamId, { status: 'waiting', current_node_id: step.id })
           return { quietHours: step.id, until: later }
@@ -303,52 +350,40 @@ export default new Job({
 
       await setStep(stepId, teamId, { status: 'running', error: null })
       await setRun(runId, teamId, { current_node_id: step.id })
-      try {
-        if (step.type === 'send_sms') {
-          const body = withSmsCartLink(step.config.body, cartUrl)
-          const segments = estimateSmsSegments(body).segments
-          await assertQuota(teamId, 'sms', segments)
-          const result = await sendSms({ to: phone, body, statusCallback: config.sms?.drivers?.twilio?.statusCallback } as any)
-          if (!result?.success)
-            throw new Error(result?.error || 'SMS provider rejected the message')
-          await setStep(stepId, teamId, { status: 'completed', completed_at: nowIso(), output: JSON.stringify({ sent: true, messageId: result.messageId ?? null, segments }) })
-        }
-        else {
-          const messageId = await sendEmail(teamId, { id: Number(contact.id), email: address }, graph.senderIdentityId, step, cartUrl)
-          await setStep(stepId, teamId, { status: 'completed', completed_at: nowIso(), output: JSON.stringify({ sent: true, messageId: messageId ?? null }) })
-        }
-      }
-      catch (sendError) {
-        const message = (sendError instanceof Error ? sendError.message : String(sendError)).slice(0, 2000)
-        const attempt = Number(existing?.attempt ?? 1)
-        log.error(`[automation] run ${runId} step ${step.id} attempt ${attempt} failed: ${message}`)
+      const result = step.type === 'send_sms'
+        ? await sendSmsStep(teamId, phone, step, cartUrl)
+        : await sendEmail(teamId, { id: Number(contact.id), email: address }, graph.senderIdentityId, step, cartUrl, stepUuid)
 
-        if (attempt >= MAX_SEND_ATTEMPTS) {
-          await setStep(stepId, teamId, { status: 'dead_lettered', error: message })
-          await db.insertInto('automation_dead_letters' as any).values({
-            team_id: teamId,
-            automation_id: automationId,
-            automation_run_id: runId,
-            automation_step_run_id: stepId,
-            uuid: randomUUID(),
-            node_id: step.id,
-            payload: JSON.stringify({ runId, nodeId: step.id }),
-            error_class: sendError instanceof Error ? sendError.name : 'Error',
-            error_message: message,
-            attempts: attempt,
-            status: 'open',
-            created_at: nowIso(),
-            updated_at: nowIso(),
-          } as any).execute()
-          await finish(runId, teamId, 'failed', `Step ${step.id} could not be sent after ${attempt} attempts: ${message}`)
+      if (result.outcome === 'sent') {
+        await setStep(stepId, teamId, { status: 'completed', completed_at: nowIso(), available_at: null, output: JSON.stringify({ sent: true, messageId: result.messageId, ...(result.segments ? { segments: result.segments } : {}) }) })
+        continue
+      }
+
+      const attempt = Number(existing?.attempt ?? 1)
+      if (result.outcome === 'held') {
+        const since = new Date(existing?.started_at ?? Date.now()).getTime()
+        if (Date.now() - since > HOLD_DAYS * 86_400_000) {
+          await deadLetter({ id: runId, teamId, automationId }, { id: stepId, nodeId: step.id, attempts: attempt }, 'HeldTooLong', result.reason)
           return { failed: step.id }
         }
-
-        const retryAt = new Date(Date.now() + SEND_BACKOFF_MINUTES[attempt - 1]! * 60_000).toISOString()
-        await setStep(stepId, teamId, { status: 'failed', error: message, attempt: attempt + 1, available_at: retryAt })
+        const later = new Date(Date.now() + HOLD_RECHECK_MINUTES * 60_000).toISOString()
+        await setStep(stepId, teamId, { status: 'waiting', error: result.reason, available_at: later })
         await setRun(runId, teamId, { status: 'waiting', current_node_id: step.id })
-        return { retrying: step.id, at: retryAt }
+        return { held: step.id, reason: result.reason, until: later }
       }
+
+      const message = result.error.slice(0, 2000)
+      log.error(`[automation] run ${runId} step ${step.id} attempt ${attempt}: ${result.outcome}: ${message}`)
+      if (result.outcome !== 'retry' || attempt >= MAX_SEND_ATTEMPTS) {
+        const kind = { unknown: 'UnknownOutcome', rejected: 'Rejected', retry: 'AttemptsExhausted' }[result.outcome]
+        await deadLetter({ id: runId, teamId, automationId }, { id: stepId, nodeId: step.id, attempts: attempt }, kind, message)
+        return { failed: step.id }
+      }
+
+      const retryAt = new Date(Date.now() + SEND_BACKOFF_MINUTES[attempt - 1]! * 60_000).toISOString()
+      await setStep(stepId, teamId, { status: 'failed', error: message, attempt: attempt + 1, available_at: retryAt })
+      await setRun(runId, teamId, { status: 'waiting', current_node_id: step.id })
+      return { retrying: step.id, at: retryAt }
     }
 
     await finish(runId, teamId, 'completed', null)

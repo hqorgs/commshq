@@ -2,14 +2,15 @@
  * How an automation runs: what can be turned on, what starts a run, and the
  * checks every email passes.
  *
- * The job and its trigger touch the database, so most of what is held here
- * is the rules (pure functions) and the shape of the code that applies
- * them. The chain itself was run end to end against a local mail sink.
+ * What is held here is the rules (pure functions) and the shape of the code
+ * that applies them. The job itself runs in
+ * `tests/Feature/AutomationDelivery.test.ts`.
  */
 import { describe, expect, test } from 'bun:test'
-import { contactTimezone, MAX_SEND_ATTEMPTS, QUIET_HOURS_RECHECK_MINUTES, SEND_BACKOFF_MINUTES } from '../../app/Jobs/ProcessAutomationRun'
+import { MAX_SEND_ATTEMPTS, SEND_BACKOFF_MINUTES } from '../../app/Jobs/ProcessAutomationRun'
 import { canonicalGraph, graphChecksum, messageHtml, readRunnableGraph, runIdempotencyKey, triggerType, versionTrigger } from '../../app/Support/automationGraph'
 import { ENROLL_LIMIT } from '../../app/Support/automationRunner'
+import { contactTimezone } from '../../app/Support/contactTimezone'
 
 async function source(path: string): Promise<string> {
   return Bun.file(new URL(`../../${path}`, import.meta.url)).text()
@@ -77,17 +78,6 @@ describe('the email', () => {
     expect(messageHtml('Hi <b>there</b> & "you"\nsecond line\n\nNew paragraph')).toBe('<p>Hi &lt;b&gt;there&lt;/b&gt; &amp; &quot;you&quot;<br>second line</p>\n<p>New paragraph</p>')
   })
 
-  test('every send checks consent, the verified sender and quota, and carries an unsubscribe link', async () => {
-    const job = await source('app/Jobs/ProcessAutomationRun.ts')
-    expect(job).toContain("if (step.type === 'send_email' && (contact.status !== 'active' || !address || !await consentAllows(teamId, 'email', address))) {")
-    expect(job).toContain('const sender = await verifiedSender(teamId, senderIdentityId)')
-    expect(job).toContain("await assertQuota(teamId, 'email', 1)")
-    expect(job).toContain('const message = withCartLink(messageHtml(step.config.body), step.config.body, cartUrl)')
-    expect(job).toContain('withUnsubscribe(message.html, message.text,')
-    // The same consent and quota rules campaigns use, from one place.
-    expect(await source('app/Jobs/DispatchCampaign.ts')).toContain("import { assertQuota, consentAllows } from '../Support/emailDelivery'")
-  })
-
   test('a sender counts only while it and its domain are verified', async () => {
     const runner = await source('app/Support/automationRunner.ts')
     expect(runner).toContain(".where('channel' as any, '=', 'email')\n    .where('status' as any, '=', 'verified')")
@@ -148,21 +138,11 @@ describe('texts', () => {
     expect(readRunnableGraph(JSON.stringify({ nodes: [{ id: 't', type: 'send_sms', config: { body: 'Hi' } }, mail('m')] })).error).toContain('Choose the sender')
   })
 
-  test('a text checks a phone and SMS consent, waits out quiet hours, and counts against the SMS quota', async () => {
-    const job = await source('app/Jobs/ProcessAutomationRun.ts')
-    expect(job).toContain("if (contact.status !== 'active' || !phone || !await consentAllows(teamId, 'sms', phone)) {")
-    expect(job).toContain('if (isWithinSmsQuietHours(new Date(), {')
-    expect(job).toContain("await assertQuota(teamId, 'sms', segments)")
-    // Without consent only the text is skipped, never the journey.
-    expect(job).toContain("output: JSON.stringify({ skipped: phone ? 'no sms consent' : 'no phone number' }) })\n          continue")
-  })
-
   test('a contact\'s own timezone is used when it is a real one', () => {
     expect(contactTimezone('{"timezone":"Asia/Manila"}')).toBe('Asia/Manila')
     expect(contactTimezone({ timezone: 'Mars/Olympus' })).toBe('UTC')
     expect(contactTimezone('not json')).toBe('UTC')
     expect(contactTimezone(null)).toBe('UTC')
-    expect(QUIET_HOURS_RECHECK_MINUTES).toBe(30)
   })
 })
 
