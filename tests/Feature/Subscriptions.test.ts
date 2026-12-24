@@ -11,6 +11,7 @@ import { consentAllows } from '../../app/Support/emailDelivery'
 import { publicUrl } from '../../app/Support/publicUrl'
 import { createPublicToken } from '../../app/Support/signedToken'
 import { sqlRun } from '../../app/Support/sqlRun'
+import { embedCode } from '../../resources/data/form-settings'
 import { loadRoutes } from '../support/people'
 import { addConsent, addContact, fakeMailServer, fakeTwilio, insert, makeTeam, now, one, setAllowance, SETUP_TIMEOUT } from '../support/workspace'
 
@@ -70,6 +71,28 @@ describe('a signup', () => {
     expect((await http.get(link)).status).toBe(302)
     await http.post(link, {})
     expect(await count('consent_events WHERE team_id = ? AND action = ?', [teamId, 'confirmed'])).toBe(1)
+  })
+
+  it('works from the code the forms page gives out, with no script on the page', async () => {
+    const document = { listName: 'The Shop', allowedOrigins: ['https://shop.example'], fields: [{ name: 'email' }, { name: 'firstName' }, { name: 'company', label: 'Company' }] }
+    const form = await makeForm({ document })
+    const code = embedCode({ origin: 'https://commshq.org', submitPath: `/forms/${form}/submit`, name: 'Newsletter', document })
+    const path = new URL(/action="([^"]+)"/.exec(code)![1]).pathname
+    const names = [...code.matchAll(/<input[^>]* name="([^"]+)"/g)].map(match => match[1])
+    expect(names).toEqual(['email', 'firstName', 'company'])
+    const post = (origin: string, to = path) => route.handleRequest(new Request(`http://127.0.0.1:3031${to}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'accept': 'text/html,application/xhtml+xml', origin }, body: new URLSearchParams({ email: 'page@example.com', firstName: 'Ada', company: 'Engines' }).toString() }))
+
+    const page = await post('https://shop.example')
+    expect(page.headers.get('content-type')).toContain('text/html')
+    expect(await page.text()).toContain('Check your inbox')
+    expect(JSON.parse(String((await one('SELECT payload FROM form_submissions WHERE team_id = ?', [teamId])).payload))).toMatchObject({ firstName: 'Ada', company: 'Engines' })
+
+    // Refusals are pages too: there is no script to read anything else.
+    const refused = await post('https://other.example')
+    expect([refused.status, refused.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
+    const closed = await post('https://shop.example', `/forms/${crypto.randomUUID()}/submit`)
+    expect(closed.status).toBe(404)
+    expect(await closed.text()).toContain('This form is closed')
   })
 
   it('for somebody already subscribed does not unsubscribe them', async () => {

@@ -21,7 +21,9 @@
  * the page would have to explain. It is left out until an endpoint can
  * answer it in one piece.
  */
+import type { FormSettingsDraft } from './form-settings'
 import { formatSeen } from './contacts-query'
+import { toFormSettings } from './form-settings'
 import { formatCount } from './workspace-summary'
 
 export const FORMS_ENDPOINT = '/api/v1/forms'
@@ -165,6 +167,7 @@ export interface FormRow {
   kind?: string | null
   schema_document?: unknown
   double_opt_in?: boolean | number | null
+  audience_id?: number | string | null
   status?: string | null
   updated_at?: string | null
 }
@@ -182,6 +185,9 @@ export interface FormView {
   /** The public address, shown only while the form accepts signups. */
   submitPath: string
   updatedLabel: string
+  /** What the settings panel opens with, and the document those came from. */
+  settings: FormSettingsDraft
+  document: unknown
 }
 
 /** Normalize one API row into the shape the list renders. */
@@ -205,6 +211,8 @@ export function toFormView(row: FormRow, locale?: string): FormView {
     // hand someone a URL that returns "not found" and looks like a bug.
     submitPath: status === 'active' ? submitPath(row.uuid) : '',
     updatedLabel: formatSeen(row.updated_at, locale),
+    settings: toFormSettings(row),
+    document: row.schema_document,
   }
 }
 

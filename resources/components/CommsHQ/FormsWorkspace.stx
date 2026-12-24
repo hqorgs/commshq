@@ -21,8 +21,12 @@ export const statusOptions = FORM_STATUSES
  * It lists forms from `GET /api/v1/forms`, creates them as drafts, and
  * activates or archives them with a PATCH. A new form is never created
  * active: an active form answers on a public endpoint the moment it exists,
- * so going live is its own step. The public address is shown only while a
- * form is active.
+ * so going live is its own step. The public address, and the HTML to paste
+ * into a page, are shown only while a form is active.
+ *
+ * What a form asks, which audience it fills, who its confirmation is from and
+ * which sites may use it are settings on the form, changed here too. See
+ * `form-settings.ts`.
  *
  * There are no view, completion or per-form signup figures, because the
  * endpoint returns none; `forms-query.ts` records why.
@@ -41,6 +45,10 @@ import {
   saveErrorMessage,
   toFormViews,
 } from '../../data/forms-query'
+import { audiencesUrl, toAudienceOptions, toSenderOptions, verifiedSendersUrl } from '../../data/campaigns-query'
+import { embedCode, FORM_LIST_NAME_MAX, settingsChanged, settingsError, settingsPayload, toFormSettings } from '../../data/form-settings'
+import { holdNavigation, holdUnload, UNSAVED_QUESTION } from '../../data/unsaved-work'
+import type { AudienceOption, SenderOption } from '../../data/campaigns-query'
 import type { FormView } from '../../data/forms-query'
 
 const forms = state<FormView[]>([])
@@ -64,6 +72,33 @@ const addOptIn = state('double')
 const saving = state(false)
 const addError = state('')
 
+/* The form whose settings are open, or 0, and what they were when it was opened. */
+const editId = state(0)
+const saved = state(toFormSettings({}))
+const setName = state('')
+const setOptIn = state('double')
+const setAudience = state(0)
+const setListName = state('')
+const setSender = state(0)
+const setSuccessUrl = state('')
+const setFirstName = state(false)
+const setLastName = state(false)
+const setTexts = state(false)
+const setQuestions = state('')
+const setSites = state('')
+const setError = state('')
+const audiences = state<AudienceOption[]>([])
+const senders = state<SenderOption[]>([])
+
+/* The form whose code is open, or 0. */
+const codeId = state(0)
+/* What came of copying it: nothing yet, done, or refused by the browser. */
+const copyNote = state('')
+/* Where this site is reached, read from its own answers. */
+const origin = state('')
+const confirmId = state(0)
+const actionNotice = state('')
+
 const csrfToken = useCookie('X-CSRF-Token')
 
 const refreshBusy = derived(() => loading() && busySource() === 'refresh')
@@ -71,6 +106,43 @@ const prevBusy = derived(() => loading() && busySource() === 'prev')
 const nextBusy = derived(() => loading() && busySource() === 'next')
 const showEmpty = derived(() => !loading() && !errorText() && forms().length === 0)
 const showList = derived(() => !loading() && !errorText() && forms().length > 0)
+const isDirty = derived(() => editId() !== 0 && settingsChanged(currentSettings(), saved()))
+const audienceIsGone = derived(() => setAudience() !== 0 && !audiences().some(item => item.id === setAudience()))
+const senderIsGone = derived(() => setSender() !== 0 && !senders().some(item => item.id === setSender()))
+const codeForm = derived(() => forms().find(form => form.id === codeId() && form.submitPath))
+const code = derived(() => {
+  const form = codeForm()
+  return form ? embedCode({ origin: origin(), submitPath: form.submitPath, name: form.name, document: form.document }) : ''
+})
+
+function currentSettings() {
+  return {
+    name: setName(),
+    doubleOptIn: setOptIn() !== 'single',
+    audienceId: setAudience(),
+    listName: setListName(),
+    senderIdentityId: setSender(),
+    successUrl: setSuccessUrl(),
+    askFirstName: setFirstName(),
+    askLastName: setLastName(),
+    askTexts: setTexts(),
+    questions: setQuestions(),
+    sites: setSites(),
+  }
+}
+
+/* Choices for the settings panel. Without them a form keeps the ones it has. */
+async function loadChoices() {
+  try {
+    const [audienceResponse, senderResponse] = await Promise.all([audiencesUrl(), verifiedSendersUrl()]
+      .map(url => fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })))
+    if (audienceResponse.ok)
+      audiences.set(toAudienceOptions(await audienceResponse.json()))
+    if (senderResponse.ok)
+      senders.set(toSenderOptions(await senderResponse.json()))
+  }
+  catch {}
+}
 
 async function load(source = 'refresh') {
   busySource.set(source)
@@ -89,6 +161,7 @@ async function load(source = 'refresh') {
     }
 
     const body = await response.json()
+    origin.set(new URL(response.url).origin)
     forms.set(toFormViews(body))
     hasMore.set(body?.has_more_pages === true)
   }
@@ -133,7 +206,9 @@ async function setStatus(id: FormView['id'], next: string) {
   if (busyId())
     return
   busyId.set(id)
+  confirmId.set(0)
   actionError.set('')
+  actionNotice.set('')
   try {
     const response = await fetch(formUrl(id), {
       method: 'PATCH',
@@ -155,9 +230,111 @@ async function setStatus(id: FormView['id'], next: string) {
   }
 }
 
+/* One panel at a time, and a changed one is only put away on purpose. */
+function closePanels(): boolean {
+  if (isDirty() && !confirm(UNSAVED_QUESTION))
+    return false
+  editId.set(0)
+  codeId.set(0)
+  addOpen.set(false)
+  actionError.set('')
+  actionNotice.set('')
+  return true
+}
+
 function toggleAdd() {
-  addOpen.update(value => !value)
+  const next = !addOpen()
+  if (!closePanels())
+    return
+  addOpen.set(next)
   addError.set('')
+}
+
+function openSettings(id: FormView['id']) {
+  const form = forms().find(item => item.id === id)
+  if (!form || !closePanels())
+    return
+  const settings = form.settings
+  saved.set(settings)
+  setName.set(settings.name)
+  setOptIn.set(settings.doubleOptIn ? 'double' : 'single')
+  setAudience.set(settings.audienceId)
+  setListName.set(settings.listName)
+  setSender.set(settings.senderIdentityId)
+  setSuccessUrl.set(settings.successUrl)
+  setFirstName.set(settings.askFirstName)
+  setLastName.set(settings.askLastName)
+  setTexts.set(settings.askTexts)
+  setQuestions.set(settings.questions)
+  setSites.set(settings.sites)
+  setError.set('')
+  editId.set(id)
+}
+
+function openCode(id: FormView['id']) {
+  if (!closePanels())
+    return
+  copyNote.set('')
+  codeId.set(id)
+}
+
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(code())
+    copyNote.set('Copied.')
+  }
+  catch {
+    copyNote.set('Your browser did not allow that. Select the code and copy it.')
+  }
+}
+
+function pickAudience(id: AudienceOption['id']) {
+  setAudience.set(id)
+}
+
+function pickSender(id: SenderOption['id']) {
+  setSender.set(id)
+}
+
+function askArchive(id: FormView['id']) {
+  confirmId.set(id)
+}
+
+function cancelArchive() {
+  confirmId.set(0)
+}
+
+async function saveSettings() {
+  const form = forms().find(item => item.id === editId())
+  const draft = currentSettings()
+  const problem = settingsError(draft, form?.document)
+  if (problem) {
+    setError.set(problem)
+    return
+  }
+  saving.set(true)
+  setError.set('')
+  try {
+    const response = await fetch(formUrl(editId()), {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: writeHeaders(),
+      body: JSON.stringify(settingsPayload(draft, form?.document)),
+    })
+    if (!response.ok) {
+      setError.set(saveErrorMessage(response.status))
+      return
+    }
+    editId.set(0)
+    actionNotice.set(form?.submitPath ? 'Saved. If you changed what the form asks, paste its code into your page again.' : 'Saved.')
+    await load()
+  }
+  catch {
+    setError.set('The settings could not be saved. Check your connection and try again.')
+  }
+  finally {
+    saving.set(false)
+  }
 }
 
 async function addForm() {
@@ -199,8 +376,12 @@ async function addForm() {
   }
 }
 
+useEventListener('beforeunload', event => holdUnload(event, isDirty()))
+useEventListener('stx:before-navigate', event => holdNavigation(event, isDirty(), confirm))
+
 onMount(() => {
   void load()
+  void loadChoices()
 })
 </script>
 
@@ -223,7 +404,7 @@ onMount(() => {
 
     <section :if="addOpen()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="add-form-title">
       <h2 id="add-form-title" class="font-bold text-sm">Build a form</h2>
-      <p class="mt-1 text-fg-muted text-xs">It is saved as a draft with one required email field. It accepts no signups until you activate it.</p>
+      <p class="mt-1 text-fg-muted text-xs">It is saved as a draft that asks for an email address. Choose what else it asks in its settings. It accepts no signups until you activate it.</p>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">
         <label class="block font-bold text-xs">
           Name
@@ -259,6 +440,102 @@ onMount(() => {
       </div>
     </section>
 
+    <section :if="editId() !== 0" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="form-settings-title">
+      <h2 id="form-settings-title" class="font-bold text-sm">Form settings</h2>
+      <p class="mt-1 text-fg-muted text-xs">Every form asks for an email address. The rest is up to you.</p>
+      <div class="grid gap-3 sm:grid-cols-2 mt-4">
+        <label class="block font-bold text-xs">
+          Name
+          <input x-model="setName" type="text" autocomplete="off" maxlength="160" class="mt-1 field">
+        </label>
+        <label class="block font-bold text-xs">
+          Confirmation
+          <select x-model="setOptIn" class="mt-1 field field-select">
+            <option value="double">Double opt-in: they confirm by email first</option>
+            <option value="single">Single opt-in: they are in at once</option>
+          </select>
+        </label>
+        <label class="block font-bold text-xs">
+          Name subscribers see
+          <input x-model="setListName" type="text" autocomplete="off" :maxlength="FORM_LIST_NAME_MAX" class="mt-1 field" placeholder="The Sunday Letter">
+          <span class="block mt-1 font-normal text-fg-muted">Used in the confirmation email. Left blank, the form's name is used.</span>
+        </label>
+        <label class="block font-bold text-xs">
+          Page to go to after confirming
+          <input x-model="setSuccessUrl" type="url" autocomplete="off" class="mt-1 field" placeholder="https://example.com/thanks">
+          <span class="block mt-1 font-normal text-fg-muted">Left blank, they see a short thank you page.</span>
+        </label>
+      </div>
+
+      <fieldset class="mt-5">
+        <legend class="font-bold text-xs">Audience they join</legend>
+        <div class="flex flex-wrap gap-2 mt-2">
+          <button type="button" @click="pickAudience(0)" :aria-pressed="setAudience() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="setAudience() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">None</button>
+          <template :for="audience in audiences()" :key="audience.id">
+            <button type="button" @click="pickAudience(audience.id)" :aria-pressed="setAudience() === audience.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="setAudience() === audience.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ audience.name }}</button>
+          </template>
+        </div>
+        <p :if="audienceIsGone()" class="mt-2 font-bold text-xs">This form fills an audience that is not listed here. Leave it, or pick another.</p>
+      </fieldset>
+
+      <fieldset class="mt-5">
+        <legend class="font-bold text-xs">Confirmation email comes from</legend>
+        <div class="flex flex-wrap gap-2 mt-2">
+          <button type="button" @click="pickSender(0)" :aria-pressed="setSender() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="setSender() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">CommsHQ</button>
+          <template :for="sender in senders()" :key="sender.id">
+            <button type="button" @click="pickSender(sender.id)" :aria-pressed="setSender() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="setSender() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
+          </template>
+        </div>
+        <p :if="senderIsGone()" class="mt-2 font-bold text-xs">The sender this form had is not verified any more, so its confirmations come from CommsHQ.</p>
+      </fieldset>
+
+      <fieldset class="mt-5">
+        <legend class="font-bold text-xs">Also ask for</legend>
+        <div class="flex flex-col gap-1 mt-2">
+          <label class="flex items-center gap-3 min-h-11 text-sm"><input x-model="setFirstName" type="checkbox" class="h-5 w-5"> First name</label>
+          <label class="flex items-center gap-3 min-h-11 text-sm"><input x-model="setLastName" type="checkbox" class="h-5 w-5"> Last name</label>
+          <label class="flex items-center gap-3 min-h-11 text-sm"><input x-model="setTexts" type="checkbox" class="h-5 w-5"> Mobile number, for texts. Whoever ticks the box is texted once and has to reply YES.</label>
+        </div>
+      </fieldset>
+
+      <div class="grid gap-3 sm:grid-cols-2 mt-4">
+        <label class="block font-bold text-xs">
+          Your own questions
+          <textarea x-model="setQuestions" rows="4" class="mt-1 field" placeholder="Company&#10;How did you hear about us?"></textarea>
+          <span class="block mt-1 font-normal text-fg-muted">One to a line. The answers are kept with the contact.</span>
+        </label>
+        <label class="block font-bold text-xs">
+          Sites that may use this form
+          <textarea x-model="setSites" rows="4" class="mt-1 field" placeholder="https://example.com"></textarea>
+          <span class="block mt-1 font-normal text-fg-muted">One to a line, with and without www if you use both. Left blank, any site may.</span>
+        </label>
+      </div>
+
+      <p :if="setError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ setError() }}</p>
+      <div class="flex gap-2 mt-4">
+        <button type="button" @click="saveSettings()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+          <span :show="!saving()">Save settings</span>
+          <span :show="saving()" style="display:none">Saving...</span>
+        </button>
+        <button type="button" @click="closePanels()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Cancel</button>
+      </div>
+    </section>
+
+    <section :if="codeForm()" class="mb-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="form-code-title">
+      <h2 id="form-code-title" class="font-bold text-sm">Code for {{ codeForm()?.name }}</h2>
+      <p class="mt-1 text-fg-muted text-xs">Paste it into the HTML of your page, where the form should be. It takes the look of the page it is on and needs no script.</p>
+      <label class="block mt-4">
+        <span class="sr-only">Form HTML</span>
+        <textarea :value="code()" readonly rows="10" spellcheck="false" class="font-mono text-xs field"></textarea>
+      </label>
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" @click="copyCode()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Copy code</button>
+        <button type="button" @click="closePanels()" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Close</button>
+        <p class="text-fg-muted text-xs" role="status">{{ copyNote() }}</p>
+      </div>
+    </section>
+
+    <p :if="actionNotice()" class="mb-5 p-4 font-bold text-sm bg-panel border border-line rounded-panel" role="status">{{ actionNotice() }}</p>
     <p :if="actionError()" class="mb-5 p-4 font-bold text-danger text-sm bg-panel border border-line rounded-panel" role="alert">{{ actionError() }}</p>
 
     <section class="overflow-hidden bg-panel border border-line rounded-panel" aria-labelledby="forms-title">
@@ -294,8 +571,8 @@ onMount(() => {
 
       <div :if="showEmpty()" class="p-10 text-center">
         <span aria-hidden="true" class="inline-block h-7 w-7 text-fg-muted i-hugeicons-form"></span>
-        <p class="mt-3 font-bold">No forms match this view.</p>
-        <p class="mt-1 text-fg-muted text-sm">Clear the status filter to see every form, or build the first one.</p>
+        <p class="mt-3 font-bold">{{ status() ? 'No forms with this status.' : 'No forms yet.' }}</p>
+        <p class="mt-1 text-fg-muted text-sm">{{ status() ? 'Choose every status to see the rest.' : 'Build one, activate it, and paste its code into your page.' }}</p>
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
@@ -308,15 +585,24 @@ onMount(() => {
               <p :if="form.submitPath" class="mt-2 break-all text-xs">Accepting signups at <code class="font-bold">{{ form.submitPath }}</code></p>
               <p :if="!form.submitPath" class="mt-2 text-fg-muted text-xs">Not accepting signups.</p>
             </div>
-            <div class="flex gap-2 shrink-0">
+            <div class="flex flex-wrap gap-2 shrink-0">
+              <button :if="form.submitPath" type="button" @click="openCode(form.id)" :aria-label="'Get the code for ' + form.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Get code</button>
+              <button type="button" @click="openSettings(form.id)" :aria-label="'Settings for ' + form.name" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Settings</button>
               <button :if="form.status !== 'active'" type="button" @click="setStatus(form.id, 'active')" :disabled="busyId() !== 0" :aria-busy="busyId() === form.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === form.id)">Activate</span>
                 <span :show="busyId() === form.id" style="display:none">Activating...</span>
               </button>
-              <button :if="form.status === 'active'" type="button" @click="setStatus(form.id, 'archived')" :disabled="busyId() !== 0" :aria-busy="busyId() === form.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
-                <span :show="!(busyId() === form.id)">Archive</span>
-                <span :show="busyId() === form.id" style="display:none">Archiving...</span>
-              </button>
+              <button :if="form.status === 'active' && confirmId() !== form.id" type="button" @click="askArchive(form.id)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Archive</button>
+              <div :if="confirmId() === form.id" class="flex flex-col gap-2" role="group" aria-label="Confirm archiving">
+                <p class="text-xs">Pages that use this form stop taking signups at once.</p>
+                <div class="flex gap-2">
+                  <button type="button" @click="setStatus(form.id, 'archived')" :disabled="busyId() !== 0" :aria-busy="busyId() === form.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                    <span :show="!(busyId() === form.id)">Yes, archive it</span>
+                    <span :show="busyId() === form.id" style="display:none">Archiving...</span>
+                  </button>
+                  <button type="button" @click="cancelArchive()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">Keep it</button>
+                </div>
+              </div>
             </div>
           </article>
         </template>
