@@ -246,7 +246,10 @@ jobs:
           release-app-store-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           release-app-store-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
 
+      # macOS refuses to open an app that is not signed and notarized, so one is
+      # built to prove that it builds, and is never offered as a download.
       - name: Stage macOS release artifacts
+        if: steps.flags.outputs.has_dev_id == 'true' && steps.flags.outputs.has_asc == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-macos

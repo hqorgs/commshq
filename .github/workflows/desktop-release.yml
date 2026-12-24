@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Marketing version to publish (defaults to tag or 1.0.0)
-        required: false
-        default: ''
+        description: Marketing version to publish, such as 1.2.0
+        required: true
         type: string
 
 permissions:
@@ -20,6 +19,28 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
+      # Published as it is, an unsigned or unnotarized app would not open on
+      # anyone else's Mac, and a version can only be published once.
+      - name: Require a version and Apple signing
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          version="${VERSION#desktop-v}"
+          if ! printf '%s' "${version#v}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Not a version to publish: ${VERSION}"
+            exit 1
+          fi
+          for name in CERTIFICATE ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The Apple signing secret behind ${name} is not set, so the app cannot be signed and notarized."
+              exit 1
+            fi
+          done
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -57,9 +78,6 @@ jobs:
             ver="${GITHUB_REF_NAME#desktop-v}"
             ver="${ver#v}"
           fi
-          case "$ver" in
-            main|master|'') ver="1.0.0" ;;
-          esac
           MACOS_APP_VERSION="$ver" DESKTOP_DISTRIBUTION="${SIGN_ID:+developer-id}" DESKTOP_SIGNING_IDENTITY="$SIGN_ID" ./buddy build:desktop --native
           app_path="storage/framework/desktop/macos/CommsHQ.app"
           mkdir -p release-desktop
