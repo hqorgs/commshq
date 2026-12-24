@@ -7,14 +7,13 @@
  * endpoint. Same arrangement as `contacts-query.ts` and `segments-query.ts`:
  * the request and the row formatting are testable without a browser.
  *
- * ## What a template row can honestly say
+ * ## What a template is
  *
- * The message studio page showed 34 reusable blocks, 12 templates across 4
- * channels and 186 draft revisions, none of which were counted from anything.
- * A row carries a `revision` number and a `document` holding its blocks, so
- * those two are reported per template, from the row. There is no approval
- * state, no preview status and no revision history on the model, so the page
- * shows none of them.
+ * A name, a channel, a subject and a message, which the campaign form can
+ * start from. The message is `plain_text`, the same plain text a campaign
+ * holds. The model also has a `document` of blocks, written only through the
+ * API: nothing here renders blocks, so a template that has only those says so
+ * and is not offered to campaigns.
  *
  * No search, for the reason `segments-query.ts` records: the model declares no
  * `useSearch` fields. The channel filter is real, because any parameter naming
@@ -29,9 +28,10 @@ export interface TemplateRow {
   name?: string | null
   channel?: string | null
   subject?: string | null
+  /** The message a campaign starts from. */
+  plain_text?: string | null
   /** The block document, as a JSON string or already parsed. */
   document?: unknown
-  revision?: number | null
   updated_at?: string | null
 }
 
@@ -49,17 +49,18 @@ export const TEMPLATES_PER_PAGE = 25
 export const TEMPLATE_NAME_MAX = 120
 export const TEMPLATE_SUBJECT_MAX = 255
 
-/** The channels a template can target, as the model's enum declares them. */
+/** The channels something is sent on, so a template can be used. */
 export const TEMPLATE_CHANNELS = [
   { value: 'email', label: 'Email' },
   { value: 'sms', label: 'SMS' },
-  { value: 'landing_page', label: 'Landing page' },
 ] as const
+
+const OTHER_CHANNELS: Record<string, string> = { landing_page: 'Landing page' }
 
 /** The words for a channel, falling back to the raw value rather than hiding it. */
 export function channelLabel(channel?: string | null): string {
   const known = TEMPLATE_CHANNELS.find(item => item.value === channel)
-  return known ? known.label : (channel || 'Unknown')
+  return known?.label ?? (channel ? OTHER_CHANNELS[channel] ?? channel : 'Unknown')
 }
 
 /**
@@ -110,24 +111,33 @@ export interface TemplateView {
   channelLabel: string
   /** The subject line, or a placeholder when the template has none. */
   subject: string
+  /** The opening of the message, or what is there instead. */
   contentLabel: string
-  revisionLabel: string
   updatedLabel: string
+  /** What the form holds when this template is opened in it. */
+  draft: { name: string, channel: string, subject: string, text: string }
+}
+
+const EXCERPT_MAX = 120
+
+function contentLabelOf(row: TemplateRow, locale?: string): string {
+  const text = (row.plain_text || '').replace(/\s+/g, ' ').trim()
+  if (text)
+    return text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX - 3).trimEnd()}...` : text
+  const blocks = blockCount(row.document)
+  return blocks === 0 ? 'No message yet' : `${formatCount(blocks, locale)} ${blocks === 1 ? 'block' : 'blocks'}, made through the API`
 }
 
 /** Normalize one API row into the shape the table renders. */
 export function toTemplateView(row: TemplateRow, locale?: string): TemplateView {
-  const blocks = blockCount(row.document)
-  const revision = Math.max(1, Math.trunc(Number(row.revision) || 1))
-
   return {
     id: row.id,
     name: (row.name || '').trim() || `Template ${row.id}`,
     channelLabel: channelLabel(row.channel),
     subject: (row.subject || '').trim() || '-',
-    contentLabel: blocks === 0 ? 'No blocks yet' : `${formatCount(blocks, locale)} ${blocks === 1 ? 'block' : 'blocks'}`,
-    revisionLabel: `Revision ${formatCount(revision, locale)}`,
+    contentLabel: contentLabelOf(row, locale),
     updatedLabel: formatSeen(row.updated_at, locale),
+    draft: { name: row.name || '', channel: row.channel || 'email', subject: row.subject || '', text: row.plain_text || '' },
   }
 }
 
@@ -136,11 +146,42 @@ export function toTemplateViews(body: TemplateListResponse | null | undefined, l
   return (body?.data ?? []).map(row => toTemplateView(row, locale))
 }
 
-/** What the create form holds. */
+/** A template a campaign can start from. */
+export interface TemplateStart {
+  id: number
+  name: string
+  channel: string
+  subject: string
+  text: string
+}
+
+/** Every template with a message in it, by name, for the campaign form. */
+export function startsUrl(): string {
+  return `${TEMPLATES_ENDPOINT}?${new URLSearchParams({ per_page: '100', sort: 'name' })}`
+}
+
+export function toTemplateStarts(body: TemplateListResponse | null | undefined): TemplateStart[] {
+  return (body?.data ?? [])
+    .filter(row => (row.plain_text || '').trim())
+    .map(row => ({ id: Number(row.id), name: (row.name || '').trim() || `Template ${row.id}`, channel: row.channel || 'email', subject: row.subject || '', text: row.plain_text || '' }))
+}
+
+export function templateUrl(id: number): string {
+  return `${TEMPLATES_ENDPOINT}/${Math.trunc(Number(id))}`
+}
+
+/** What the form holds. */
 export interface TemplateDraft {
   name?: string
   channel?: string
   subject?: string
+  text?: string
+}
+
+/** Whether the form holds something its last save, or an empty form, does not. */
+export function draftChanged(draft: TemplateDraft, saved: TemplateDraft): boolean {
+  const held = (form: TemplateDraft): string => JSON.stringify([form.name?.trim() ?? '', form.channel ?? 'email', form.subject?.trim() ?? '', form.text?.trim() ?? ''])
+  return held(draft) !== held(saved)
 }
 
 /** Why a draft cannot be saved, or an empty string when it can. */
@@ -152,29 +193,36 @@ export function draftError(draft: TemplateDraft): string {
     return `A template name can be at most ${TEMPLATE_NAME_MAX} characters.`
   if ((draft.subject ?? '').trim().length > TEMPLATE_SUBJECT_MAX)
     return `A subject line can be at most ${TEMPLATE_SUBJECT_MAX} characters.`
+  if (!(draft.text ?? '').trim())
+    return 'A template needs a message to start from.'
   return ''
 }
 
 /** The document a new template starts with: version one, no blocks. */
 export const EMPTY_DOCUMENT = JSON.stringify({ version: 1, blocks: [] })
 
-/**
- * The request body for a new template.
- *
- * `document` is required by the model, so a new template is sent the same
- * empty document the factory seeds. `revision` is absent: it is not fillable,
- * and the model defaults it to one. A subject is only kept for email, the one
- * channel that has a subject line; an unknown channel falls back to email.
- */
-export function templatePayload(draft: TemplateDraft): { name: string, channel: string, subject: string | null, document: string } {
-  const channel = TEMPLATE_CHANNELS.some(item => item.value === draft.channel) ? String(draft.channel) : 'email'
+export interface TemplateChanges {
+  name: string
+  channel: string
+  subject: string | null
+  plain_text: string
+}
+
+/** The body for saving over a template. A subject is only kept for email, the one channel that has one. */
+export function templateChanges(draft: TemplateDraft): TemplateChanges {
+  const channel = draft.channel && (draft.channel in OTHER_CHANNELS || TEMPLATE_CHANNELS.some(item => item.value === draft.channel)) ? draft.channel : 'email'
   const subject = (draft.subject ?? '').trim()
   return {
     name: (draft.name ?? '').trim(),
     channel,
     subject: channel === 'email' && subject ? subject : null,
-    document: EMPTY_DOCUMENT,
+    plain_text: (draft.text ?? '').trim(),
   }
+}
+
+/** The body for a new template. `document` is required by the model, so it starts as an empty one. */
+export function templatePayload(draft: TemplateDraft): TemplateChanges & { document: string } {
+  return { ...templateChanges(draft), document: EMPTY_DOCUMENT }
 }
 
 /** What to tell someone when the listing failed. */
@@ -200,5 +248,7 @@ export function saveErrorMessage(status: number): string {
     return 'Your session has ended. Sign in again to save this template.'
   if (status === 403)
     return 'That request was refused. Reload the page and try again.'
+  if (status === 404)
+    return 'That template no longer exists. Refresh the list to see what is left.'
   return `The template could not be saved (${status}).`
 }

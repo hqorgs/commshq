@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   blockCount,
   channelLabel,
+  draftChanged,
   draftError,
   EMPTY_DOCUMENT,
   listErrorMessage,
@@ -17,10 +18,13 @@ import {
   TEMPLATE_CHANNELS,
   TEMPLATE_NAME_MAX,
   TEMPLATE_SUBJECT_MAX,
+  templateChanges,
   templatePayload,
   TEMPLATES_ENDPOINT,
   TEMPLATES_PER_PAGE,
   templatesUrl,
+  templateUrl,
+  toTemplateStarts,
   toTemplateView,
   toTemplateViews,
 } from '../../resources/data/templates-query'
@@ -65,31 +69,34 @@ describe('counting blocks', () => {
 describe('normalizing rows', () => {
   const seeded = { id: 7, name: 'Sunday dispatch', channel: 'email', subject: 'This week', document: EMPTY_DOCUMENT, revision: 1, updated_at: '2026-11-10T16:13:49.511Z' }
 
-  test('a seeded template reads as it is: one revision, no blocks', () => {
+  test('a seeded template reads as it is: no message to start from yet', () => {
     const view = toTemplateView(seeded, 'en-US')
     expect(view.name).toBe('Sunday dispatch')
     expect(view.channelLabel).toBe('Email')
     expect(view.subject).toBe('This week')
-    expect(view.contentLabel).toBe('No blocks yet')
-    expect(view.revisionLabel).toBe('Revision 1')
+    expect(view.contentLabel).toBe('No message yet')
     expect(view.updatedLabel).toContain('2026')
   })
 
-  test('blocks are counted with the right noun', () => {
-    expect(toTemplateView({ ...seeded, document: '{"blocks":[{}]}' }, 'en-US').contentLabel).toBe('1 block')
-    expect(toTemplateView({ ...seeded, document: '{"blocks":[{},{},{}]}' }, 'en-US').contentLabel).toBe('3 blocks')
+  test('a message is shown by its opening', () => {
+    expect(toTemplateView({ ...seeded, plain_text: 'Hello\n\nthere' }).contentLabel).toBe('Hello there')
+    expect(toTemplateView({ ...seeded, plain_text: 'word '.repeat(60) }).contentLabel).toEndWith('...')
   })
 
-  test('a missing subject, name or revision is a placeholder, not a guess', () => {
+  test('blocks are counted with the right noun', () => {
+    expect(toTemplateView({ ...seeded, document: '{"blocks":[{}]}' }, 'en-US').contentLabel).toBe('1 block, made through the API')
+    expect(toTemplateView({ ...seeded, document: '{"blocks":[{},{},{}]}' }, 'en-US').contentLabel).toBe('3 blocks, made through the API')
+  })
+
+  test('a missing subject or name is a placeholder, not a guess', () => {
     const view = toTemplateView({ id: 9, channel: 'sms' }, 'en-US')
     expect(view.subject).toBe('-')
     expect(view.name).toBe('Template 9')
-    expect(view.revisionLabel).toBe('Revision 1')
     expect(view.updatedLabel).toBe('-')
   })
 
   test('channels are named in words, and an unknown one stays visible', () => {
-    expect(TEMPLATE_CHANNELS.map(item => item.value)).toEqual(['email', 'sms', 'landing_page'])
+    expect(TEMPLATE_CHANNELS.map(item => item.value)).toEqual(['email', 'sms'])
     expect(channelLabel('landing_page')).toBe('Landing page')
     expect(channelLabel('push')).toBe('push')
     expect(channelLabel(null)).toBe('Unknown')
@@ -104,14 +111,15 @@ describe('normalizing rows', () => {
 describe('creating a template', () => {
   test('a name is required, within the limits the model declares', () => {
     expect(draftError({ name: ' ' })).toContain('needs a name')
-    expect(draftError({ name: 'x'.repeat(TEMPLATE_NAME_MAX) })).toBe('')
+    expect(draftError({ name: 'x'.repeat(TEMPLATE_NAME_MAX), text: 'Hi' })).toBe('')
     expect(draftError({ name: 'x'.repeat(TEMPLATE_NAME_MAX + 1) })).toContain(String(TEMPLATE_NAME_MAX))
     expect(draftError({ name: 'Fine', subject: 'x'.repeat(TEMPLATE_SUBJECT_MAX + 1) })).toContain(String(TEMPLATE_SUBJECT_MAX))
+    expect(draftError({ name: 'Fine', text: ' ' })).toContain('needs a message')
   })
 
   test('the body carries the required empty document and trims what was typed', () => {
-    expect(templatePayload({ name: ' Welcome ', channel: 'email', subject: ' Hello ' }))
-      .toEqual({ name: 'Welcome', channel: 'email', subject: 'Hello', document: EMPTY_DOCUMENT })
+    expect(templatePayload({ name: ' Welcome ', channel: 'email', subject: ' Hello ', text: ' Hi ' }))
+      .toEqual({ name: 'Welcome', channel: 'email', subject: 'Hello', plain_text: 'Hi', document: EMPTY_DOCUMENT })
     expect(JSON.parse(EMPTY_DOCUMENT)).toEqual({ version: 1, blocks: [] })
   })
 
@@ -122,6 +130,24 @@ describe('creating a template', () => {
 
   test('the body never carries a revision', () => {
     expect(templatePayload({ name: 'Welcome' }) as Record<string, unknown>).not.toHaveProperty('revision')
+  })
+})
+
+describe('changing and using one', () => {
+  test('saving over one leaves its document alone and keeps its channel', () => {
+    expect(templateUrl(4)).toBe('/api/v1/message-templates/4')
+    expect(templateChanges({ name: 'Page', channel: 'landing_page', text: 'Hi' })).toEqual({ name: 'Page', channel: 'landing_page', subject: null, plain_text: 'Hi' })
+  })
+
+  test('only what was typed counts as a change', () => {
+    const saved = { name: 'A', channel: 'email', subject: '', text: 'Hi' }
+    expect(draftChanged({ ...saved, text: 'Hi ' }, saved)).toBe(false)
+    expect(draftChanged({ ...saved, text: 'Hi you' }, saved)).toBe(true)
+  })
+
+  test('a campaign is offered the ones with a message', () => {
+    expect(toTemplateStarts({ data: [{ id: 1, name: 'Empty' }, { id: 2, name: 'Full', channel: 'sms', plain_text: 'Hi' }] }))
+      .toEqual([{ id: 2, name: 'Full', channel: 'sms', subject: '', text: 'Hi' }])
   })
 })
 
