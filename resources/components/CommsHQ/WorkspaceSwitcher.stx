@@ -79,7 +79,7 @@ onMount(() => {
     <div class="mt-1 p-1 bg-panel border border-line rounded-control">
       <p class="m-0 pb-1 pt-2 px-3 text-fg-muted text-xs">Switch to</p>
       <ul class="m-0 p-0 list-none">
-        <template :for="workspace in menu().others">
+        <template :for="workspace in menu().others" :key="workspace.id">
           <li>
             <button type="button" @click="choose(workspace.id)" :disabled="switchingId() !== 0" :aria-busy="switchingId() === workspace.id" class="flex gap-2 items-center justify-between px-3 min-h-11 w-full font-semibold text-fg text-left text-sm bg-transparent hover:bg-surface-hover border-0 rounded-control focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed">
               <span class="min-w-0 truncate">{{ switchingId() === workspace.id ? 'Opening...' : workspace.name }}</span>

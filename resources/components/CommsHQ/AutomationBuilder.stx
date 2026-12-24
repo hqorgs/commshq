@@ -519,7 +519,7 @@ onMount(() => {
       </label>
       <p class="mt-4 font-bold text-xs">Starts</p>
       <div class="flex flex-wrap gap-2 mt-1" role="group" aria-label="Trigger">
-        <template :for="trigger in triggers">
+        <template :for="trigger in triggers" :key="trigger.value">
           <button type="button" @click="chooseTrigger(trigger.value)" :aria-pressed="addTrigger() === trigger.value" :title="trigger.detail" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addTrigger() === trigger.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ trigger.label }}</button>
         </template>
       </div>
@@ -548,7 +548,7 @@ onMount(() => {
 
       <h3 class="mt-5 font-bold text-xs">Starts</h3>
       <div class="flex flex-wrap gap-2 mt-2" role="group" aria-label="Trigger">
-        <template :for="trigger in triggers">
+        <template :for="trigger in triggers" :key="trigger.value">
           <button type="button" @click="chooseEditTrigger(trigger.value)" :aria-pressed="editTrigger() === trigger.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="editTrigger() === trigger.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ trigger.label }}</button>
         </template>
       </div>
@@ -558,7 +558,7 @@ onMount(() => {
       <p :if="sendersError()" class="mt-2 font-bold text-danger text-xs" role="alert">{{ sendersError() }}</p>
       <p :if="!sendersLoading() && !sendersError() && senders().length === 0" class="mt-2 text-xs">No verified sender yet. Add one on the <a href="/dashboard/commshq/senders" class="font-bold text-accent">Senders page</a> at a verified domain.</p>
       <div :if="senders().length > 0" class="flex flex-wrap gap-2 mt-2" role="group" aria-label="Sender">
-        <template :for="sender in senders()">
+        <template :for="sender in senders()" :key="sender.id">
           <button type="button" @click="chooseSender(sender.id)" :aria-pressed="editSenderId() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="editSenderId() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
         </template>
       </div>
@@ -566,7 +566,7 @@ onMount(() => {
       <h3 class="mt-5 font-bold text-xs">Steps, in order</h3>
       <p :if="editSteps().length === 0" class="mt-2 text-fg-muted text-sm">No steps yet. Start with an email.</p>
       <ol :if="editSteps().length > 0" class="m-0 mt-2 p-0 list-none border border-line divide-line divide-y rounded-control">
-        <template :for="step in editSteps()">
+        <template :for="step in editSteps()" :key="step.id">
           <li class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3">
             <p class="m-0 min-w-0 text-sm" :class="step.kind === 'other' ? 'font-bold text-danger' : ''">{{ step.summary }}</p>
             <div class="flex flex-wrap gap-1 shrink-0">
@@ -611,7 +611,7 @@ onMount(() => {
             <input x-model="stepAmount" type="number" min="1" max="720" step="1" inputmode="numeric" class="mt-1 w-28 field">
           </label>
           <div class="flex gap-1" role="group" aria-label="Unit">
-            <template :for="unit in waitUnits">
+            <template :for="unit in waitUnits" :key="unit.value">
               <button type="button" @click="chooseUnit(unit.value)" :aria-pressed="stepUnit() === unit.value" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="stepUnit() === unit.value ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ unit.label }}</button>
             </template>
           </div>
@@ -670,7 +670,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="automation in automations()">
+        <template :for="automation in automations()" :key="automation.id">
           <article class="p-5">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div class="min-w-0">

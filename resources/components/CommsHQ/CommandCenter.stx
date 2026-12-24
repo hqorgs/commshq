@@ -121,7 +121,7 @@ onMount(() => {
       </div>
 
       <div :if="ready()" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <template :for="tile in tiles()">
+        <template :for="tile in tiles()" :key="tile.label">
           <article class="p-5 bg-panel border border-line rounded-panel">
             <span aria-hidden="true" class="grid place-items-center mb-6 h-9 w-9 text-accent bg-accent-soft rounded-pill">
               <span class="h-[18px] w-[18px] {{ tile.icon }}"></span>
@@ -155,7 +155,7 @@ onMount(() => {
         </div>
 
         <div :if="showMeters()" class="space-y-5">
-          <template :for="meter in meters()">
+          <template :for="meter in meters()" :key="meter.label">
             <div>
               <div class="flex gap-3 items-baseline justify-between">
                 <p class="font-medium text-sm">{{ meter.label }}</p>
@@ -186,7 +186,7 @@ onMount(() => {
         </div>
 
         <dl :if="ready()" class="divide-line divide-y">
-          <template :for="entry in library()">
+          <template :for="entry in library()" :key="entry.label">
             <div class="flex gap-3 items-center justify-between py-4">
               <dt class="font-medium text-sm">
                 <StxLink :if="entry.href" :to="entry.href" class="text-link hover:underline">{{ entry.label }}</StxLink>

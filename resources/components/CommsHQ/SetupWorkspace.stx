@@ -95,7 +95,7 @@ onMount(() => {
       </div>
 
       <ol :if="showList()" class="m-0 p-0 list-none divide-line divide-y">
-        <template :for="step in setup().steps">
+        <template :for="step in setup().steps" :key="step.key">
           <li class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
             <div class="flex gap-4 items-start min-w-0">
               <span aria-hidden="true" class="grid place-items-center shrink-0 h-8 w-8 font-bold text-xs border border-line rounded-pill" :class="step.done ? 'bg-accent text-[var(--coral-ink)]' : 'bg-surface-sunken text-fg-muted'">{{ step.number }}</span>

@@ -345,7 +345,7 @@ onMount(async () => {
         <legend class="font-bold text-xs">Send to</legend>
         <div class="flex flex-wrap gap-2 mt-2">
           <button type="button" @click="pickAudience(0)" :aria-pressed="addAudience() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addAudience() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">Every active contact</button>
-          <template :for="audience in audiences()">
+          <template :for="audience in audiences()" :key="audience.id">
             <button type="button" @click="pickAudience(audience.id)" :aria-pressed="addAudience() === audience.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addAudience() === audience.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ audience.name }}</button>
           </template>
         </div>
@@ -354,7 +354,7 @@ onMount(async () => {
         <legend class="font-bold text-xs">From</legend>
         <div class="flex flex-wrap gap-2 mt-2">
           <button type="button" @click="pickSender(0)" :aria-pressed="addSender() === 0" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === 0 ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">The workspace default address</button>
-          <template :for="sender in fromSenders()">
+          <template :for="sender in fromSenders()" :key="sender.id">
             <button type="button" @click="pickSender(sender.id)" :aria-pressed="addSender() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="addSender() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
           </template>
         </div>
@@ -411,7 +411,7 @@ onMount(async () => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="campaign in campaigns()">
+        <template :for="campaign in campaigns()" :key="campaign.id">
           <article class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ campaign.name }}</h3>

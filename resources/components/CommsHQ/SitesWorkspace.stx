@@ -334,7 +334,7 @@ onMount(() => {
     </p>
 
     <div :if="!editingId()" class="inline-flex flex-wrap gap-1 mb-5 p-1 bg-panel border border-line rounded-pill" role="group" aria-label="Kind of page">
-      <template :for="option in kinds">
+      <template :for="option in kinds" :key="option.key">
         <button type="button" @click="chooseKind(option.key)" :aria-pressed="kind() === option.key" class="px-4 min-h-9 font-bold text-xs rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" :class="kind() === option.key ? 'bg-accent text-[var(--coral-ink)]' : 'text-fg-muted hover:bg-surface-hover'">{{ option.label }}</button>
       </template>
     </div>
@@ -436,7 +436,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="item in pages()">
+        <template :for="item in pages()" :key="item.id">
           <article class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ item.name }}</h3>
@@ -444,7 +444,7 @@ onMount(() => {
               <p :if="item.searchTitle" class="mt-0.5 text-xs">Search title: {{ item.searchTitle }}</p>
               <p :if="item.detail" class="mt-0.5 text-xs">{{ item.detail }}</p>
               <ul :if="item.links.length > 0" class="flex flex-wrap gap-x-4 gap-y-1 m-0 mt-2 p-0 list-none">
-                <template :for="link in item.links">
+                <template :for="link in item.links" :key="link.url">
                   <li class="text-xs"><a :href="link.url" target="_blank" rel="noopener noreferrer nofollow" class="font-bold text-fg">{{ link.label }}</a> <span class="text-fg-muted">{{ link.host }}</span></li>
                 </template>
               </ul>

@@ -301,7 +301,7 @@ onMount(() => {
       </div>
       <p :if="showNoAlerts()" class="p-5 text-fg-muted text-sm">No alert rule has fired for this workspace.</p>
       <div :if="showAlerts()" class="divide-line divide-y">
-        <template :for="alert in alerts()">
+        <template :for="alert in alerts()" :key="alert.id">
           <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
             <div>
               <h3 class="font-bold text-sm">{{ alert.title }}</h3>
@@ -338,7 +338,7 @@ onMount(() => {
       </div>
       <p :if="showNoMentions()" class="p-5 text-fg-muted text-sm">Nothing matches this view. Mentions arrive when a monitored profile syncs.</p>
       <div :if="showMentions()" class="divide-line divide-y">
-        <template :for="mention in mentions()">
+        <template :for="mention in mentions()" :key="mention.id">
           <article class="p-5">
             <div class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
               <h3 class="font-bold text-sm">{{ mention.author }}</h3>
@@ -384,7 +384,7 @@ onMount(() => {
       </div>
       <p :if="showNoProfiles()" class="p-5 text-fg-muted text-sm">This workspace is not monitoring any profile yet. Add one to start collecting its reviews.</p>
       <div :if="showProfiles()" class="divide-line divide-y">
-        <template :for="profile in profiles()">
+        <template :for="profile in profiles()" :key="profile.id">
           <article class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between p-5">
             <div>
               <h3 class="font-bold text-sm">{{ profile.name }}</h3>

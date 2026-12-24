@@ -365,7 +365,7 @@ onMount(() => {
       <h2 id="add-store-title" class="font-bold text-sm">Connect a store</h2>
       <p class="mt-1 text-fg-muted text-xs">Each kind of store can be connected once.</p>
       <div class="flex flex-wrap gap-2 mt-4" role="group" aria-label="Kind of store">
-        <template :for="option in view().available">
+        <template :for="option in view().available" :key="option.provider">
           <button type="button" @click="chooseProvider(option.provider)" :aria-pressed="addProvider() === option.provider" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" :class="addProvider() === option.provider ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ option.label }}</button>
         </template>
       </div>
@@ -421,7 +421,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="store in view().stores">
+        <template :for="store in view().stores" :key="store.id">
           <article class="p-5">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div class="min-w-0">
@@ -499,7 +499,7 @@ onMount(() => {
       </div>
 
       <ul :if="showCarts()" class="m-0 p-0 list-none divide-line divide-y">
-        <template :for="cart in carts()">
+        <template :for="cart in carts()" :key="cart.id">
           <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between px-5 py-3">
             <div class="min-w-0">
               <p class="font-bold text-sm">{{ cart.stateLabel }} <span :if="cart.amountLabel" class="font-normal">{{ cart.amountLabel }}</span></p>
@@ -550,7 +550,7 @@ onMount(() => {
       </div>
 
       <ul :if="showEvents()" class="m-0 p-0 list-none divide-line divide-y">
-        <template :for="event in events()">
+        <template :for="event in events()" :key="event.id">
           <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between px-5 py-3">
             <div class="min-w-0">
               <p class="font-bold text-sm">{{ event.typeLabel }} <span :if="event.amountLabel" class="font-normal">{{ event.amountLabel }}</span></p>

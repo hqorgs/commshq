@@ -266,7 +266,7 @@ onMount(() => {
       {{-- Phone: one card per template. The table below carries five columns,
            which cannot be read at 390px without horizontal scrolling. --}}
       <div :if="showTable()" class="sm:hidden divide-line divide-y">
-        <template :for="template in templates()">
+        <template :for="template in templates()" :key="template.id">
           <article class="p-5">
             <h3 class="font-bold text-sm">{{ template.name }}</h3>
             <p class="mt-0.5 text-fg-muted text-xs">{{ template.subject }}</p>
@@ -305,7 +305,7 @@ onMount(() => {
             </tr>
           </thead>
           <tbody>
-            <template :for="template in templates()">
+            <template :for="template in templates()" :key="template.id">
               <tr class="hover:bg-surface-hover border-line border-t">
                 <td class="px-5 py-4">
                   <p class="font-bold text-sm">{{ template.name }}</p>

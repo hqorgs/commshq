@@ -253,7 +253,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="sender in senders()">
+        <template :for="sender in senders()" :key="sender.id">
           <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ sender.name }}</h3>

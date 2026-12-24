@@ -254,7 +254,7 @@ onMount(() => {
       {{-- Phone: one card per segment. The table below carries four columns,
            which cannot be read at 390px without horizontal scrolling. --}}
       <div :if="showTable()" class="sm:hidden divide-line divide-y">
-        <template :for="segment in segments()">
+        <template :for="segment in segments()" :key="segment.id">
           <article class="p-5">
             <h3 class="font-bold text-sm">{{ segment.name }}</h3>
             <p :if="segment.description" class="mt-0.5 text-fg-muted text-xs">{{ segment.description }}</p>
@@ -288,7 +288,7 @@ onMount(() => {
             </tr>
           </thead>
           <tbody>
-            <template :for="segment in segments()">
+            <template :for="segment in segments()" :key="segment.id">
               <tr class="hover:bg-surface-hover border-line border-t">
                 <td class="px-5 py-4">
                   <p class="font-bold text-sm">{{ segment.name }}</p>

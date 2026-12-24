@@ -306,7 +306,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="member in members()">
+        <template :for="member in members()" :key="member.id">
           <article class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ member.name }}<span :if="member.isMe" class="font-normal text-fg-muted"> (you)</span></h3>
@@ -348,7 +348,7 @@ onMount(() => {
         <h2 id="invitations-title" class="font-bold">Pending invitations</h2>
       </div>
       <div class="divide-line divide-y">
-        <template :for="invitation in invitations()">
+        <template :for="invitation in invitations()" :key="invitation.id">
           <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
             <div class="min-w-0">
               <h3 class="break-all font-bold text-sm">{{ invitation.email }}</h3>

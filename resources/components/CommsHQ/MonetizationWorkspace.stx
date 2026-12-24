@@ -488,7 +488,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="sponsor in sponsors()">
+        <template :for="sponsor in sponsors()" :key="sponsor.id">
           <div>
             <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
               <div class="min-w-0">
@@ -565,7 +565,7 @@ onMount(() => {
         <p class="mt-1 text-fg-muted text-sm">Record a sponsor's payment from its row above. Referral and subscription income is not recorded yet.</p>
       </div>
       <div :if="showEarnings()" class="divide-line divide-y">
-        <template :for="earning in earnings()">
+        <template :for="earning in earnings()" :key="earning.id">
           <div>
             <article class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-5">
               <div class="min-w-0">

@@ -250,7 +250,7 @@ onMount(() => {
       </div>
 
       <div :if="showList()" class="divide-line divide-y">
-        <template :for="domain in domains()">
+        <template :for="domain in domains()" :key="domain.id">
           <article class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between p-5">
             <div class="min-w-0">
               <h3 class="font-bold text-sm">{{ domain.domain }}</h3>
