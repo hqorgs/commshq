@@ -16,7 +16,7 @@ export default defineModel({
     codeHash: { required: true, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string().max(64) }, factory: faker => faker.string.uuid() },
     app: { required: true, fillable: false, validation: { rule: schema.string().max(64) }, factory: () => 'app' },
     status: { required: true, fillable: false, validation: { rule: schema.string().max(16) }, factory: () => 'pending' },
-    sealedGrant: { required: false, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string() }, factory: () => null },
+    sealedGrant: { type: 'text', required: false, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string() }, factory: () => null },
     claim: { required: false, fillable: false, hidden: true, validation: { rule: schema.string().max(36) }, factory: () => null },
     // Wrong confirmation codes tried, kept here so a restart does not forget them.
     failedAttempts: { required: true, fillable: false, default: 0, validation: { rule: schema.number().min(0) }, factory: () => 0 },

@@ -3020,7 +3020,7 @@
           },
           {
             "name": "error",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -3674,7 +3674,7 @@
           },
           {
             "name": "template",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -5640,7 +5640,7 @@
           },
           {
             "name": "encrypted_credentials",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -5664,7 +5664,7 @@
           },
           {
             "name": "cursor",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -9220,7 +9220,7 @@
           },
           {
             "name": "html",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -9228,7 +9228,7 @@
           },
           {
             "name": "text",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -10918,7 +10918,7 @@
           },
           {
             "name": "encrypted_value",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -12928,7 +12928,7 @@
           },
           {
             "name": "plain_text",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -21526,7 +21526,7 @@
           },
           {
             "name": "encrypted_secret",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -21695,7 +21695,7 @@
           },
           {
             "name": "error",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -23926,7 +23926,7 @@
           },
           {
             "name": "sealed_grant",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": true,
@@ -24035,7 +24035,7 @@
           },
           {
             "name": "public_key",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -24043,7 +24043,7 @@
           },
           {
             "name": "private_key_sealed",
-            "type": "string",
+            "type": "text",
             "isPrimaryKey": false,
             "isUnique": false,
             "isNullable": false,
@@ -25663,7 +25663,7 @@
       }
     ]
   },
-  "hash": "4eb3ab6915f915811f31b103a5ca3ed776bb12d5b8f729de16cf0a75747133eb",
+  "hash": "b45b83360ea74ae87e575ac84dafc57446fbc6990db80b9d32cec98e09e7532b",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T04:58:53.382Z"
+  "updatedAt": "2026-12-24T05:35:19.809Z"
 }

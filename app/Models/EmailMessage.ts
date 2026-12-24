@@ -18,8 +18,8 @@ export default defineModel({
     fromAddress: { required: true, fillable: true, validation: { rule: schema.string().email().max(255) }, factory: () => 'hello@commshq.org' },
     replyTo: { required: false, fillable: true, validation: { rule: schema.string().email().max(255) }, factory: () => null },
     document: { required: true, fillable: true, validation: { rule: schema.json() }, factory: () => JSON.stringify({ blocks: [] }) },
-    html: { required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
-    text: { required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
+    html: { type: 'text', required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
+    text: { type: 'text', required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
     revision: { required: true, fillable: false, default: 1, validation: { rule: schema.number().min(1) }, factory: () => 1 },
   },
 } as const)

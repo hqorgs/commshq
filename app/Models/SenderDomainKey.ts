@@ -11,8 +11,8 @@ export default defineModel({
   traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'sender-domain-keys', routes: ['index', 'show'], middleware: ['auth', 'team'] } },
   attributes: {
     selector: { required: true, fillable: false, validation: { rule: schema.string().max(63) }, factory: () => 'commshq' },
-    publicKey: { required: true, fillable: false, validation: { rule: schema.string() }, factory: () => '-----BEGIN PUBLIC KEY-----' },
-    privateKeySealed: { required: true, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string() }, factory: faker => faker.string.uuid() },
+    publicKey: { type: 'text', required: true, fillable: false, validation: { rule: schema.string() }, factory: () => '-----BEGIN PUBLIC KEY-----' },
+    privateKeySealed: { type: 'text', required: true, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string() }, factory: faker => faker.string.uuid() },
     dkimVerifiedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
   },
 } as const)

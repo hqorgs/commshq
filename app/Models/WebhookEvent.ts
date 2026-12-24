@@ -14,7 +14,7 @@ export default defineModel({
     payload: { required: true, fillable: false, hidden: true, validation: { rule: schema.json() }, factory: () => JSON.stringify({}) },
     signatureVerified: { required: true, fillable: false, default: false, validation: { rule: schema.boolean() }, factory: () => true },
     attempts: { required: true, fillable: false, default: 0, validation: { rule: schema.number().min(0) }, factory: () => 0 },
-    error: { required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
+    error: { type: 'text', required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
     processedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
   },
 } as const)

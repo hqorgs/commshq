@@ -13,7 +13,7 @@ export default defineModel({
     idempotencyKey: { required: true, fillable: false, validation: { rule: schema.string().max(255) }, factory: faker => faker.string.uuid() },
     input: { required: false, fillable: false, validation: { rule: schema.json() }, factory: () => JSON.stringify({}) },
     output: { required: false, fillable: false, validation: { rule: schema.json() }, factory: () => null },
-    error: { required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
+    error: { type: 'text', required: false, fillable: false, validation: { rule: schema.string() }, factory: () => null },
     availableAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     startedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     completedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },

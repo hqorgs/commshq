@@ -25,7 +25,8 @@ export default defineModel({
     },
     useApi: {
       uri: 'campaigns',
-      routes: ['index', 'store', 'show', 'update', 'destroy'],
+      // Changing and deleting one depends on whether it has gone out: routes/api.ts.
+      routes: ['index', 'store', 'show'],
       middleware: ['auth', 'team'],
     },
     useSearch: {
@@ -132,10 +133,12 @@ export default defineModel({
     template: {
       required: false,
       fillable: true,
+      type: 'text',
       validation: {
         rule: schema.string(),
       },
-      factory: faker => faker.helpers.arrayElement(['newsletter-default', 'product-update', 'promo']),
+      // HTML to send instead of the text, so a made-up name here would be the whole email.
+      factory: () => null,
     },
 
     text: {

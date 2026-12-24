@@ -22,7 +22,7 @@ export default defineModel({
     channel: { required: true, fillable: true, validation: { rule: schema.enum(['email', 'sms', 'landing_page']) }, factory: () => 'email' },
     subject: { required: false, fillable: true, validation: { rule: schema.string().max(255) }, factory: faker => faker.lorem.sentence(5) },
     document: { required: true, fillable: true, validation: { rule: schema.json() }, factory: () => JSON.stringify({ version: 1, blocks: [] }) },
-    plainText: { required: false, fillable: true, validation: { rule: schema.string() }, factory: faker => faker.lorem.paragraph() },
+    plainText: { type: 'text', required: false, fillable: true, validation: { rule: schema.string() }, factory: faker => faker.lorem.paragraph() },
     revision: { required: true, fillable: false, default: 1, validation: { rule: schema.number().min(1) }, factory: () => 1 },
   },
   dashboard: { highlight: true },

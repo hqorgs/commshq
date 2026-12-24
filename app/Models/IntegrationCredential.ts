@@ -11,7 +11,7 @@ export default defineModel({
   attributes: {
     provider: { required: true, fillable: false, validation: { rule: schema.enum(['twilio', 'stripe', 'shopify', 'woocommerce', 'mail', 'bedrock', 'yelp', 'google_business', 'generic']) }, factory: () => 'generic' },
     name: { required: true, fillable: false, validation: { rule: schema.string().max(120) }, factory: () => 'Default connection' },
-    encryptedValue: { required: true, fillable: false, guarded: true, hidden: true, encrypted: true, validation: { rule: schema.string() }, factory: faker => faker.string.uuid() },
+    encryptedValue: { type: 'text', required: true, fillable: false, guarded: true, hidden: true, encrypted: true, validation: { rule: schema.string() }, factory: faker => faker.string.uuid() },
     lastFour: { required: false, fillable: false, validation: { rule: schema.string().max(4) }, factory: () => null },
     rotatedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
   },
