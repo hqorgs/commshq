@@ -31,7 +31,7 @@ Turning an automation on keeps that version of it. Changes after that are a draf
 
 ## While it runs
 
-The page shows who is on which step. Consent is checked before every message, so somebody who opts out gets nothing further. A step that cannot be sent is tried again up to five times.
+The page shows who is on which step. Consent is checked before every message, so somebody who opts out gets nothing further. A step that cannot be sent is tried up to five times.
 
 ## When a message cannot be sent
 
