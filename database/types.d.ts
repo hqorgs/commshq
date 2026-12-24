@@ -862,6 +862,7 @@ declare module '@stacksjs/database' {
       name_key: string
       sending_paused_at: string
       sending_paused_reason: string
+      sending_resumed_at: string
       from_address: string
       created_by: number
       team_id: number

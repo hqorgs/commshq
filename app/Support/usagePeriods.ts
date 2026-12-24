@@ -152,8 +152,24 @@ export async function releaseMeter(run: MeterSqlRun, teamId: number, meter: Mete
   await run(`UPDATE usage_meters SET quantity = CASE WHEN quantity >= ? THEN quantity - ? ELSE 0 END, updated_at = ? WHERE ${OPEN_METER}`, [quantity, quantity, at, teamId, meter, at, at])
 }
 
-/** `ensureOpenMeters` on this app's own database. */
+/**
+ * Set the contacts meter to how many contacts the workspace holds.
+ *
+ * Contacts come and go through a form, the dashboard, an import, a store and
+ * the API. Counting them where they are read cannot drift the way adding one
+ * in each of those places did: only the API's was ever added.
+ */
+export async function countContacts(run: MeterSqlRun, teamId: number): Promise<void> {
+  const at = new Date().toISOString()
+  await run(
+    `UPDATE usage_meters SET quantity = (SELECT COUNT(*) FROM contacts WHERE contacts.team_id = ? AND contacts.status <> ?), updated_at = ? WHERE ${OPEN_METER}`,
+    [teamId, 'archived', at, teamId, 'contacts', at, at],
+  )
+}
+
+/** Every meter of a team, open and current, on this app's own database. Called before they are shown. */
 export async function ensureOpenMetersNow(teamId: number): Promise<void> {
   const { sqlRun } = await import('./sqlRun')
   await ensureOpenMeters(sqlRun, teamId)
+  await countContacts(sqlRun, teamId)
 }

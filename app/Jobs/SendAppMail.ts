@@ -40,6 +40,9 @@ export default new Job({
       const own = await transport({ ...base, from: sender.from, replyTo: message.replyTo ? [message.replyTo] : [], signing: sender.signing })
       if (own.ok)
         return { from: sender.from.address }
+      // Nobody is there under either name.
+      if (noSuchRecipient(own.error))
+        return { undeliverable: true }
     }
     // Not ready, or the mail server would not carry it: from CommsHQ, with
     // replies to the app's address where it has one.

@@ -23874,6 +23874,14 @@
             "isNullable": true,
             "hasDefault": false,
             "maxLength": 254
+          },
+          {
+            "name": "sending_resumed_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -25662,7 +25670,7 @@
       }
     ]
   },
-  "hash": "3393ece4f424b64dfd7d2642f88cc1f1be0ac29597c5360f35f370740771ebaf",
+  "hash": "a8ae3c3b20774c93d757c7e614261fd967f44080c4dd635ae9867ef8a08be5d3",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T03:53:16.598Z"
+  "updatedAt": "2026-12-24T04:10:59.454Z"
 }

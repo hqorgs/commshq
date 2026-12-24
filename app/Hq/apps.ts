@@ -86,9 +86,9 @@ export interface AppStore {
   /** The team's meters for the period that is open now. */
   meters: (teamId: number) => Promise<MeterReading[]>
   /** Count `quantity` against a meter if it fits. False when it does not, or there is no meter. */
-  reserve: (teamId: number, meter: 'emails' | 'contacts', quantity: number) => Promise<boolean>
+  reserve: (teamId: number, meter: 'emails', quantity: number) => Promise<boolean>
   /** Give back what was reserved for mail that was never sent. */
-  release: (teamId: number, meter: 'emails' | 'contacts', quantity: number) => Promise<void>
+  release: (teamId: number, meter: 'emails', quantity: number) => Promise<void>
 
   /** Which of these addresses the team must not write to. */
   suppressed: (teamId: number, recipients: string[]) => Promise<string[]>
@@ -410,7 +410,7 @@ export function allowedHeaders(value: unknown): Record<string, string> {
   for (const [name, raw] of Object.entries(value as Record<string, unknown>)) {
     if (typeof raw !== 'string' || raw.length > 998 || /[\r\n]/.test(raw))
       continue
-    if (!/^(?:X-[A-Za-z0-9-]{1,60}|List-Unsubscribe|List-Unsubscribe-Post)$/i.test(name))
+    if (!/^(?:X-(?!CommsHQ-)[A-Za-z0-9-]{1,60}|List-Unsubscribe|List-Unsubscribe-Post)$/i.test(name))
       continue
     out[name] = raw
     if (Object.keys(out).length >= 20)
@@ -530,7 +530,7 @@ export async function sendForApp(app: ConnectedApp, body: unknown, deps: SendDep
     subject,
     html,
     text,
-    headers: { ...allowedHeaders(input.headers), 'X-CommsHQ-Message': id },
+    headers: { 'X-CommsHQ-Message': id, ...allowedHeaders(input.headers) },
     ...(own && ownDomain && privateKey ? { signing: { domain: ownDomain, privateKey } } : {}),
   }).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }) as Sent)
 
@@ -730,11 +730,8 @@ export async function upsertContactForApp(app: ConnectedApp, body: unknown, deps
     source: `app:${app.name}`.slice(0, 100),
   })
 
-  // Counted, and kept whether or not it fits: refusing would lose the address,
-  // and the count is what the workspace's plan page already reports as over.
-  if (contact.created)
-    await deps.store.reserve(app.teamId, 'contacts', 1)
-
+  // Kept whether or not the plan has room: refusing would lose the address,
+  // and the contacts meter already shows the workspace that it is over.
   let audience = false
   if (typeof input.audience === 'string' && input.audience)
     audience = await deps.store.joinAudience(app.teamId, input.audience, contact.id)

@@ -14,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { authenticateSendKey, createCommshqAdapter, registerSendingDomain, sendForApp, signupFormForApp, upsertContactForApp, verifySendingDomain } from '../../app/Hq/apps'
 import { hashAppKey } from '../../app/Hq/keys'
+import { appReturnSource } from '../../app/Hq/standing'
 import { createSqlAppStore, workspaceName } from '../../app/Hq/sqlStore'
 import { ensureOpenMeters, freeMeterAllowances, meterAllowances, METER_KEYS, monthOf } from '../../app/Support/usagePeriods'
 import { confirmationCode, createHqService, createMemoryConnectCodeStore, sqlConnectCodeStore } from '@stacksjs/hq/service'
@@ -47,6 +48,8 @@ function database() {
     for (const statement of statements(migration(table)))
       db.run(statement)
   }
+  // Workspaces may share a name since the framework stopped indexing it as unique.
+  db.run('DROP INDEX IF EXISTS "teams_name_unique"')
   // And the columns added to them since, in the order they were added.
   for (const file of readdirSync(MIGRATIONS).sort().filter(name => /-alter-(?:connected_apps|app_sends)-columns\.sql$/.test(name))) {
     for (const statement of statements(file))
@@ -193,12 +196,26 @@ describe('the SQL store', () => {
     expect(await sendForApp(app, { to: ['a@example.com', 'b@example.com'], subject: 'Hi', text: 'x' }, w.sendDeps)).toMatchObject({ ok: true })
     const recent = now.toISOString()
     const old = new Date(now.getTime() - 30 * 86_400_000).toISOString()
-    w.db.run('INSERT INTO communication_suppressions (team_id, channel, recipient, reason, source, suppressed_at) VALUES (10, \'email\', \'x@example.com\', \'bounce\', \'test\', ?), (10, \'email\', \'y@example.com\', \'complaint\', \'test\', ?), (10, \'email\', \'z@example.com\', \'bounce\', \'test\', ?), (20, \'email\', \'q@example.com\', \'bounce\', \'test\', ?)', [recent, recent, old, recent])
+    const other = (await w.connect(1, 'Newsletter')).app
+    const came = (team: number, recipient: string, reason: string, source: string, at: string) =>
+      w.db.run('INSERT INTO communication_suppressions (team_id, channel, recipient, reason, source, suppressed_at) VALUES (?, \'email\', ?, ?, ?, ?)', [team, recipient, reason, source, at])
+    came(10, 'x@example.com', 'bounce', appReturnSource(app.id), recent)
+    came(10, 'y@example.com', 'complaint', appReturnSource(app.id), recent)
+    came(10, 'z@example.com', 'bounce', appReturnSource(app.id), old)
+    // Another app's list, a campaign's, and somebody who unsubscribed are not this app's doing.
+    came(10, 'o@example.com', 'bounce', appReturnSource(other.id), recent)
+    came(10, 'm@example.com', 'bounce', 'returned_mail:marketing', recent)
 
     const after = await w.store.sendingCounts(app.id, app.teamId, new Date(Date.now() + 1000))
     expect(after).toMatchObject({ sentLastDay: 2, sentLastWeek: 2, bouncesLastWeek: 1, complaintsLastWeek: 1 })
     expect(after.firstSentAt).toMatch(/^\d{4}-\d\d-\d\dT/)
     expect((w.db.query('SELECT recipient_count FROM app_sends').get() as { recipient_count: number }).recipient_count).toBe(2)
+
+    expect(await w.store.sendingCounts(other.id, other.teamId, new Date(Date.now() + 1000))).toMatchObject({ sentLastDay: 2, sentLastWeek: 0, bouncesLastWeek: 1, complaintsLastWeek: 0 })
+
+    // Once a person has looked, only what follows counts, or the same week pauses it again.
+    w.db.run('UPDATE connected_apps SET sending_resumed_at = ? WHERE uuid = ?', [new Date(Date.now() + 500).toISOString(), app.id])
+    expect(await w.store.sendingCounts(app.id, app.teamId, new Date(Date.now() + 1000))).toMatchObject({ sentLastDay: 2, sentLastWeek: 0, bouncesLastWeek: 0, complaintsLastWeek: 0 })
 
     await w.store.pauseSending(app.id, 'too many bounces', now)
     await w.store.pauseSending(app.id, 'a later reason does not replace the first', now)
@@ -227,7 +244,7 @@ describe('the SQL store', () => {
     expect(row[0]).toMatchObject({ email: 'ada@example.com', first_name: 'Ada', last_name: 'Lovelace', source: 'app:Votescape', team_id: 10 })
     expect(JSON.parse(row[0].properties)).toEqual({ plan: 'pro', seats: 3 })
     expect(w.joined).toHaveLength(1)
-    expect(w.db.query('SELECT quantity FROM usage_meters WHERE team_id = 10 AND key = \'contacts\'').get()).toEqual({ quantity: 1 })
+    expect((await w.store.meters(10)).find(meter => meter.meter === 'contacts')?.used).toBe(1)
   })
 
   test('the package\'s connect codes live in the generated table: a connect is started, approved once and collected once', async () => {
@@ -386,7 +403,7 @@ describe('a workspace for somebody who has none', () => {
     const third = await w.connect(11, 'Three')
     const name = (teamId: number) => (w.db.query('SELECT name FROM teams WHERE id = ?').get(teamId) as { name: string }).name
     expect(name(first.app.teamId)).toBe('Sam\'s workspace')
-    expect(name(second.app.teamId)).toBe('Sam\'s workspace 2')
+    expect(name(second.app.teamId)).toBe('Sam\'s workspace')
     expect(name(third.app.teamId)).toBe('pat\'s workspace')
     expect(new Set([first.app.teamId, second.app.teamId, third.app.teamId]).size).toBe(3)
   })

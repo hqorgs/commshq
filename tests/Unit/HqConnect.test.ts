@@ -539,12 +539,10 @@ describe('contacts', () => {
     expect(created).toMatchObject({ ok: true, status: 201, data: { email: 'reader@example.com', created: true, audience: true } })
     expect(s.contacts[0]!.input).toMatchObject({ source: 'app:Votescape', properties: { plan: 'pro' } })
     expect(s.contacts[0]!.teamId).toBe(10)
-    expect(s.meters[10]!.contacts!.used).toBe(1)
 
     const updated = await upsertContactForApp(app, { email: 'reader@example.com', lastName: 'Lovelace' }, { store: s.store })
     expect(updated).toMatchObject({ ok: true, status: 200, data: { created: false } })
     expect(s.contacts).toHaveLength(1)
-    expect(s.meters[10]!.contacts!.used).toBe(1)
   })
 
   test('an audience that is not the workspace\'s is not joined, and a bad address is refused', async () => {

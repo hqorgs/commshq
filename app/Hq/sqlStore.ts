@@ -1,8 +1,9 @@
 import type { MeterReading } from '@stacksjs/hq/service'
 import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow } from './apps'
-import { ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
+import { countContacts, ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
 import { seal, unseal } from './sealed'
 import { DKIM_SELECTOR } from './sendingDomain'
+import { appReturnSource } from './standing'
 
 /**
  * `AppStore` over SQL.
@@ -100,20 +101,11 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
       const base = workspaceName(user?.name, user?.email)
       const at = now()
 
-      // A workspace's name is unique, and two people can share one. The second
-      // "Chris's workspace" is told apart by a number, and the insert that
-      // loses a race for a name simply tries the next.
-      let teamId: number | null = null
-      for (let attempt = 1; teamId === null && attempt <= 50; attempt++) {
-        const created = (await query(
-          'INSERT INTO teams (uuid, name, description, status, member_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING RETURNING id',
-          [crypto.randomUUID(), attempt === 1 ? base : `${base} ${attempt}`, 'Made when its owner connected their first app.', 'active', 1, at, at],
-        ))[0]
-        if (created)
-          teamId = Number(created.id)
-      }
-      if (teamId === null)
-        throw new Error('A workspace could not be named')
+      // Two people can share a name, and each can have a workspace called it.
+      const teamId = Number((await query(
+        'INSERT INTO teams (uuid, name, description, status, member_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+        [crypto.randomUUID(), base, 'Made when its owner connected their first app.', 'active', 1, at, at],
+      ))[0]!.id)
 
       await query(
         'INSERT INTO team_members (uuid, team_id, user_id, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -226,6 +218,7 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
 
     async meters(teamId) {
       await ensureOpenMeters(query, teamId)
+      await countContacts(query, teamId)
       const at = now()
       const rows = await query('SELECT key, quantity, included_quantity FROM usage_meters WHERE team_id = ? AND period_start <= ? AND period_end > ? ORDER BY key ASC', [teamId, at, at])
       const meters: MeterReading[] = rows.map(row => ({
@@ -279,21 +272,26 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
 
     async sendingCounts(appId, teamId, at) {
       const day = new Date(at.getTime() - 86_400_000).toISOString()
-      const week = new Date(at.getTime() - 7 * 86_400_000).toISOString()
-      const app = (await query('SELECT sending_paused_reason FROM connected_apps WHERE uuid = ? LIMIT 1', [appId]))[0]
+      const app = (await query('SELECT id, sending_paused_reason, sending_resumed_at FROM connected_apps WHERE uuid = ? LIMIT 1', [appId]))[0]
+      // Health is judged on the week, or on what followed the last time a
+      // person looked, whichever is shorter.
+      const resumed = app?.sending_resumed_at ? new Date(app.sending_resumed_at as string | Date).getTime() : 0
+      const since = new Date(Math.max(at.getTime() - 7 * 86_400_000, resumed)).toISOString()
+      // The volume limit is the workspace's, and health is the app's own: one
+      // app's bad list does not stop another's password resets.
       // A row from before recipient_count was kept counts as its one message.
       const sent = (await query(
         `SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN COALESCE(recipient_count, 1) ELSE 0 END), 0) AS last_day,
-                COALESCE(SUM(CASE WHEN created_at >= ? THEN COALESCE(recipient_count, 1) ELSE 0 END), 0) AS last_week,
+                COALESCE(SUM(CASE WHEN created_at >= ? AND connected_app_id = ? THEN COALESCE(recipient_count, 1) ELSE 0 END), 0) AS last_week,
                 MIN(created_at) AS first_sent
            FROM app_sends WHERE team_id = ? AND status = ?`,
-        [day, week, teamId, 'sent'],
+        [day, since, app?.id ?? 0, teamId, 'sent'],
       ))[0] ?? {}
       const bad = (await query(
         `SELECT COALESCE(SUM(CASE WHEN reason = ? THEN 1 ELSE 0 END), 0) AS bounces,
                 COALESCE(SUM(CASE WHEN reason = ? THEN 1 ELSE 0 END), 0) AS complaints
-           FROM communication_suppressions WHERE team_id = ? AND channel = ? AND suppressed_at >= ?`,
-        ['bounce', 'complaint', teamId, 'email', week],
+           FROM communication_suppressions WHERE team_id = ? AND channel = ? AND source = ? AND suppressed_at >= ?`,
+        ['bounce', 'complaint', teamId, 'email', appReturnSource(appId), since],
       ))[0] ?? {}
       const first = sent.first_sent
       return {

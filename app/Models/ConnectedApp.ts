@@ -15,6 +15,9 @@ export default defineModel({
     // shared addresses can carry (app/Hq/standing.ts). Cleared by a person.
     sendingPausedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     sendingPausedReason: { required: false, fillable: false, validation: { rule: schema.string().max(500) }, factory: () => null },
+    // When a person last lifted a pause. The app's health is counted from
+    // here, so the mail that paused it does not pause it again at once.
+    sendingResumedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     // The address on its own domain the app last sent from. Mail CommsHQ
     // writes for the app, a signup confirmation, is from it too.
     fromAddress: { required: false, fillable: false, validation: { rule: schema.string().max(254) }, factory: () => null },

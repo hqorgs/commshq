@@ -23886,6 +23886,14 @@
             "isNullable": true,
             "hasDefault": false,
             "maxLength": 254
+          },
+          {
+            "name": "sending_resumed_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -25677,7 +25685,7 @@
       }
     ]
   },
-  "hash": "0d6c957d9b64988917c6e80938d9567847011e078b84f0dc6d942fb0ef449925",
+  "hash": "aee5014b3b43c9364beb1a7d5207422980ee3faf5be58e7a9e8975d4815ac20b",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T03:53:16.985Z"
+  "updatedAt": "2026-12-24T04:10:59.770Z"
 }

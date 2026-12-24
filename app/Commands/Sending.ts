@@ -24,10 +24,11 @@ export default defineCommand((cli) => {
       log.error('Give the app\'s id, as `buddy sending:paused` prints it.')
       return
     }
-    const rows = await sqlRun('UPDATE connected_apps SET sending_paused_at = NULL, sending_paused_reason = NULL, updated_at = ? WHERE uuid = ? AND sending_paused_at IS NOT NULL RETURNING name', [new Date().toISOString(), app])
+    const at = new Date().toISOString()
+    const rows = await sqlRun('UPDATE connected_apps SET sending_paused_at = NULL, sending_paused_reason = NULL, sending_resumed_at = ?, updated_at = ? WHERE uuid = ? AND sending_paused_at IS NOT NULL RETURNING name', [at, at, app])
     if (rows.length === 0)
       log.warn('No paused app has that id.')
     else
-      log.success(`${rows[0]!.name} may send again. Its bounces and complaints still count: it is paused again if the next week looks the same.`)
+      log.success(`${rows[0]!.name} may send again. Its bounces and complaints are counted from now: it is paused again if the mail it sends next looks the same.`)
   })
 })
