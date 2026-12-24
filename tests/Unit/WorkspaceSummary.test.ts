@@ -192,11 +192,9 @@ describe('the library panel', () => {
     ])
   })
 
-  test('audiences link nowhere, because no page lists them', () => {
+  test('each count links to the page that lists it', () => {
     const entries = toLibraryEntries(SEEDED)
-    // `audience.stx` is the contacts table, so linking there would answer a
-    // different question than the one the count asked.
-    expect(entries.find(entry => entry.key === 'audiences')?.href).toBeUndefined()
+    expect(entries.find(entry => entry.key === 'audiences')?.href).toBe('/dashboard/commshq/audience')
     expect(entries.find(entry => entry.key === 'segments')?.href).toBe('/dashboard/commshq/segments')
     expect(entries.find(entry => entry.key === 'templates')?.href).toBe('/dashboard/commshq/editor')
   })

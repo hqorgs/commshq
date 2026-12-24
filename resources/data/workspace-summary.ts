@@ -265,15 +265,12 @@ export interface LibraryEntry {
 /**
  * What the workspace has to work with: audiences, segments, templates.
  *
- * Audiences carry no href on purpose. There are twenty dashboard pages and
- * none of them lists audiences: `audience.stx` is the contacts table, so
- * linking the audience count there would send the reader to a page that
- * answers a different question.
+ * Audiences are made and filled on the contacts page.
  */
 export function toLibraryEntries(summary?: WorkspaceSummary | null, locale?: string): LibraryEntry[] {
   const library = summary?.library ?? {}
   const entries: LibraryEntry[] = [
-    { key: 'audiences', label: 'Audiences', count: Math.max(0, Number(library.audiences) || 0), countLabel: '' },
+    { key: 'audiences', label: 'Audiences', count: Math.max(0, Number(library.audiences) || 0), countLabel: '', href: '/dashboard/commshq/audience' },
     { key: 'segments', label: 'Segments', count: Math.max(0, Number(library.segments) || 0), countLabel: '', href: '/dashboard/commshq/segments' },
     { key: 'templates', label: 'Message templates', count: Math.max(0, Number(library.templates) || 0), countLabel: '', href: '/dashboard/commshq/editor' },
   ]
