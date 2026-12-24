@@ -52,6 +52,31 @@ export function commerceEventType(provider: unknown, topic: unknown, payload: Re
   return null
 }
 
+/** A store's decimal total as minor units: "19.99" is 1999, never 1998.9999. */
+export function minorUnits(total: unknown): number {
+  const value = Number(total)
+  return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : 0
+}
+
+/**
+ * What an order event is worth, in minor units.
+ *
+ * A Shopify refund has no total of its own: what went back to the buyer is the
+ * sum of its refund transactions that went through. Reading `total_price` off
+ * it recorded every refund as 0. An order carries its total either way.
+ */
+export function commerceAmount(provider: unknown, type: CommerceEventType, payload: Record<string, any>): { amount: number, currency: string } {
+  let currency = payload.currency
+  let amount = minorUnits(payload.total_price ?? payload.total)
+  if (String(provider) === 'shopify' && type === 'order_refunded') {
+    const paid = (Array.isArray(payload.transactions) ? payload.transactions : [])
+      .filter((item: any) => String(item?.kind ?? 'refund') === 'refund' && String(item?.status ?? 'success') === 'success')
+    amount = paid.reduce((sum: number, item: any) => sum + minorUnits(item.amount), 0)
+    currency = paid[0]?.currency ?? currency
+  }
+  return { amount, currency: String(currency || 'USD').toUpperCase().slice(0, 3) }
+}
+
 /**
  * A WooCommerce delivery's identity, the same on every redelivery of it.
  *

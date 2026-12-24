@@ -5,11 +5,12 @@
  * The rules that matter: a purchase never creates a contact (buying is not
  * consent); credit goes to the last email the buyer was actually sent, in
  * a fixed window, once per order; money stays in its own currency; and a
- * failure here never fails the webhook that carried the order.
+ * failure here has the webhook tried again, not the credit lost.
  */
 import { describe, expect, test } from 'bun:test'
 import { TRIGGER_TYPES } from '../../app/Support/automationGraph'
-import { ATTRIBUTION_WINDOW_DAYS, buyerEmail, lastTouch, minorUnits, purchaseDedupeKey, windowStart } from '../../app/Support/commerceAttribution'
+import { ATTRIBUTION_WINDOW_DAYS, buyerEmail, lastTouch, purchaseDedupeKey, windowStart } from '../../app/Support/commerceAttribution'
+import { commerceAmount, minorUnits } from '../../app/Support/webhookPayload'
 import { moneyList, toAnalyticsView, toRevenueView } from '../../resources/data/analytics-query'
 import { automationPayload, TRIGGERS, triggerLabel } from '../../resources/data/automations-query'
 import { toEventView } from '../../resources/data/commerce-query'
@@ -33,7 +34,7 @@ describe('the buyer', () => {
     const code = await source('app/Support/commerceAttribution.ts')
     expect(code).toContain(".where('team_id' as any, '=', teamId).where('email' as any, '=', email)")
     expect(code).not.toMatch(/insertInto\('contacts'|Contact\.(create|forceCreate)/)
-    expect(code).toContain('if (!contact)\n      return outcome')
+    expect(code).toContain('if (!contact)\n    return outcome')
   })
 })
 
@@ -42,7 +43,14 @@ describe('the credit', () => {
     expect([minorUnits('19.99'), minorUnits(42.5), minorUnits('0.1'), minorUnits('1234.565')]).toEqual([1999, 4250, 10, 123457])
     for (const value of [undefined, null, '', 'free', -5, 0])
       expect(minorUnits(value)).toBe(0)
-    expect(source('app/Jobs/ProcessWebhookEvent.ts')).resolves.toContain('amount: minorUnits(payload.total_price ?? payload.total),')
+  })
+
+  test('a Shopify refund is worth what went back, which is only in its transactions', () => {
+    const transactions = [{ kind: 'refund', status: 'success', amount: '12.50', currency: 'cad' }, { kind: 'refund', status: 'failure', amount: '99.00' }, { kind: 'refund', status: 'success', amount: '0.49', currency: 'cad' }]
+    expect(commerceAmount('shopify', 'order_refunded', { transactions })).toEqual({ amount: 1299, currency: 'CAD' })
+    expect(commerceAmount('shopify', 'order_refunded', {})).toEqual({ amount: 0, currency: 'USD' })
+    expect(commerceAmount('shopify', 'order_created', { total_price: '19.99', currency: 'EUR' })).toEqual({ amount: 1999, currency: 'EUR' })
+    expect(commerceAmount('woocommerce', 'order_refunded', { total: '40.00', currency: 'USD' })).toEqual({ amount: 4000, currency: 'USD' })
   })
 
   test('the window is a fixed number of days before the order', () => {
@@ -62,7 +70,7 @@ describe('the credit', () => {
 
   test('only an order credits, once, and only email that was really sent counts', async () => {
     const code = await source('app/Support/commerceAttribution.ts')
-    expect(code).toContain("if (event.type !== 'order_created')\n      return outcome")
+    expect(code).toContain("if (event.type !== 'order_created')\n    return outcome")
     expect(code).toContain(".where('status' as any, 'in', ['sent', 'delivered'])")
     expect(code).toContain(".where('automation_step_runs.status', '=', 'completed')")
     expect(code).toContain("dedupe_key: purchaseDedupeKey(event.id),")
@@ -72,14 +80,11 @@ describe('the credit', () => {
     expect(code).toContain(".where('automation_step_runs.completed_at', '<=', until)")
   })
 
-  test('every query is scoped to the team, and a failure never fails the webhook', async () => {
+  test('every query is scoped to the team', async () => {
     const code = await source('app/Support/commerceAttribution.ts')
     const queries = code.match(/selectFrom\(|updateTable\(/g)?.length ?? 0
     const scoped = code.match(/where\('(?:automation_step_runs\.)?team_id'(?: as any)?, '=', teamId\)/g)?.length ?? 0
     expect(scoped).toBeGreaterThanOrEqual(queries)
-    const body = code.slice(code.indexOf('export async function recordPurchase'))
-    expect(body.indexOf('try {')).toBeLessThan(body.indexOf('selectFrom'))
-    expect(body).toContain('log.error(`[commerce] could not attribute event')
     // Run on every pass, so a retry finishes what a crashed pass started.
     expect(await source('app/Jobs/ProcessWebhookEvent.ts')).toContain('await recordPurchase(input.teamId, Number(recorded.id))')
   })

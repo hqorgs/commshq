@@ -3,7 +3,8 @@ import { db } from '@stacksjs/database'
 import { log } from '@stacksjs/logging'
 import { isUniqueViolation } from '@stacksjs/orm'
 import { startAutomations } from './automationRunner'
-import { buyerEmail, isoTime, minorUnits } from './commerceAttribution'
+import { buyerEmail, isoTime } from './commerceAttribution'
+import { minorUnits } from './webhookPayload'
 
 /**
  * Carts a connected store reports, and when one counts as abandoned.

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { db } from '@stacksjs/database'
-import { log } from '@stacksjs/logging'
 import { isUniqueViolation } from '@stacksjs/orm'
 import { startAutomations } from './automationRunner'
+import { objectPayload } from './webhookPayload'
 
 /**
  * What a recorded order means for the rest of the workspace.
@@ -38,12 +38,6 @@ export function buyerEmail(payload: Record<string, any> | null | undefined): str
       return email
   }
   return ''
-}
-
-/** A store's decimal total as minor units: "19.99" is 1999, never 1998.9999. */
-export function minorUnits(total: unknown): number {
-  const value = Number(total)
-  return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : 0
 }
 
 export interface Touch { source: 'campaign' | 'automation', id: number, sentAt: string }
@@ -103,83 +97,74 @@ async function automationTouch(teamId: number, contactId: number, from: string, 
 export interface PurchaseOutcome { contactId: number | null, credited: Touch | null, started: number }
 
 /**
- * Match, credit and trigger for one recorded commerce event. Never throws:
- * an order that cannot be credited is still recorded, and the webhook that
- * carried it is still processed.
+ * Match, credit and trigger for one recorded commerce event. The order is
+ * recorded before this runs, and each step here is idempotent, so a failure is
+ * left to throw: the webhook is tried again and finishes what was missed.
  */
 export async function recordPurchase(teamId: number, commerceEventId: number): Promise<PurchaseOutcome> {
   const outcome: PurchaseOutcome = { contactId: null, credited: null, started: 0 }
-  try {
-    const event = await db.selectFrom('commerce_events' as any)
-      .select(['id', 'type', 'amount', 'currency', 'payload', 'occurred_at', 'contact_id'] as any)
-      .where('id' as any, '=', commerceEventId)
-      .where('team_id' as any, '=', teamId)
-      .executeTakeFirst() as { id: number, type: string, amount: number | null, currency: string | null, payload: string, occurred_at: string, contact_id: number | null } | undefined
-    if (!event)
-      return outcome
+  const event = await db.selectFrom('commerce_events' as any)
+    .select(['id', 'type', 'amount', 'currency', 'payload', 'occurred_at', 'contact_id'] as any)
+    .where('id' as any, '=', commerceEventId)
+    .where('team_id' as any, '=', teamId)
+    .executeTakeFirst() as { id: number, type: string, amount: number | null, currency: string | null, payload: unknown, occurred_at: string, contact_id: number | null } | undefined
+  if (!event)
+    return outcome
 
-    let payload: Record<string, any> = {}
+  // Text in SQLite, already an object from Postgres.
+  const email = buyerEmail(objectPayload(event.payload))
+  if (!email)
+    return outcome
+
+  const contact = await db.selectFrom('contacts' as any).select(['id'] as any)
+    .where('team_id' as any, '=', teamId).where('email' as any, '=', email)
+    .executeTakeFirst() as { id: number } | undefined
+  if (!contact)
+    return outcome
+  const contactId = Number(contact.id)
+  outcome.contactId = contactId
+
+  if (Number(event.contact_id) !== contactId) {
+    await db.updateTable('commerce_events' as any).set({ contact_id: contactId, updated_at: new Date().toISOString() } as any)
+      .where('id' as any, '=', event.id).where('team_id' as any, '=', teamId).execute()
+  }
+
+  if (event.type !== 'order_created')
+    return outcome
+
+  const occurredAt = Number.isNaN(new Date(event.occurred_at).getTime()) ? new Date().toISOString() : new Date(event.occurred_at).toISOString()
+  const from = windowStart(occurredAt)
+  const touch = lastTouch(await campaignTouch(teamId, email, from, occurredAt), await automationTouch(teamId, contactId, from, occurredAt))
+
+  if (touch) {
+    const now = new Date().toISOString()
     try {
-      payload = JSON.parse(event.payload)
+      await db.insertInto('attribution_events' as any).values({
+        team_id: teamId,
+        uuid: randomUUID(),
+        kind: 'purchase',
+        source: touch.source,
+        medium: 'email',
+        campaign_key: `${touch.source}:${touch.id}`,
+        campaign_id: touch.source === 'campaign' ? touch.id : null,
+        contact_id: contactId,
+        commerce_event_id: event.id,
+        revenue: Math.max(0, Math.round(Number(event.amount) || 0)),
+        currency: String(event.currency || 'USD').toUpperCase().slice(0, 3),
+        dedupe_key: purchaseDedupeKey(event.id),
+        occurred_at: occurredAt,
+        created_at: now,
+        updated_at: now,
+      } as any).execute()
+      outcome.credited = touch
     }
-    catch {}
-    const email = buyerEmail(payload)
-    if (!email)
-      return outcome
-
-    const contact = await db.selectFrom('contacts' as any).select(['id'] as any)
-      .where('team_id' as any, '=', teamId).where('email' as any, '=', email)
-      .executeTakeFirst() as { id: number } | undefined
-    if (!contact)
-      return outcome
-    const contactId = Number(contact.id)
-    outcome.contactId = contactId
-
-    if (Number(event.contact_id) !== contactId) {
-      await db.updateTable('commerce_events' as any).set({ contact_id: contactId, updated_at: new Date().toISOString() } as any)
-        .where('id' as any, '=', event.id).where('team_id' as any, '=', teamId).execute()
+    catch (error) {
+      // Already credited on an earlier pass: that is the rule, not a failure.
+      if (!isUniqueViolation(error))
+        throw error
     }
-
-    if (event.type !== 'order_created')
-      return outcome
-
-    const occurredAt = Number.isNaN(new Date(event.occurred_at).getTime()) ? new Date().toISOString() : new Date(event.occurred_at).toISOString()
-    const from = windowStart(occurredAt)
-    const touch = lastTouch(await campaignTouch(teamId, email, from, occurredAt), await automationTouch(teamId, contactId, from, occurredAt))
-
-    if (touch) {
-      const now = new Date().toISOString()
-      try {
-        await db.insertInto('attribution_events' as any).values({
-          team_id: teamId,
-          uuid: randomUUID(),
-          kind: 'purchase',
-          source: touch.source,
-          medium: 'email',
-          campaign_key: `${touch.source}:${touch.id}`,
-          campaign_id: touch.source === 'campaign' ? touch.id : null,
-          contact_id: contactId,
-          commerce_event_id: event.id,
-          revenue: Math.max(0, Math.round(Number(event.amount) || 0)),
-          currency: String(event.currency || 'USD').toUpperCase().slice(0, 3),
-          dedupe_key: purchaseDedupeKey(event.id),
-          occurred_at: occurredAt,
-          created_at: now,
-          updated_at: now,
-        } as any).execute()
-        outcome.credited = touch
-      }
-      catch (error) {
-        // Already credited on an earlier pass: that is the rule, not a failure.
-        if (!isUniqueViolation(error))
-          throw error
-      }
-    }
-
-    outcome.started = (await startAutomations(teamId, 'purchase_made', contactId)).length
   }
-  catch (error) {
-    log.error(`[commerce] could not attribute event ${commerceEventId} in team ${teamId}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+
+  outcome.started = (await startAutomations(teamId, 'purchase_made', contactId)).length
   return outcome
 }

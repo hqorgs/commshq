@@ -3,12 +3,13 @@ import { Job } from '@stacksjs/queue'
 import CommerceConnection from '../Models/CommerceConnection'
 import CommerceEvent from '../Models/CommerceEvent'
 import WebhookEvent from '../Models/WebhookEvent'
-import { minorUnits, recordPurchase } from '../Support/commerceAttribution'
+import { recordPurchase } from '../Support/commerceAttribution'
 import { closeCartForOrder, recordCheckout } from '../Support/commerceCarts'
 import { ensureSuppressed } from '../Support/consentLedger'
 import { normalizePhone } from '../Support/deliveryPolicy'
 import { smsIntent, smsOptIn, smsOptOut } from '../Support/smsConsent'
-import { commerceEventType, objectPayload, webhookRecipient } from '../Support/webhookPayload'
+import { commerceAmount, commerceEventType, objectPayload, webhookRecipient } from '../Support/webhookPayload'
+import { claimWebhookEvent, WEBHOOK_MAX_ATTEMPTS } from '../Support/webhookQueue'
 
 interface ProcessWebhookPayload {
   eventId: number
@@ -19,14 +20,13 @@ export default new Job({
   name: 'ProcessWebhookEvent',
   description: 'Normalizes verified provider events and applies compliance state',
   queue: 'integrations',
-  tries: 5,
+  tries: WEBHOOK_MAX_ATTEMPTS,
   backoff: [15, 60, 300, 900],
 
   async handle(input: ProcessWebhookPayload) {
-    const event = await WebhookEvent.where('id', input.eventId).where('team_id', input.teamId).first()
-    if (!event || event.status === 'processed') return { skipped: true }
-
-    await WebhookEvent.forceUpdate(event.id, { status: 'processing', attempts: Number(event.attempts || 0) + 1, error: null })
+    const attempt = await claimWebhookEvent(input.eventId, input.teamId)
+    const event = attempt === null ? undefined : await WebhookEvent.where('id', input.eventId).where('team_id', input.teamId).first()
+    if (attempt === null || !event) return { skipped: true }
 
     try {
       const payload = objectPayload(event.payload)
@@ -65,8 +65,7 @@ export default new Job({
             commerce_connection_id: connection.id,
             externalId: event.providerEventId,
             type,
-            amount: minorUnits(payload.total_price ?? payload.total),
-            currency: String(payload.currency || 'USD').toUpperCase(),
+            ...commerceAmount(event.provider, type, payload),
             payload: JSON.stringify(payload),
             occurredAt: String(payload.created_at || new Date().toISOString()),
           })
@@ -84,7 +83,7 @@ export default new Job({
     }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      await WebhookEvent.forceUpdate(event.id, { status: Number(event.attempts || 0) + 1 >= 5 ? 'dead_lettered' : 'failed', error: message })
+      await WebhookEvent.forceUpdate(event.id, { status: attempt >= WEBHOOK_MAX_ATTEMPTS ? 'dead_lettered' : 'failed', error: message })
       log.error(`[webhook] event ${event.id} failed: ${message}`)
       throw error
     }
