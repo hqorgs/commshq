@@ -1,5 +1,6 @@
 import Audience from '../Models/Audience'
 import AudienceMembership from '../Models/AudienceMembership'
+import { sqlRun } from './sqlRun'
 
 type MembershipStatus = 'active' | 'pending' | 'unsubscribed'
 
@@ -47,7 +48,8 @@ export async function leaveAudiences(teamId: number, contactId: number): Promise
     await refreshMemberCount(teamId, audienceId)
 }
 
-async function refreshMemberCount(teamId: number, audienceId: number): Promise<void> {
-  const count = await AudienceMembership.where('audience_id', audienceId).where('team_id', teamId).where('status', 'active').count()
-  await Audience.forceUpdate(audienceId, { memberCount: Number(count) || 0 })
+/** Set an audience's count to the members it has. */
+export async function refreshMemberCount(teamId: number, audienceId: number): Promise<void> {
+  // Counted and written in one statement, so two signups at once cannot leave the lower of two counts.
+  await sqlRun('UPDATE audiences SET member_count = (SELECT COUNT(*) FROM audience_memberships WHERE audience_id = ? AND team_id = ? AND status = ?) WHERE id = ? AND team_id = ?', [audienceId, teamId, 'active', audienceId, teamId])
 }
