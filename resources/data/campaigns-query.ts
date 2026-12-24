@@ -24,6 +24,7 @@
  */
 import { formatSeen } from './contacts-query'
 import { SENDERS_ENDPOINT, SENDERS_PER_PAGE } from './sending-query'
+import { listError, titleCase } from './wording'
 
 export const CAMPAIGNS_ENDPOINT = '/api/campaigns'
 export const CAMPAIGN_DISPATCH_PREFIX = '/api/v1/campaigns'
@@ -69,11 +70,6 @@ export const CANCELLABLE_STATUSES = ['draft', 'scheduled', 'sending', 'paused'] 
 
 export const EVERY_CONTACT_LABEL = 'Every active contact'
 export const NO_SENDER_LABEL = 'Nobody yet. Choose a sender before you send it'
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
 
 export function channelLabel(type?: string | null): string {
   const known = CAMPAIGN_CHANNELS.find(item => item.value === type)
@@ -547,15 +543,7 @@ export function dispatchResultMessage(body: { queued?: number | null, status?: s
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your campaigns.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no campaigns to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Campaigns could not be loaded because the API is not answering.'
-  return `Campaigns could not be loaded (${status}).`
+  return listError(status, 'campaigns')
 }
 
 /** What to tell someone when a save or a status change failed. */

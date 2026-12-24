@@ -21,6 +21,7 @@
  */
 import { formatSeen } from './contacts-query'
 import { formatCount } from './workspace-summary'
+import { listError } from './wording'
 
 /** A template exactly as the generated endpoint returns it: snake_case columns. */
 export interface TemplateRow {
@@ -227,15 +228,7 @@ export function templatePayload(draft: TemplateDraft): TemplateChanges & { docum
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your templates.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no templates to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Templates could not be loaded because the API is not answering.'
-  return `Templates could not be loaded (${status}).`
+  return listError(status, 'templates')
 }
 
 /** What to tell someone when the save failed. 409 is the (team_id, name) unique index. */

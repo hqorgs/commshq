@@ -24,6 +24,7 @@
  */
 import { formatSeen } from './contacts-query'
 import { slugFor } from './forms-query'
+import { listError, titleCase } from './wording'
 
 export const PUBLICATIONS_ENDPOINT = '/api/v1/publications'
 export const PUBLICATIONS_PER_PAGE = 25
@@ -47,11 +48,6 @@ export const PUBLICATION_STATUSES = [
   { value: 'paused', label: 'Paused' },
   { value: 'archived', label: 'Archived' },
 ] as const
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
 
 export function accessLabel(access?: string | null): string {
   const known = PUBLICATION_ACCESS.find(item => item.value === access)
@@ -189,15 +185,7 @@ export function publicationPayload(draft: PublicationDraft): { name: string, slu
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your publications.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no publications to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Publications could not be loaded because the API is not answering.'
-  return `Publications could not be loaded (${status}).`
+  return listError(status, 'publications')
 }
 
 /** What to tell someone when a save failed. 409 is the (team_id, slug) unique index. */

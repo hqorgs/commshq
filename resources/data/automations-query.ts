@@ -47,6 +47,7 @@
  */
 import { formatSeen } from './contacts-query'
 import { formatCount } from './workspace-summary'
+import { listError, titleCase } from './wording'
 
 export const AUTOMATIONS_ENDPOINT = '/api/automations'
 export const ACTIVITY_ENDPOINT = '/api/v1/automations/activity'
@@ -97,11 +98,6 @@ export const WAIT_UNITS = [
 ] as const
 
 export const HOW_IT_RUNS = 'An automation that is on starts when its trigger happens: once per person for a confirmed signup or an order from someone who is already a contact, and once per cart for a cart they leave. Each email checks that the person still consents and carries an unsubscribe link. A text goes only to someone who agreed to texts, and waits out quiet hours.'
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
 
 export function statusLabel(status?: string | null): string {
   const known = AUTOMATION_STATUSES.find(item => item.value === status)
@@ -587,15 +583,7 @@ export function statusPayload(next: string): { status: string } | null {
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your automations.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no automations to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Automations could not be loaded because the API is not answering.'
-  return `Automations could not be loaded (${status}).`
+  return listError(status, 'automations')
 }
 
 /** What to tell someone when a save or a status change failed. */

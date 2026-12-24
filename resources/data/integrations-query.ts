@@ -22,6 +22,7 @@
  * in yet.
  */
 import { formatSeen } from './contacts-query'
+import { listError } from './wording'
 
 export const CREDENTIALS_ENDPOINT = '/api/v1/integration-credentials'
 export const CREDENTIALS_PER_PAGE = 100
@@ -153,15 +154,7 @@ export function credentialPayload(draft: { provider?: string, value?: string }):
 
 /** What to tell someone when the list failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your connections.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no connections to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Connections could not be loaded because the API is not answering.'
-  return `Connections could not be loaded (${status}).`
+  return listError(status, 'connections')
 }
 
 /** What to tell someone when storing or removing was refused. */

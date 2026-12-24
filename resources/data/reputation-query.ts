@@ -22,6 +22,7 @@
  */
 import { formatSeen } from './contacts-query'
 import { formatCount } from './workspace-summary'
+import { titleCase } from './wording'
 
 export const PROFILES_ENDPOINT = '/api/v1/monitored-profiles'
 export const MENTIONS_ENDPOINT = '/api/v1/reputation-mentions'
@@ -54,11 +55,6 @@ const PLATFORM_LABELS: Record<string, string> = {
   youtube: 'YouTube',
   trustpilot: 'Trustpilot',
   reddit: 'Reddit',
-}
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 /** The words for a platform, falling back to the raw value rather than hiding it. */

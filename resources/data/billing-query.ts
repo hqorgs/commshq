@@ -17,6 +17,7 @@
 import type { UsageMeterRow, UsageView } from './workspace-summary'
 import { formatSeen } from './contacts-query'
 import { formatMoney, toUsageView } from './workspace-summary'
+import { titleCase } from './wording'
 
 export const USAGE_METERS_ENDPOINT = '/api/v1/usage-meters'
 export const BILLING_ENDPOINT = '/api/v1/billing'
@@ -142,11 +143,6 @@ export interface SubscriptionView {
   price: string
   /** What is scheduled to happen to it, or an empty string when nothing is. */
   note: string
-}
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 /**

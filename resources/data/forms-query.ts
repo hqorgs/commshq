@@ -25,6 +25,7 @@ import type { FormSettingsDraft } from './form-settings'
 import { formatSeen } from './contacts-query'
 import { toFormSettings } from './form-settings'
 import { formatCount } from './workspace-summary'
+import { listError, titleCase } from './wording'
 
 export const FORMS_ENDPOINT = '/api/v1/forms'
 export const FORMS_PER_PAGE = 25
@@ -47,11 +48,6 @@ export const FORM_STATUSES = [
   { value: 'active', label: 'Active' },
   { value: 'archived', label: 'Archived' },
 ] as const
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
 
 export function kindLabel(kind?: string | null): string {
   const known = FORM_KINDS.find(item => item.value === kind)
@@ -270,15 +266,7 @@ export function formPayload(draft: FormDraft): { name: string, slug: string, kin
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your forms.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no forms to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Forms could not be loaded because the API is not answering.'
-  return `Forms could not be loaded (${status}).`
+  return listError(status, 'forms')
 }
 
 /** What to tell someone when a save failed. 409 is the (team_id, slug) unique index. */

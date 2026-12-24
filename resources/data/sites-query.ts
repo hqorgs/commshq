@@ -42,6 +42,7 @@
 import { formatSeen } from './contacts-query'
 import { slugFor } from './forms-query'
 import { safeWebsite } from './monetization-query'
+import { listError, titleCase } from './wording'
 
 export const PAGE_KINDS = [
   { key: 'link', label: 'Link pages', singular: 'link page', endpoint: '/api/v1/link-pages', nameField: 'title', nameLabel: 'Title' },
@@ -85,11 +86,6 @@ export const NOT_SERVED = 'Nothing here is on the web. CommsHQ does not serve th
 
 export function kindOf(key?: string | null) {
   return PAGE_KINDS.find(kind => kind.key === key) ?? PAGE_KINDS[0]
-}
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 export function statusLabel(kind: PageKind, status?: string | null): string {
@@ -397,15 +393,7 @@ export function statusPayload(next: string): { status: string } | null {
 
 /** What to tell someone when the listing failed. */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your pages.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no pages to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Pages could not be loaded because the API is not answering.'
-  return `Pages could not be loaded (${status}).`
+  return listError(status, 'pages')
 }
 
 /** What to tell someone when a save failed. */

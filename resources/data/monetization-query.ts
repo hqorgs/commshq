@@ -27,6 +27,7 @@
  * label on the record; it does not start or stop anything.
  */
 import { formatSeen } from './contacts-query'
+import { listError, titleCase } from './wording'
 
 export const SPONSORS_ENDPOINT = '/api/v1/sponsors'
 export const EARNINGS_ENDPOINT = '/api/v1/earnings'
@@ -53,11 +54,6 @@ const SOURCE_LABELS: Record<string, string> = {
   recommendation: 'Recommendation',
   digital_product: 'Digital product',
   referral: 'Referral',
-}
-
-function titleCase(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 export function statusLabel(status?: string | null): string {
@@ -440,16 +436,7 @@ export function sponsorPayload(draft: SponsorDraft): { name: string, contact_ema
 
 /** What to tell someone when a list failed. `what` is "sponsors" or "earnings". */
 export function listErrorMessage(status: number, what: string): string {
-  const title = what.charAt(0).toUpperCase() + what.slice(1)
-  if (status === 401)
-    return `Your session has ended. Sign in again to see your ${what}.`
-  if (status === 403)
-    return `This account is not an active member of a workspace, so it has no ${what} to show.`
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return `${title} could not be loaded because the API is not answering.`
-  return `${title} could not be loaded (${status}).`
+  return listError(status, what)
 }
 
 /** What to tell someone when a save failed. */

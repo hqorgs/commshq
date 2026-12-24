@@ -9,6 +9,7 @@
  */
 import type { AudienceOption } from './campaigns-query'
 import { formatCount } from './workspace-summary'
+import { listError } from './wording'
 
 export const SEGMENTS_ENDPOINT = '/api/v1/segments'
 export const SEGMENT_PREVIEW_ENDPOINT = `${SEGMENTS_ENDPOINT}/preview`
@@ -243,15 +244,7 @@ export function toSegmentPreview(body: { data?: { count?: number, sample?: { nam
 }
 
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your segments.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no segments to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Segments could not be loaded because the API is not answering.'
-  return `Segments could not be loaded (${status}).`
+  return listError(status, 'segments')
 }
 
 /** Why a change was refused. The endpoint's own words come first: it knows which campaign or rule is in the way. */

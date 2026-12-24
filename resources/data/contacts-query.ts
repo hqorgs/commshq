@@ -6,6 +6,7 @@
  * the actions in `app/Actions/Api/V1/Contacts` and `.../Audiences`; reading,
  * naming and renaming an audience is the generated `/api/v1/audiences`.
  */
+import { listError } from './wording'
 
 /** A contact exactly as the generated endpoint returns it: snake_case columns. */
 export interface ContactRow {
@@ -163,15 +164,7 @@ export function toContactViews(body: ContactListResponse | null | undefined, loc
  * different thing to fix and not something signing in again repairs.
  */
 export function listErrorMessage(status: number): string {
-  if (status === 401)
-    return 'Your session has ended. Sign in again to see your contacts.'
-  if (status === 403)
-    return 'This account is not an active member of a workspace, so it has no contacts to show.'
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return 'Contacts could not be loaded because the API is not answering.'
-  return `Contacts could not be loaded (${status}).`
+  return listError(status, 'contacts')
 }
 
 export const AUDIENCES_ENDPOINT = '/api/v1/audiences'

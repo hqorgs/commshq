@@ -20,6 +20,7 @@
  * complaint rates either.
  */
 import { formatSeen } from './contacts-query'
+import { listError } from './wording'
 
 export const DOMAINS_ENDPOINT = '/api/v1/sender-domains'
 export const SENDERS_ENDPOINT = '/api/v1/sender-identities'
@@ -292,16 +293,7 @@ export function senderPayload(draft: SenderDraft): { name: string, address: stri
 
 /** What to tell someone when a list failed. `what` is "sending domains" or "senders". */
 export function listErrorMessage(status: number, what: string): string {
-  const title = what.charAt(0).toUpperCase() + what.slice(1)
-  if (status === 401)
-    return `Your session has ended. Sign in again to see your ${what}.`
-  if (status === 403)
-    return `This account is not an active member of a workspace, so it has no ${what} to show.`
-  if (status === 429)
-    return 'Too many requests just now. Wait a moment and try again.'
-  if (status >= 500)
-    return `${title} could not be loaded because the API is not answering.`
-  return `${title} could not be loaded (${status}).`
+  return listError(status, what)
 }
 
 /** What to tell someone when a change to a domain was refused. */
