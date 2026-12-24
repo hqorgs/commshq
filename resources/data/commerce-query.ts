@@ -78,7 +78,7 @@ export const EVENT_TYPES = [
   { value: 'order_refunded', label: 'Refund' },
 ] as const
 
-export const NOT_USED_YET = 'Orders, fulfilments and refunds your store sends are recorded here. An order from someone who is already a contact is credited to the last email they were sent, which the Analytics page shows, and can start a purchase automation. A Shopify cart left for an hour without an order counts as abandoned and can start a cart automation. Products are not read.'
+export const NOT_USED_YET = 'Orders, fulfilments and refunds your store sends are recorded here. An order from someone who is already a contact is credited to the last email they were sent, which the Analytics page shows, and can start a purchase automation. Segments can ask whether a contact has ordered. A Shopify cart left for an hour without an order counts as abandoned and can start a cart automation. Products are not read.'
 
 export const CARTS_ENDPOINT = '/api/v1/commerce-carts'
 export const CARTS_SHOWN = 10

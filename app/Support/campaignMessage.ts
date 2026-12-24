@@ -3,6 +3,7 @@ import type { MarketingSender } from './marketingMail'
 import { withUnsubscribe } from '../Mail/unsubscribe'
 import { messageHtml } from './automationGraph'
 import { marketingSender, NEEDS_MAILING_ADDRESS } from './marketingMail'
+import { segmentDefinitions } from './segments'
 
 /**
  * What a campaign says, as its reader gets it. The sender, the preview and a
@@ -32,6 +33,8 @@ export async function campaignSender(campaign: Pick<CampaignRecord, 'teamId' | '
 export async function sendProblem(campaign: CampaignRecord): Promise<string | null> {
   if (!campaign.text.trim() && !campaign.template.trim())
     return 'This campaign has no message'
+  if (campaign.segmentId && !(await segmentDefinitions(campaign.teamId, [campaign.segmentId])).get(campaign.segmentId)?.rules.length)
+    return 'The segment this campaign is for has no rules, or was deleted. Choose who it goes to'
   if (campaign.channel === 'sms')
     return null
   const check = await campaignSender(campaign)

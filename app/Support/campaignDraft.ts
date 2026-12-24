@@ -1,4 +1,5 @@
 import type { RequestInstance } from '@stacksjs/types'
+import { campaignAudienceId, campaignSegmentId } from './campaignDelivery'
 import { jsonDocument } from './jsonDocument'
 import { JSON_PARAM, sqlRun } from './sqlRun'
 
@@ -65,10 +66,13 @@ export function readCampaignChanges(request: Pick<RequestInstance, 'get'>): Draf
   }
   const audience = request.get('segment_definition') as unknown
   if (audience !== undefined) {
-    const id = jsonDocument(audience).audienceId
+    const { audienceId, segmentId } = jsonDocument(audience)
+    if (audienceId !== undefined && segmentId !== undefined)
+      return no('A campaign is for an audience or a segment, not both')
+    const [name, id] = segmentId === undefined ? ['audienceId', audienceId] : ['segmentId', segmentId]
     if (id !== undefined && !(Number.isSafeInteger(Number(id)) && Number(id) > 0))
-      return no('audienceId must be a positive integer')
-    columns.segment_definition = id === undefined ? null : JSON.stringify({ audienceId: Number(id) })
+      return no(`${name} must be a positive integer`)
+    columns.segment_definition = id === undefined ? null : JSON.stringify({ [name]: Number(id) })
   }
   const scheduled = given('scheduled_at')
   if (scheduled.is) {
@@ -89,6 +93,13 @@ export async function saveCampaignChanges(teamId: number, id: number, columns: R
     [...names.map(name => columns[name]), new Date().toISOString(), id, teamId, ...UNSENT_STATUSES],
   )
   return rows.length > 0
+}
+
+/** The name of a campaign that has yet to go out to a target, which must not be deleted from under it. */
+export async function waitingCampaign(teamId: number, matches: (target: { audienceId?: number, segmentId?: number }) => boolean): Promise<string | null> {
+  const waiting = await sqlRun('SELECT name, segment_definition FROM campaigns WHERE team_id = ? AND CAST(status AS TEXT) NOT IN (?, ?, ?, ?, ?)', [teamId, 'sent', 'failed', 'cancelled', 'completed', 'archived'])
+  const found = waiting.find(row => matches({ audienceId: campaignAudienceId(row.segment_definition), segmentId: campaignSegmentId(row.segment_definition) }))
+  return found ? String(found.name) : null
 }
 
 /** Delete a campaign nobody has been sent. One that went out is the record of what people received, and stays. */

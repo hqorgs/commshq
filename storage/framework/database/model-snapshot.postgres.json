@@ -17887,23 +17887,6 @@
             "enumTypeName": "segments_match_type_type"
           },
           {
-            "name": "estimated_count",
-            "type": "integer",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": false,
-            "hasDefault": true,
-            "defaultValue": 0
-          },
-          {
-            "name": "refreshed_at",
-            "type": "datetime",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false
-          },
-          {
             "name": "team_id",
             "type": "bigint",
             "isPrimaryKey": false,
@@ -25678,7 +25661,7 @@
       }
     ]
   },
-  "hash": "ede10ef6cc81fb0f455522a8ce90aa568765a68820b7bbd3d1c0d5187b59c49a",
+  "hash": "1845b480048c4a144ddf40db67f7752a8d4c3d0acfef5681daa657b28d987af4",
   "dialect": "postgres",
-  "updatedAt": "2026-12-24T05:35:26.274Z"
+  "updatedAt": "2026-12-24T05:44:59.372Z"
 }

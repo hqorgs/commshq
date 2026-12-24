@@ -44,6 +44,13 @@ route.post('/v1/campaigns/{id}/pause', 'Actions/Api/V1/Campaigns/PauseCampaignAc
 route.post('/v1/campaigns/{id}/cancel', 'Actions/Api/V1/Campaigns/CancelCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/campaigns/{id}/retry', 'Actions/Api/V1/Campaigns/RetryCampaignAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 
+// A segment and its rules are one thing, saved and deleted together.
+route.get('/v1/segments', 'Actions/Api/V1/Segments/ListSegmentsAction').middleware('auth').middleware('team')
+route.post('/v1/segments', 'Actions/Api/V1/Segments/SaveSegmentAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.post('/v1/segments/preview', 'Actions/Api/V1/Segments/PreviewSegmentAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
+route.patch('/v1/segments/{id}', 'Actions/Api/V1/Segments/SaveSegmentAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.delete('/v1/segments/{id}', 'Actions/Api/V1/Segments/DeleteSegmentAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+
 // Contacts. Not the generated writes: an address is stored in one form, a
 // plan holds so many, nobody can be typed back onto a list they left, and
 // deleting a person has to reach everything held about them.

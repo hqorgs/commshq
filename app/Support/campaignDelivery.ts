@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { deliveryIdempotencyKey } from '@stacksjs/newsletter'
 import { normalizedRecipient } from './deliveryPolicy'
 import { jsonDocument } from './jsonDocument'
+import { segmentDefinitions, segmentSql } from './segments'
 import { JSON_PARAM, sqlRun } from './sqlRun'
 
 /**
@@ -34,6 +35,7 @@ export interface CampaignRecord {
   replyTo: string | null
   timezone: string
   audienceId: number | undefined
+  segmentId: number | undefined
   scheduledAt: Date | null
   snapshotAt: Date | null
 }
@@ -53,7 +55,16 @@ function dateOf(value: unknown): Date | null {
  * has ever collected; with no audience it goes to every active contact.
  */
 export function campaignAudienceId(segmentDefinition: unknown): number | undefined {
-  const id = Number(jsonDocument(segmentDefinition).audienceId)
+  return targetId(jsonDocument(segmentDefinition).audienceId)
+}
+
+/** The segment a campaign is for instead, whose people are worked out as it starts. */
+export function campaignSegmentId(segmentDefinition: unknown): number | undefined {
+  return targetId(jsonDocument(segmentDefinition).segmentId)
+}
+
+function targetId(value: unknown): number | undefined {
+  const id = Number(value)
   return Number.isInteger(id) && id > 0 ? id : undefined
 }
 
@@ -74,6 +85,7 @@ export async function findCampaign(teamId: number, campaignId: number): Promise<
     replyTo: row.reply_to ? String(row.reply_to) : null,
     timezone: String(row.timezone || 'UTC'),
     audienceId: campaignAudienceId(row.segment_definition),
+    segmentId: campaignSegmentId(row.segment_definition),
     scheduledAt: dateOf(row.scheduled_at),
     snapshotAt: dateOf(row.snapshot_at),
   }
@@ -96,20 +108,26 @@ export async function moveCampaign(teamId: number, campaignId: number, from: str
 
 const PAGE = 500
 
-function audienceQuery(campaign: Pick<CampaignRecord, 'teamId' | 'channel' | 'audienceId'>): { from: string, params: unknown[] } {
+type Target = Pick<CampaignRecord, 'teamId' | 'channel' | 'audienceId' | 'segmentId'>
+
+async function audienceQuery(campaign: Target): Promise<{ from: string, params: unknown[] }> {
   const address = campaign.channel === 'sms' ? 'c.phone' : 'c.email'
   const member = campaign.audienceId
     ? ' AND EXISTS (SELECT 1 FROM audience_memberships m WHERE m.team_id = c.team_id AND m.contact_id = c.id AND m.audience_id = ? AND m.status = ?)'
     : ''
+  // A segment that is gone, or has no rules, is nobody: never everybody.
+  const segment = campaign.segmentId
+    ? segmentSql(campaign.teamId, (await segmentDefinitions(campaign.teamId, [campaign.segmentId])).get(campaign.segmentId) ?? null)
+    : null
   return {
-    from: `FROM contacts c WHERE c.team_id = ? AND c.status = ? AND ${address} IS NOT NULL AND ${address} <> ?${member}`,
-    params: [campaign.teamId, 'active', '', ...(campaign.audienceId ? [campaign.audienceId, 'active'] : [])],
+    from: `FROM contacts c WHERE c.team_id = ? AND c.status = ? AND ${address} IS NOT NULL AND ${address} <> ?${member}${segment ? ` AND ${segment.sql}` : ''}`,
+    params: [campaign.teamId, 'active', '', ...(campaign.audienceId ? [campaign.audienceId, 'active'] : []), ...(segment?.params ?? [])],
   }
 }
 
 /** How many people a campaign would go to now, before consent is checked. */
-export async function countAudience(campaign: Pick<CampaignRecord, 'teamId' | 'channel' | 'audienceId'>): Promise<number> {
-  const { from, params } = audienceQuery(campaign)
+export async function countAudience(campaign: Target): Promise<number> {
+  const { from, params } = await audienceQuery(campaign)
   return Number((await sqlRun(`SELECT COUNT(*) AS total ${from}`, params))[0]?.total ?? 0)
 }
 
@@ -122,7 +140,7 @@ export async function countAudience(campaign: Pick<CampaignRecord, 'teamId' | 'c
  * `snapshot_at` is set when every page is in, and nothing is sent before it.
  */
 export async function snapshotAudience(campaign: CampaignRecord): Promise<number> {
-  const { from, params } = audienceQuery(campaign)
+  const { from, params } = await audienceQuery(campaign)
   let after = 0
   while (true) {
     const contacts = await sqlRun(`SELECT c.id, c.uuid, c.email, c.phone, c.first_name, c.last_name, c.properties ${from} AND c.id > ? ORDER BY c.id LIMIT ${PAGE}`, [...params, after])

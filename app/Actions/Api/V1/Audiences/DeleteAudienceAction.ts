@@ -2,7 +2,8 @@ import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import Audience from '../../../../Models/Audience'
-import { campaignAudienceId } from '../../../../Support/campaignDelivery'
+import { waitingCampaign } from '../../../../Support/campaignDraft'
+import { segmentDefinitions } from '../../../../Support/segments'
 import { sqlRun, sqlTransaction } from '../../../../Support/sqlRun'
 import { pathId, teamWriter } from '../../../../Support/teamWriter'
 
@@ -28,9 +29,12 @@ export default new Action({
 
     const [form] = await sqlRun('SELECT name FROM form_definitions WHERE team_id = ? AND audience_id = ? AND CAST(status AS TEXT) <> ? LIMIT 1', [teamId, id, 'archived'])
     if (form) return response.json({ error: `The form "${form.name}" adds people to this audience. Archive the form first.` }, 409)
-    const waiting = await sqlRun('SELECT name, segment_definition FROM campaigns WHERE team_id = ? AND CAST(status AS TEXT) NOT IN (?, ?, ?, ?, ?)', [teamId, 'sent', 'failed', 'cancelled', 'completed', 'archived'])
-    const campaign = waiting.find(row => campaignAudienceId(row.segment_definition) === id)
-    if (campaign) return response.json({ error: `The campaign "${campaign.name}" is for this audience. Send, change or cancel it first.` }, 409)
+    const segments = await sqlRun('SELECT id, name FROM segments WHERE team_id = ? AND id IN (SELECT segment_id FROM segment_rules WHERE team_id = ? AND field = ?)', [teamId, teamId, 'audience'])
+    const rules = await segmentDefinitions(teamId, segments.map(row => Number(row.id)))
+    const segment = segments.find(row => rules.get(Number(row.id))?.rules.some(rule => rule.field === 'audience' && Number(rule.value) === id))
+    if (segment) return response.json({ error: `The segment "${segment.name}" has a rule about this audience. Change or delete the segment first.` }, 409)
+    const campaign = await waitingCampaign(teamId, target => target.audienceId === id)
+    if (campaign) return response.json({ error: `The campaign "${campaign}" is for this audience. Send, change or cancel it first.` }, 409)
 
     await sqlTransaction(async (run) => {
       await run('DELETE FROM audience_memberships WHERE team_id = ? AND audience_id = ?', [teamId, id])

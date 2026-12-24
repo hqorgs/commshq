@@ -17883,23 +17883,6 @@
             "enumTypeName": "segments_match_type_type"
           },
           {
-            "name": "estimated_count",
-            "type": "integer",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": false,
-            "hasDefault": true,
-            "defaultValue": 0
-          },
-          {
-            "name": "refreshed_at",
-            "type": "datetime",
-            "isPrimaryKey": false,
-            "isUnique": false,
-            "isNullable": true,
-            "hasDefault": false
-          },
-          {
             "name": "team_id",
             "type": "bigint",
             "isPrimaryKey": false,
@@ -25663,7 +25646,7 @@
       }
     ]
   },
-  "hash": "b45b83360ea74ae87e575ac84dafc57446fbc6990db80b9d32cec98e09e7532b",
+  "hash": "4d3883141a0c781595a6ee04fe738dcad6622b77c529a2a1e43c28bb9a83468b",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T05:35:19.809Z"
+  "updatedAt": "2026-12-24T05:44:58.308Z"
 }

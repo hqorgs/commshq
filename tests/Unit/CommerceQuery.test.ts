@@ -181,9 +181,11 @@ describe('the page agrees with the server', () => {
     }
     // automationRunner reads buyers to enroll in a purchase automation.
     // contacts hands over and erases one person's events when they ask.
-    expect(readers.sort()).toEqual(['app/Actions/Api/V1/Commerce/ListStoresAction.ts', 'app/Jobs/ProcessWebhookEvent.ts', 'app/Support/automationRunner.ts', 'app/Support/commerceAttribution.ts', 'app/Support/contacts.ts', 'app/Support/workspaceAnalytics.ts'])
+    // segments asks whether a contact has ordered.
+    expect(readers.sort()).toEqual(['app/Actions/Api/V1/Commerce/ListStoresAction.ts', 'app/Jobs/ProcessWebhookEvent.ts', 'app/Support/automationRunner.ts', 'app/Support/commerceAttribution.ts', 'app/Support/contacts.ts', 'app/Support/segments.ts', 'app/Support/workspaceAnalytics.ts'])
     expect(NOT_USED_YET).toContain('credited to the last email they were sent')
     expect(NOT_USED_YET).toContain('A Shopify cart left for an hour without an order counts as abandoned')
+    expect(NOT_USED_YET).toContain('Segments can ask whether a contact has ordered')
     expect(NOT_USED_YET).toContain('Products are not read')
     expect(await source('resources/components/CommsHQ/CommerceWorkspace.stx')).toContain('{{ notUsedYet }}')
   })

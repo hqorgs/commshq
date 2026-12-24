@@ -2585,9 +2585,9 @@ declare module '@stacksjs/database' {
       name: string
       description: string
       match_type: "all" | "any"
-      estimated_count: number
-      refreshed_at: string
       team_id: number
+      estimated_count: number
+      refreshed_at: string | null
     }
     sender_domain_keys: {
       // columns
