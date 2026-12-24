@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 /**
  * The two keys an app connected with `buddy hq:connect commshq` holds.
@@ -34,12 +34,6 @@ export function hashAppKey(key: string): string {
 /** The start of a key, to tell keys apart in a list without showing one. */
 export function appKeyHint(key: string): string {
   return `${key.slice(0, 14)}...`
-}
-
-export function sameHash(a: string, b: string): boolean {
-  const left = Buffer.from(a)
-  const right = Buffer.from(b)
-  return left.length === right.length && timingSafeEqual(left, right)
 }
 
 /** The key in an `Authorization: Bearer` header, or null. */
