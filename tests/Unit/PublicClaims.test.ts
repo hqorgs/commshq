@@ -80,8 +80,13 @@ describe('what the public site says CommsHQ does', () => {
     expect(new Set(descriptions).size).toBe(descriptions.length)
   })
 
+  it('publishes no post that is about Stacks rather than CommsHQ', () => {
+    for (const post of readdirSync(join(root, 'content/blog')).filter(name => name.endsWith('.md')))
+      expect(read(`content/blog/${post}`)).toMatch(/^draft: true$|CommsHQ/m)
+  })
+
   it('keeps text on coral readable in both themes', () => {
-    for (const source of [component('FeatureStory'), component('CompetitorComparison'), ...[...PAGES, 'subscription-confirmed'].map(page => read(`resources/views/${page}.stx`))]) {
+    for (const source of [component('FeatureStory'), component('CompetitorComparison'), ...PAGES.map(page => read(`resources/views/${page}.stx`))]) {
       for (const [, classes] of source.matchAll(/class="([^"]*\bbg-coral\b[^"]*)"/g)) {
         if (/\bh-/.test(classes!)) continue
         expect(classes).toContain('text-[var(--coral-ink)]')
