@@ -13,7 +13,7 @@ import { appendConsentOnce, consentIdempotencyKey, findActiveSuppression } from 
 import { normalizePhone } from '../../Support/deliveryPolicy'
 import { consentAllows } from '../../Support/emailDelivery'
 import { originAllowed, parseFormSettings, wantsHtml } from '../../Support/formSettings'
-import { escapeHtml, jsonResponse, pageResponse } from '../../Support/publicResponse'
+import { escapeHtml, jsonResponse, pageResponse, refusal } from '../../Support/publicResponse'
 import { sqlRun } from '../../Support/sqlRun'
 import { contactAddress, hasLeft, personMayLift, sendConfirmation } from '../../Support/subscription'
 
@@ -60,18 +60,18 @@ export default new Action({
   async handle(request: RequestInstance) {
     const formKey = String(request.getParam('form') || '')
     const form = await FormDefinition.where('uuid', formKey).where('status', 'active').first()
-    if (!form) return jsonResponse({ error: 'Form not found' }, 404)
+    // A plain <form> post, with no script to read JSON, gets a page back.
+    const html = wantsHtml(request.headers.get('accept'))
+    if (!form) return refusal(html, 'Form not found', 404, 'This form is closed')
 
     // The router answers CORS itself, for any origin, so a browser can always
     // call this; which sites a form accepts signups from is decided here.
     const settings = parseFormSettings(form.schemaDocument)
-    if (!originAllowed(settings, request.headers.get('origin'))) return jsonResponse({ error: 'This form does not accept signups from this site' }, 403)
-    // A plain <form> post, with no script to read JSON, gets a page back.
-    const html = wantsHtml(request.headers.get('accept'))
+    if (!originAllowed(settings, request.headers.get('origin'))) return refusal(html, 'This form does not accept signups from this site', 403)
 
     const ip = clientAddress(request as unknown as Request) ?? ''
     const rateKey = `form:${form.id}:${createHash('sha256').update(ip || 'unknown').digest('hex')}`
-    if (await RateLimiter.isRateLimited(rateKey)) return jsonResponse({ error: 'Please wait before trying again' }, 429)
+    if (await RateLimiter.isRateLimited(rateKey)) return refusal(html, 'Please wait before trying again', 429, 'Too many tries')
     await RateLimiter.recordFailedAttempt(rateKey)
 
     const email = String(request.get('email') || '').trim().toLowerCase()

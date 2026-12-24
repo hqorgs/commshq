@@ -23,6 +23,11 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
+/** A refusal, in the shape whoever asked can read: a page for a person, JSON for a script. */
+export function refusal(html: boolean, error: string, status: number, title = 'That did not work'): Response {
+  return html ? pageResponse(title, `<p>${escapeHtml(error)}.</p>`, status) : jsonResponse({ error }, status)
+}
+
 /**
  * A small, self-contained page: a heading, a line of text, and optionally a
  * form with one button. `body` is trusted markup; callers escape anything
