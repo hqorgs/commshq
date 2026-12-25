@@ -1,10 +1,20 @@
 <script server>
+import { themeHead, themeStyleTag } from '../../../../app/Support/webTheme'
+
 definePageMeta({ middleware: ['auth'] })
+// The Rex theme (#54), pushed into the dashboard layout's head below. Its
+// useHead goes before any other on the page (stx#2364).
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : null))
+const THEME_STYLE = themeStyleTag(typeof cookies !== 'undefined' ? cookies : null)
 </script>
 
 @extends('dashboard')
 
 @section('title', 'CommsHQ - Automations')
+
+@push('head')
+{!! THEME_STYLE !!}
+@endpush
 
 @section('content')
 <AutomationBuilder />

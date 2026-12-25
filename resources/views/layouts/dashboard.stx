@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f7f1ea">
+    {{-- No fixed theme-color here: each page sets the light and dark pair of
+         the Rex theme the visitor picked (app/Support/webTheme.ts, #54). --}}
     {{-- The dashboard is signed-in surface: there is nothing here for a
          crawler, and a page it indexed would be a sign-in redirect. --}}
     <meta name="robots" content="noindex, nofollow">
