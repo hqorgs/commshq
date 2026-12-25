@@ -119,6 +119,8 @@ const PREFLIGHT_RULES: string[] = [
   `html{background:var(--paper);scroll-behavior:smooth}`,
   `body{margin:0;background:var(--paper);color:var(--ink);font-family:${SANS}}`,
   `h1,h2,h3{font-family:${SERIF}}`,
+  // The theme picker's chosen card (#54): the card the cookie names, ringed in the accent.
+  `.theme-card.is-on{border-color:var(--coral);box-shadow:0 0 0 1px var(--coral)}`,
   // Keep copy at full contrast even when scrolling stops mid-animation.
   `@keyframes reveal{from{transform:translateY(18px)}to{transform:translateY(0)}}`,
   `@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`,
