@@ -1,5 +1,5 @@
 import type { MeterReading } from '@stacksjs/hq/service'
-import type { AppStore, ConnectedApp, SenderDomainRow, SignupFormRow, StoredSend } from './apps'
+import type { AppStore, ConnectedApp, SenderDomainRow, SignupFormRow, StoredSend, SuppressedRecipient } from './apps'
 import { isUniqueViolation } from '@stacksjs/orm'
 import { countContacts, ensureOpenMeters, releaseMeter, reserveMeter } from '../Support/usagePeriods'
 import { seal, unseal } from './sealed'
@@ -257,11 +257,12 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
     async suppressed(teamId, recipients) {
       if (recipients.length === 0)
         return []
+      // Newest first, so an address suppressed twice answers with its latest reason.
       const rows = await query(
-        `SELECT recipient FROM communication_suppressions WHERE team_id = ? AND channel = ? AND lifted_at IS NULL AND recipient IN (${marks(recipients.length)})`,
+        `SELECT recipient, reason FROM communication_suppressions WHERE team_id = ? AND channel = ? AND lifted_at IS NULL AND recipient IN (${marks(recipients.length)}) ORDER BY suppressed_at DESC`,
         [teamId, 'email', ...recipients],
       )
-      return rows.map(row => String(row.recipient).toLowerCase())
+      return rows.map(row => ({ address: String(row.recipient).toLowerCase(), reason: String(row.reason) }))
     },
 
     async findSend(appId, idempotencyKey) {
@@ -280,13 +281,33 @@ export function createSqlAppStore(options: SqlStoreOptions): AppStore {
           return []
         }
       }
+      // Older sends stored plain addresses; newer ones keep the reason too.
+      const suppressedList = (value: unknown): SuppressedRecipient[] => {
+        try {
+          const parsed = typeof value === 'string' ? JSON.parse(value) : value
+          if (!Array.isArray(parsed))
+            return []
+          return parsed.flatMap((entry: unknown): SuppressedRecipient[] => {
+            if (typeof entry === 'string')
+              return [{ address: entry }]
+            if (entry && typeof entry === 'object' && typeof (entry as SuppressedRecipient).address === 'string') {
+              const { address, reason } = entry as SuppressedRecipient
+              return [typeof reason === 'string' && reason ? { address, reason } : { address }]
+            }
+            return []
+          })
+        }
+        catch {
+          return []
+        }
+      }
       return {
         id: String(row.uuid),
         from: String(row.from_address),
         authenticated: row.authenticated === 'domain' ? 'domain' : 'fallback',
         status: row.status === 'sent' || row.status === 'sending' ? row.status : 'failed',
         accepted: list(row.recipients),
-        suppressed: list(row.suppressed),
+        suppressed: suppressedList(row.suppressed),
       } satisfies StoredSend
     },
 

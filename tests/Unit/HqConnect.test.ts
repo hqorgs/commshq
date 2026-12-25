@@ -485,11 +485,25 @@ describe('sending', () => {
     const s = setup({ suppressed: { 10: ['gone@example.com'] } })
     const { app } = await s.connect()
     const mixed = await sendForApp(app, { ...MESSAGE, to: ['reader@example.com', 'gone@example.com'] }, s.sendDeps)
-    expect(mixed).toMatchObject({ ok: true, data: { accepted: ['reader@example.com'], suppressed: ['gone@example.com'] } })
+    expect(mixed).toMatchObject({ ok: true, data: { accepted: ['reader@example.com'], suppressed: [{ address: 'gone@example.com', reason: 'bounce' }] } })
     expect(s.sent[0]!.to).toEqual(['reader@example.com'])
     expect(s.meters[10]!.emails!.used).toBe(1)
 
     expect(await sendForApp(app, { ...MESSAGE, to: 'gone@example.com' }, s.sendDeps)).toMatchObject({ ok: false, status: 422 })
+    expect(s.sent).toHaveLength(1)
+  })
+
+  test('each suppressed recipient says why, on the 200 and on the all-suppressed 422 (#40)', async () => {
+    const s = setup({ suppressed: { 10: [{ address: 'bounced@example.com', reason: 'bounce' }, { address: 'angry@example.com', reason: 'complaint' }] } })
+    const { app } = await s.connect()
+    const both = [{ address: 'bounced@example.com', reason: 'bounce' }, { address: 'angry@example.com', reason: 'complaint' }]
+
+    const some = await sendForApp(app, { ...MESSAGE, to: ['reader@example.com', 'bounced@example.com', 'angry@example.com'] }, s.sendDeps)
+    expect(some).toMatchObject({ ok: true, status: 202, data: { accepted: ['reader@example.com'] } })
+    expect((some as { data: { suppressed: unknown } }).data.suppressed).toEqual(both)
+
+    const none = await sendForApp(app, { ...MESSAGE, to: ['bounced@example.com', 'angry@example.com'] }, s.sendDeps)
+    expect(none).toEqual({ ok: false, status: 422, error: 'Every recipient in to is suppressed: they bounced, complained or unsubscribed', suppressed: both })
     expect(s.sent).toHaveLength(1)
   })
 

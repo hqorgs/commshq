@@ -1,5 +1,5 @@
 import type { SendingCounts } from '../../app/Hq/standing'
-import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow } from '../../app/Hq/apps'
+import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow, SuppressedRecipient } from '../../app/Hq/apps'
 
 /**
  * An `AppStore` held in memory, for the tests of app/Hq. It keeps what the
@@ -9,7 +9,8 @@ import type { AppStore, ConnectedApp, SenderDomainRow, SendRecord, SignupFormRow
 export function memoryAppStore(options: {
   teams?: Record<number, { teamId: number, role: string }>
   meters?: Record<number, { emails?: { used: number, limit: number | null }, contacts?: { used: number, limit: number | null } }>
-  suppressed?: Record<number, string[]>
+  /** Per team, the addresses it must not write to; a bare address is a bounce. */
+  suppressed?: Record<number, Array<string | SuppressedRecipient>>
   audiences?: Record<number, string[]>
   /** What the workspace is taken to have sent already, on top of what a test sends. */
   counts?: Partial<SendingCounts>
@@ -121,8 +122,8 @@ export function memoryAppStore(options: {
         m.used = Math.max(0, m.used - quantity)
     },
     async suppressed(teamId, recipients) {
-      const list = options.suppressed?.[teamId] ?? []
-      return recipients.filter(address => list.includes(address))
+      const list = (options.suppressed?.[teamId] ?? []).map(entry => typeof entry === 'string' ? { address: entry, reason: 'bounce' } : entry)
+      return list.filter(entry => recipients.includes(entry.address))
     },
     async findSend(appId, idempotencyKey) {
       const found = sends.find(s => s.appId === appId && s.idempotencyKey === idempotencyKey)

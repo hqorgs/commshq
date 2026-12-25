@@ -152,10 +152,10 @@ describe('the SQL store', () => {
     const w = world()
     const { app } = await w.connect()
     const first = await sendForApp(app, { to: ['reader@example.com', 'gone@example.com'], subject: 'Hi', text: 'x', idempotencyKey: 'receipt:1' }, w.sendDeps)
-    expect(first).toMatchObject({ ok: true, data: { accepted: ['reader@example.com'], suppressed: ['gone@example.com'] } })
+    expect(first).toMatchObject({ ok: true, data: { accepted: ['reader@example.com'], suppressed: [{ address: 'gone@example.com', reason: 'bounce' }] } })
 
     const again = await sendForApp(app, { to: 'reader@example.com', subject: 'Hi', text: 'x', idempotencyKey: 'receipt:1' }, w.sendDeps)
-    expect(again).toMatchObject({ ok: true, status: 200, replayed: true, data: { accepted: ['reader@example.com'], suppressed: ['gone@example.com'] } })
+    expect(again).toMatchObject({ ok: true, status: 200, replayed: true, data: { accepted: ['reader@example.com'], suppressed: [{ address: 'gone@example.com', reason: 'bounce' }] } })
     expect(w.sent).toHaveLength(1)
     expect(w.db.query('SELECT count(*) AS n FROM app_sends').get()).toEqual({ n: 1 })
   })

@@ -92,8 +92,8 @@ export interface AppStore {
   /** Give back what was reserved for mail that was never sent. */
   release: (teamId: number, meter: 'emails', quantity: number) => Promise<void>
 
-  /** Which of these addresses the team must not write to. */
-  suppressed: (teamId: number, recipients: string[]) => Promise<string[]>
+  /** Which of these addresses the team must not write to, and why. */
+  suppressed: (teamId: number, recipients: string[]) => Promise<SuppressedRecipient[]>
 
   /** A send already made under this key, if there was one. */
   /** What the app and its workspace have sent lately, and whether the app is paused. */
@@ -339,6 +339,17 @@ export async function verifySendingDomain(app: ConnectedApp, requested: unknown,
 
 // --- Sending ---
 
+/**
+ * A recipient left out of a send, with `communication_suppressions.reason`
+ * (`bounce`, `complaint`, `unsubscribe`, ...), so the app's mail driver can
+ * record the right kind of suppression (hqorgs/commshq#40). Sends stored
+ * before the reason was kept have none.
+ */
+export interface SuppressedRecipient {
+  address: string
+  reason?: string
+}
+
 export interface SendRecord {
   id: string
   from: string
@@ -346,7 +357,7 @@ export interface SendRecord {
   authenticated: 'domain' | 'fallback'
   status: 'sent' | 'failed'
   accepted: string[]
-  suppressed: string[]
+  suppressed: SuppressedRecipient[]
 }
 
 export interface SendClaim {
@@ -355,7 +366,7 @@ export interface SendClaim {
   from: string
   authenticated: SendRecord['authenticated']
   recipients: string[]
-  suppressed: string[]
+  suppressed: SuppressedRecipient[]
   subject: string
 }
 
@@ -396,7 +407,7 @@ export interface SendDeps {
 
 export type SendResult
   = | { ok: true, status: 200 | 202, data: SendRecord, replayed?: boolean }
-    | { ok: false, status: number, error: string }
+    | { ok: false, status: number, error: string, suppressed?: SuppressedRecipient[] }
 
 const MAX_RECIPIENTS = 50
 const MAX_SUBJECT = 998
@@ -495,13 +506,24 @@ export async function sendForApp(app: ConnectedApp, body: unknown, deps: SendDep
       return { ok: true, status: 200, data: { ...earlier, status: 'sent' }, replayed: true }
   }
 
-  const blocked = new Set(await store.suppressed(app.teamId, everyone))
+  const blocked = new Map<string, string | undefined>()
+  for (const entry of await store.suppressed(app.teamId, everyone)) {
+    if (!blocked.has(entry.address))
+      blocked.set(entry.address, entry.reason)
+  }
   const keep = (list: string[]): string[] => list.filter(address => !blocked.has(address))
   const accepted = { to: keep(to.list), cc: keep(cc.list), bcc: keep(bcc.list) }
   const acceptedAll = [...new Set([...accepted.to, ...accepted.cc, ...accepted.bcc])]
-  const suppressed = everyone.filter(address => blocked.has(address))
+  const suppressed: SuppressedRecipient[] = everyone
+    .filter(address => blocked.has(address))
+    .map((address) => {
+      const reason = blocked.get(address)
+      return reason ? { address, reason } : { address }
+    })
+  // The list rides along on the refusal too, so the app learns who and why
+  // when nobody was left to write to.
   if (accepted.to.length === 0)
-    return { ok: false, status: 422, error: 'Every recipient in to is suppressed: they bounced, complained or unsubscribed' }
+    return { ok: false, status: 422, error: 'Every recipient in to is suppressed: they bounced, complained or unsubscribed', suppressed }
 
   // Who it is from.
   const asked = (input.from && typeof input.from === 'object' ? input.from : { address: input.from }) as { name?: unknown, address?: unknown }
