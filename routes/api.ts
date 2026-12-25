@@ -128,6 +128,11 @@ route.post('/v1/billing/portal', 'Actions/Api/V1/Billing/OpenBillingPortalAction
 // against the endpoint's secret, is what authenticates the caller.
 // CommsHQ's own Twilio account: replies to its number, and what became of each
 // text. Named ahead of the pattern below, whose endpoints belong to workspaces.
+// The Rex theme picker on Settings (hqorgs/commshq#54). A plain form POST that
+// sets a display cookie, so no session and no CSRF token; the action checks
+// the origin instead.
+route.post('/theme-forms/save', 'Actions/Account/SaveThemeAction').skipCsrf().rateLimit(30, 'minute')
+
 route.post('/webhooks/twilio/inbound', 'Actions/Webhooks/TwilioInboundAction').skipCsrf().rateLimit(600, 'minute')
 route.post('/webhooks/twilio/status', 'Actions/Webhooks/TwilioStatusAction').skipCsrf().rateLimit(3000, 'minute')
 
