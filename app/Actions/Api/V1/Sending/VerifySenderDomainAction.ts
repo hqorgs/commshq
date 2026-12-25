@@ -6,6 +6,7 @@ import { lookupTxt, sqlAppStore } from '../../../../Hq/service'
 import AuditEvent from '../../../../Models/AuditEvent'
 import { activeTeam } from '../../../../Support/activeTeam'
 import { canManageSending } from '../../../../Support/senderDomains'
+import { checkInput } from '../../../../Support/actionInput'
 
 async function audit(teamId: number, userId: number, action: string, subjectType: string, subjectId: number, metadata: Record<string, unknown>): Promise<void> {
   await AuditEvent.forceCreate({ team_id: teamId, user_id: userId, action, subjectType, subjectId: String(subjectId), metadata: JSON.stringify(metadata), occurredAt: new Date().toISOString() })
@@ -36,8 +37,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canManageSending(membership?.role)) return response.json({ error: 'Sending setup requires an admin or owner role' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'Domain id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Domain id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
 
     const stored = await sqlAppStore.findDomainById(id)
     if (!stored || stored.teamId !== teamId) return response.json({ error: 'Domain not found' }, 404)
