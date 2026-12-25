@@ -5,6 +5,7 @@ import AiGeneration from '../../../Models/AiGeneration'
 import AuditEvent from '../../../Models/AuditEvent'
 import { canGenerateAi } from '../../../Support/aiGenerationPolicy'
 import { activeTeam } from '../../../Support/activeTeam'
+import { checkInput } from '../../../Support/actionInput'
 
 export default new Action({
   name: 'Decide AI Draft',
@@ -18,8 +19,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canGenerateAi(membership?.role)) return response.json({ error: 'AI review is not open to viewers' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'AI generation id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'AI generation id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
     const decision = String(request.get('decision') || '').toLowerCase() as 'approved' | 'rejected'
     if (!['approved', 'rejected'].includes(decision)) return response.json({ error: 'Decision must be approved or rejected' }, 422)
 

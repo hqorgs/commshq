@@ -9,6 +9,7 @@ import { canonicalGraph, graphChecksum, readRunnableGraph, TRIGGER_TYPES, trigge
 import { enrollContacts, latestVersion, qualifyingContacts, verifiedSender } from '../../../../Support/automationRunner'
 import { marketingSender, NEEDS_MAILING_ADDRESS } from '../../../../Support/marketingMail'
 import { canEditWorkspace } from '../../../../Support/workspaceSettings'
+import { checkInput } from '../../../../Support/actionInput'
 
 /**
  * Turn an automation on: freeze its steps as a version, and mark it active.
@@ -43,8 +44,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canEditWorkspace(membership?.role)) return response.json({ error: 'Turning an automation on requires an admin or owner role' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'Automation id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Automation id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
 
     const automation = await db.selectFrom('automations' as any)
       .select(['id', 'name', 'status', 'trigger', 'graph'] as any)

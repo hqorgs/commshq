@@ -6,6 +6,7 @@ import AuditEvent from '../../../../Models/AuditEvent'
 import WebhookEndpoint from '../../../../Models/WebhookEndpoint'
 import { activeTeam } from '../../../../Support/activeTeam'
 import { canManageCommerce, normalizeStoreSecret, STORE_PROVIDERS, STORE_STATUS_ENDPOINT, storeEndpoint } from '../../../../Support/commerceStores'
+import { checkInput } from '../../../../Support/actionInput'
 
 /**
  * Pause or resume a store, or replace its signing secret.
@@ -30,8 +31,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canManageCommerce(membership?.role)) return response.json({ error: 'Changing a store requires an admin or owner role' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'Store id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Store id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
 
     const rawStatus = request.get('status')
     const rawSecret = request.get('secret')
