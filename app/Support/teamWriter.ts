@@ -2,6 +2,7 @@ import type { RequestInstance } from '@stacksjs/types'
 import { response } from '@stacksjs/router'
 import AuditEvent from '../Models/AuditEvent'
 import { activeTeam } from './activeTeam'
+import { toPositiveId } from '../Validators/PositiveId'
 
 export interface TeamWriter {
   teamId: number
@@ -39,6 +40,5 @@ export async function teamWriter(request: RequestInstance): Promise<TeamWriter |
 
 /** The positive integer in a path segment, or null. */
 export function pathId(request: RequestInstance, name = 'id'): number | null {
-  const id = Number(request.getParam(name))
-  return Number.isSafeInteger(id) && id > 0 ? id : null
+  return toPositiveId(request.getParam(name))
 }
