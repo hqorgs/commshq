@@ -6,6 +6,7 @@ import { isUniqueViolation } from '@stacksjs/orm'
 import AuditEvent from '../../../../Models/AuditEvent'
 import { activeTeam } from '../../../../Support/activeTeam'
 import { canRecordEarnings, EARNING_CURRENCY, readSponsorPayment, sponsorPaymentSource } from '../../../../Support/earnings'
+import { checkInput } from '../../../../Support/actionInput'
 
 const COLUMNS = ['id', 'team_id', 'source_type', 'source_id', 'gross_amount', 'fee_amount', 'net_amount', 'currency', 'occurred_at', 'created_at'] as const
 
@@ -48,8 +49,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canRecordEarnings(membership?.role)) return response.json({ error: 'Recording earnings requires an admin or owner role' }, 403)
 
-    const sponsorId = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(sponsorId) || sponsorId < 1) return response.json({ error: 'Sponsor id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Sponsor id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const sponsorId = path.value.id
 
     const sponsor = await db.selectFrom('sponsors' as any)
       .select(['id', 'name'] as any)

@@ -5,6 +5,7 @@ import AuditEvent from '../../../../Models/AuditEvent'
 import ReputationAlert from '../../../../Models/ReputationAlert'
 import { canTriageReputation } from '../../../../Support/reputationPolicy'
 import { activeTeam } from '../../../../Support/activeTeam'
+import { checkInput } from '../../../../Support/actionInput'
 
 const DECISIONS: readonly string[] = ['acknowledged', 'resolved']
 
@@ -20,8 +21,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canTriageReputation(membership?.role)) return response.json({ error: 'Alert triage requires a workspace member role' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'Alert id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Alert id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
 
     const decision = String(request.get('decision') || '').toLowerCase() as 'acknowledged' | 'resolved'
     if (!DECISIONS.includes(decision)) return response.json({ error: 'decision must be acknowledged or resolved' }, 422)

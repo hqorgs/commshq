@@ -6,6 +6,7 @@ import { isUniqueViolation } from '@stacksjs/orm'
 import AuditEvent from '../../../../Models/AuditEvent'
 import { activeTeam } from '../../../../Support/activeTeam'
 import { canRecordEarnings, reversalAmounts, reversalSource, reversedIdOf } from '../../../../Support/earnings'
+import { checkInput } from '../../../../Support/actionInput'
 
 const COLUMNS = ['id', 'team_id', 'source_type', 'source_id', 'gross_amount', 'fee_amount', 'net_amount', 'currency', 'occurred_at', 'created_at'] as const
 
@@ -46,8 +47,9 @@ export default new Action({
     if (!teamId || !user) return response.json({ error: 'Active team required' }, 403)
     if (!canRecordEarnings(membership?.role)) return response.json({ error: 'Reversing earnings requires an admin or owner role' }, 403)
 
-    const id = Number(request.getParam('id'))
-    if (!Number.isSafeInteger(id) || id < 1) return response.json({ error: 'Earning id must be a positive integer' }, 422)
+    const path = await checkInput<{ id: number }>({ id: request.getParam('id') }, { id: { validator: 'PositiveId', message: 'Earning id must be a positive integer' } })
+    if (!path.ok) return response.json({ error: path.message }, 422)
+    const id = path.value.id
 
     const entry = await db.selectFrom('earnings' as any)
       .select(COLUMNS as any)
