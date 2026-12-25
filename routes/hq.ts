@@ -16,6 +16,12 @@
  * `buddy hq:connect commshq` drives the connect and the sending domain. The
  * framework's `commshq` mail driver calls `/api/v1/send`. None of the keyed
  * routes reads a session: the key is the caller, and it is one app's.
+ *
+ * A send leaves out recipients the workspace must not write to, and answers
+ * them as `suppressed: [{ address, reason }]`, with the reason from
+ * `communication_suppressions` (`bounce`, `complaint`, `unsubscribe`, ...).
+ * When nobody in `to` is left, the 422 carries the same list beside `error`
+ * (hqorgs/commshq#40).
  */
 
 import { route } from '@stacksjs/router'

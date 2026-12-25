@@ -28,6 +28,37 @@ Requests need a signed-in user's bearer token and are answered from that user's 
 | `POST` | `/api/v1/ai/generate` | Ask for a draft |
 | `POST` | `/api/v1/reputation-mentions/{id}/triage` | Record what was done about a review |
 
+## Sending from a connected app
+
+A connected app sends one transactional email with `POST /api/v1/send` and its send key as the bearer token. The framework's `commshq` mail driver makes this call for you.
+
+Recipients the workspace must not write to are left out, and the answer lists them with the reason they were suppressed:
+
+```json
+{
+  "id": "6f1c…",
+  "from": "Acme <noreply@acme.com>",
+  "authenticated": "domain",
+  "status": "sent",
+  "accepted": ["reader@example.com"],
+  "suppressed": [
+    { "address": "bounced@example.com", "reason": "bounce" },
+    { "address": "angry@example.com", "reason": "complaint" }
+  ]
+}
+```
+
+`reason` is one of `bounce`, `complaint`, `unsubscribe`, `carrier`, `manual` or `legal`. When every address in `to` is suppressed, nothing is sent and the answer is `422` with the same list:
+
+```json
+{
+  "error": "Every recipient in to is suppressed: they bounced, complained or unsubscribed",
+  "suppressed": [{ "address": "bounced@example.com", "reason": "bounce" }]
+}
+```
+
+Sends replayed with an idempotency key from before reasons were kept list addresses without a `reason`.
+
 ## Everything else
 
 Many records have generated list and detail endpoints as well. The specification for the version you are running comes from:

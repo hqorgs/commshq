@@ -25,6 +25,9 @@ export default new Action({
     if (app instanceof Response)
       return app
     const result = await sendForApp(app, jsonObject(request), { store: sqlAppStore, transport, fallbackAddress, canSign: canSignOutbound, recipientAllowed, notifyPaused })
-    return result.ok ? json(result.data, result.status) : json({ error: result.error }, result.status)
+    if (result.ok)
+      return json(result.data, result.status)
+    // The all-suppressed 422 names who and why (hqorgs/commshq#40).
+    return json(result.suppressed ? { error: result.error, suppressed: result.suppressed } : { error: result.error }, result.status)
   },
 })
