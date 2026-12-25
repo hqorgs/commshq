@@ -200,5 +200,9 @@ onMount(() => {
       <span aria-hidden="true" class="shrink-0 mt-0.5 h-5 w-5 text-fg-muted i-hugeicons-information-circle"></span>
       <span>Consent rules, quiet hours and the timezone are the same for every workspace and are not set here. People and roles are on the Team page, and sending domains on the Domains page.</span>
     </p>
+
+    {{-- Server-rendered sections the page passes in, such as the theme
+         picker (#54). They sit inside this <main> rather than after it. --}}
+    <slot />
   </div>
 </main>

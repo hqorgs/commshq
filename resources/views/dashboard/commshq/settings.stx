@@ -1,11 +1,67 @@
 <script server>
+import { resolveThemeIds, themeCards, themeHead, themeName, themeStyleTag } from '../../../../app/Support/webTheme'
+
 definePageMeta({ middleware: ['auth'] })
+// The Rex theme (#54), pushed into the dashboard layout's head below. Its
+// useHead goes before any other on the page (stx#2364).
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : null))
+const THEME_STYLE = themeStyleTag(typeof cookies !== 'undefined' ? cookies : null)
+// The picker below: the theme in force for each scheme, and its cards.
+const THEME_IDS = resolveThemeIds(typeof cookies !== 'undefined' ? cookies : null)
+const LIGHT_THEME_CARDS = themeCards('light', THEME_IDS.light)
+const DARK_THEME_CARDS = themeCards('dark', THEME_IDS.dark)
+const THEME_SUMMARY = `${themeName('light', THEME_IDS.light)} and ${themeName('dark', THEME_IDS.dark)}`
 </script>
 
 @extends('dashboard')
 
 @section('title', 'CommsHQ - Settings')
 
+@push('head')
+{!! THEME_STYLE !!}
+@endpush
+
 @section('content')
-<SettingsWorkspace />
+<SettingsWorkspace>
+    {{-- The Rex theme catalog (#54). Each card is a submit button in a plain
+         form, so choosing one works without client script and survives a
+         router swap. Light or dark mode still decides which of the two
+         themes is showing. --}}
+    <section id="appearance" class="mt-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="appearance-title">
+      <h2 id="appearance-title" class="font-bold">Appearance</h2>
+      <p class="mt-1 text-fg-muted text-sm">Pick a light and a dark theme for the dashboard. Light or dark mode decides which one shows, and your choice is kept in this browser. Now: {{ THEME_SUMMARY }}.</p>
+      <h3 class="mb-2 mt-5 font-bold text-[11px] text-fg-muted tracking-[0.12em] uppercase">Light themes</h3>
+      <form method="POST" action="/api/theme-forms/save" class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(140px,1fr))]">
+        <input type="hidden" name="scheme" value="light">
+        @foreach (LIGHT_THEME_CARDS as card)
+            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
+              <span aria-hidden="true" class="flex flex-col justify-between p-2 h-14 bg-[var(--sw-bg)] rounded-[6px] shadow-[inset_0_0_0_1px_rgba(127,127,127,0.18)]">
+                <span class="block h-1 w-3/5 bg-[var(--sw-ink)] rounded-full opacity-80"></span>
+                <span class="flex gap-1"><span class="block h-2.5 w-2.5 bg-[var(--sw-accent)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-a)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-b)] rounded-full"></span></span>
+              </span>
+              <span class="font-bold leading-tight text-sm">{{ card.name }}</span>
+              @if (card.isDefault)
+                <span class="self-start px-2 py-px font-bold text-[11px] text-accent bg-[color-mix(in_srgb,var(--coral)_14%,transparent)] rounded-pill">Default</span>
+              @endif
+            </button>
+        @endforeach
+      </form>
+      <h3 class="mb-2 mt-5 font-bold text-[11px] text-fg-muted tracking-[0.12em] uppercase">Dark themes</h3>
+      <form method="POST" action="/api/theme-forms/save" class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(140px,1fr))]">
+        <input type="hidden" name="scheme" value="dark">
+        @foreach (DARK_THEME_CARDS as card)
+            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
+              <span aria-hidden="true" class="flex flex-col justify-between p-2 h-14 bg-[var(--sw-bg)] rounded-[6px] shadow-[inset_0_0_0_1px_rgba(127,127,127,0.18)]">
+                <span class="block h-1 w-3/5 bg-[var(--sw-ink)] rounded-full opacity-80"></span>
+                <span class="flex gap-1"><span class="block h-2.5 w-2.5 bg-[var(--sw-accent)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-a)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-b)] rounded-full"></span></span>
+              </span>
+              <span class="font-bold leading-tight text-sm">{{ card.name }}</span>
+              @if (card.isDefault)
+                <span class="self-start px-2 py-px font-bold text-[11px] text-accent bg-[color-mix(in_srgb,var(--coral)_14%,transparent)] rounded-pill">Default</span>
+              @endif
+            </button>
+        @endforeach
+      </form>
+    </section>
+</SettingsWorkspace>
 @endsection

@@ -105,7 +105,8 @@ describe('interface contracts', () => {
     // `integrations` after them, storing credentials through its own actions.
     for (const [page, component] of [['domains', 'DomainsWorkspace'], ['senders', 'SendersWorkspace'], ['integrations', 'IntegrationsWorkspace'], ['publications', 'PublicationsWorkspace'], ['teams', 'TeamsWorkspace'], ['onboarding', 'SetupWorkspace'], ['settings', 'SettingsWorkspace'], ['monetization', 'MonetizationWorkspace'], ['analytics', 'AnalyticsWorkspace'], ['sites', 'SitesWorkspace'], ['commerce', 'CommerceWorkspace']] as const) {
       const view = await Bun.file(new URL(`../../resources/views/dashboard/commshq/${page}.stx`, import.meta.url)).text()
-      expect(view).toContain(`<${component} />`)
+      // Settings wraps the server-rendered theme picker (#54), so it may take children.
+      expect(view).toMatch(new RegExp(`<${component}( />|>)`))
       expect(view).not.toContain('<WorkspaceSurface')
     }
 
