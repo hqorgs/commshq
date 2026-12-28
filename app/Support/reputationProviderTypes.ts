@@ -38,10 +38,13 @@ export interface FetchMentionsResult {
   cursor: string | null
 }
 
+/** The values `IntegrationCredential.provider` accepts (its schema.enum). */
+export type CredentialProvider = 'twilio' | 'stripe' | 'shopify' | 'woocommerce' | 'mail' | 'bedrock' | 'yelp' | 'google_business' | 'generic'
+
 export interface ReputationProvider {
   platform: ReputationPlatform
   /** The `IntegrationCredential.provider` value this client reads its secret from. */
-  credentialProvider: string
+  credentialProvider: CredentialProvider
   /** Operator-facing description of what the credential must contain. */
   credentialHint: string
   /** Turn the stored credential into what a request carries. Without it, the credential is that. */

@@ -5,6 +5,7 @@ import CommerceEvent from '../Models/CommerceEvent'
 import WebhookEvent from '../Models/WebhookEvent'
 import { recordPurchase } from '../Support/commerceAttribution'
 import { closeCartForOrder, recordCheckout } from '../Support/commerceCarts'
+import type { StoreProvider } from '../Support/commerceStores'
 import { ensureSuppressed } from '../Support/consentLedger'
 import { normalizePhone } from '../Support/deliveryPolicy'
 import { smsIntent, smsOptIn, smsOptOut } from '../Support/smsConsent'
@@ -52,7 +53,10 @@ export default new Job({
       }
 
       if (['shopify', 'woocommerce'].includes(String(event.provider))) {
-        const connection = await CommerceConnection.where('team_id', input.teamId).where('provider', event.provider).where('status', 'active').first()
+        // The guard above is pinned word for word by tests/Unit/CommerceQuery.test.ts,
+        // so the narrowing to the column's type happens here.
+        const storeProvider = String(event.provider) as StoreProvider
+        const connection = await CommerceConnection.where('team_id', input.teamId).where('provider', storeProvider).where('status', 'active').first()
         if (!connection) throw new Error(`No active ${event.provider} connection for team ${input.teamId}`)
         const type = commerceEventType(event.provider, event.type, payload)
         if (type === 'cart') {

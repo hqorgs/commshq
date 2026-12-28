@@ -11,7 +11,12 @@ import { providerSignatureHeader, verifyHmac, verifyStripeSignature } from '../.
 import { signedUrl, twilioComplianceXml } from '../../Support/twilioCompliance'
 import { woocommerceEventId } from '../../Support/webhookPayload'
 
-const SUPPORTED_PROVIDERS = new Set(['twilio', 'stripe', 'shopify', 'woocommerce', 'mail', 'generic'])
+const SUPPORTED_PROVIDERS = ['twilio', 'stripe', 'shopify', 'woocommerce', 'mail', 'generic'] as const
+type WebhookProvider = typeof SUPPORTED_PROVIDERS[number]
+
+function isWebhookProvider(value: string): value is WebhookProvider {
+  return (SUPPORTED_PROVIDERS as readonly string[]).includes(value)
+}
 
 function eventId(provider: string, headers: Headers, payload: Record<string, any>): string {
   if (provider === 'shopify') return headers.get('x-shopify-webhook-id') || String(payload.id || '')
@@ -61,7 +66,7 @@ export default new Action({
   async handle(request: RequestInstance) {
     const provider = String(request.getParam('provider') || '').toLowerCase()
     const endpointKey = String(request.getParam('endpoint') || '')
-    if (!SUPPORTED_PROVIDERS.has(provider) || !endpointKey)
+    if (!isWebhookProvider(provider) || !endpointKey)
       return response.json({ error: 'Webhook endpoint not found' }, 404)
 
     const endpoint = await WebhookEndpoint.where('uuid', endpointKey).where('provider', provider).first()

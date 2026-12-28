@@ -1,5 +1,6 @@
 import type { UsageQuotaStore } from '@stacksjs/newsletter'
 import { db, sqlDateTime } from '@stacksjs/database'
+import type { MeterKey } from './usagePeriods'
 import UsageMeter from '../Models/UsageMeter'
 
 export function updatedRows(result: unknown): number {
@@ -12,7 +13,7 @@ export function updatedRows(result: unknown): number {
 export function usageMeterStore(input: {
   id: number
   teamId: number
-  meter: string
+  meter: MeterKey
 }): UsageQuotaStore {
   return {
     async read(meter) {
