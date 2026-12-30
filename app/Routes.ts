@@ -25,4 +25,8 @@ export default {
   // The HQ connect contract and the endpoints a connected app's key opens.
   // Its paths are written in full (`/api/...`), so it takes no prefix.
   hq: { path: 'hq', prefix: '' },
+  // Full developer email infrastructure API, HTTP inject, CommsShield, and MCP.
+  infra: { path: 'infra', prefix: '' },
+  // Machine-readable agent discovery (/llms.txt, /skill.md, /openapi.json, /.well-known/*).
+  agentDiscovery: { path: 'agent-discovery', prefix: '' },
 } satisfies RouteRegistry
