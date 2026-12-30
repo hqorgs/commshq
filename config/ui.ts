@@ -39,11 +39,24 @@ export default {
   partialsDir: 'partials',
 
   /*
-   * No `app.head.link`. It carried /component-tokens.css, which declared a
-   * second copy of the palette and, being unlayered, beat the one in
-   * config/css.ts on every page. The file is deleted and its two
-   * extra tokens are folded into that palette (stx-standards rule 3, §11.2).
+   * `app.head.link` carries the icons only. It used to carry
+   * /component-tokens.css, which declared a second copy of the palette and,
+   * being unlayered, beat the one in config/css.ts on every page. The file is
+   * deleted and its two extra tokens are folded into that palette
+   * (stx-standards rule 3, §11.2); keep stylesheets out of this list.
+   *
+   * The icons are cut from resources/desktop/icon.png, the icon the Mac and
+   * mobile apps ship, so the browser tab matches the native app.
    */
+  app: {
+    head: {
+      link: [
+        { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
+    },
+  },
 
   /*
    * stx's client-script DOM guard: 25 rules at script-validation.js:1-127,
