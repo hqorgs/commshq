@@ -25,6 +25,7 @@
           <section>
             <h2 class="m-0 font-bold text-[11px] tracking-[0.18em] uppercase coral">Compare</h2>
             <ul class="m-0 mt-4 p-0 space-y-2 list-none text-sm">
+              <li><StxLink class="hover:text-[var(--ink)] muted" to="/compare/postshiba">vs PostShiba</StxLink></li>
               <li><StxLink class="hover:text-[var(--ink)] muted" to="/compare/mailchimp">vs Mailchimp</StxLink></li>
               <li><StxLink class="hover:text-[var(--ink)] muted" to="/compare/klaviyo">vs Klaviyo</StxLink></li>
               <li><StxLink class="hover:text-[var(--ink)] muted" to="/compare/kit">vs Kit</StxLink></li>

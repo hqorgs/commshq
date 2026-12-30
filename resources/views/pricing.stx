@@ -1,6 +1,6 @@
 @extends('marketing')
 @section('title', 'Pricing | CommsHQ')
-@section('description', 'Clear CommsHQ pricing for creators, publishers, and commerce teams.')
+@section('description', 'Clear CommsHQ pricing and fixed-capacity sending cluster calculator for creators, developers, and commerce teams.')
 <script server>
 import saas from '../../config/saas'
 import { planPoints } from '../data/billing-query'
@@ -15,10 +15,31 @@ const plans = saas.plans.map((plan) => {
   }
 })
 </script>
+<script client>
+const monthlyVolume = state(250000)
+const dedicatedIps = state(1)
+const retentionDays = state(7)
+
+const recommendedCluster = derived(() => {
+  const vol = Number(monthlyVolume())
+  if (vol <= 100000) return { name: 'Nano (100k/mo)', hourly: '450/hr', daily: '6,000/day', price: 19 }
+  if (vol <= 350000) return { name: 'Starter (350k/mo)', hourly: '1,500/hr', daily: '20,000/day', price: 49 }
+  if (vol <= 1500000) return { name: 'Growth (1.5M/mo)', hourly: '6,000/hr', daily: '80,000/day', price: 129 }
+  if (vol <= 5000000) return { name: 'Scale (5M/mo)', hourly: '20,000/hr', daily: '260,000/day', price: 349 }
+  return { name: 'High Volume (10M+/mo)', hourly: '45,000/hr', daily: '600,000/day', price: 699 }
+})
+
+const estimatedTotal = derived(() => {
+  const base = recommendedCluster().price
+  const ipCost = Number(dedicatedIps()) * 25
+  const retCost = Number(retentionDays()) >= 30 ? 39 : Number(retentionDays()) >= 14 ? 19 : 0
+  return base + ipCost + retCost
+})
+</script>
 @section('content')
   <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl"><div class="text-center"><p class="font-bold text-xs tracking-[0.22em] uppercase coral">Clear from day one</p><h1 class="mt-5 mx-auto max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Pricing that grows with the audience you earn.</h1><p class="mt-7 mx-auto max-w-2xl leading-8 text-lg muted">Monthly plans in USD. No CommsHQ fee on ordinary connected-store sales.</p></div>
     <p class="mt-4 text-center text-sm ink">Using Stacks? <a class="link-underline" href="https://hqorgs.com/?commshq=creator#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
-    <nav aria-label="Compare monthly prices" class="grid gap-2 grid-cols-2 mt-8 md:hidden">
+    <nav aria-label="Compare monthly prices" class="grid md:hidden gap-2 grid-cols-2 mt-8">
       @foreach(plans as plan)
         <a href="#plan-{{ plan.name }}" class="flex flex-col p-3 border border-tone rounded-lg panel">
           <span class="text-sm muted">{{ plan.name }}</span>
@@ -26,7 +47,57 @@ const plans = saas.plans.map((plan) => {
         </a>
       @endforeach
     </nav>
-    <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-4 mt-8 md:mt-14">@foreach(plans as plan)<article id="plan-{{ plan.name }}" class="flex flex-col p-7 min-h-[430px] border border-tone rounded-xl scroll-mt-24 panel"><h2 class="m-0 text-2xl ink">{{ plan.name }}</h2><p><span class="font-bold text-4xl ink">{{ plan.price }}</span>@if(plan.price !== 'Custom')<span class="muted"> / month</span>@endif</p><ul class="mt-5 p-0 space-y-3">@foreach(plan.details as detail)<li class="flex gap-2 text-sm ink"><span class="h-4 w-4 coral i-hugeicons-tick-02" aria-hidden="true"></span>{{ detail }}</li>@endforeach</ul><StxLink to="/register" class="inline-flex items-center justify-center mt-auto min-h-11 font-bold border border-tone rounded-md cta-outline ink">Choose {{ plan.name }}</StxLink></article>@endforeach</div><div class="mt-8 p-7 border border-tone rounded-xl panel"><h2 class="m-0 text-2xl ink">No surprise charges</h2><p class="mb-0 mt-3 leading-7 muted">A plan's limits are limits: when one is reached, sending or adding stops until the next month or a larger plan, and nothing extra is billed.</p></div></section>
+    <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-4 mt-8 md:mt-14">@foreach(plans as plan)<article id="plan-{{ plan.name }}" class="flex flex-col p-7 min-h-[430px] border border-tone rounded-xl scroll-mt-24 panel"><h2 class="m-0 text-2xl ink">{{ plan.name }}</h2><p><span class="font-bold text-4xl ink">{{ plan.price }}</span>@if(plan.price !== 'Custom')<span class="muted"> / month</span>@endif</p><ul class="mt-5 p-0 space-y-3">@foreach(plan.details as detail)<li class="flex gap-2 text-sm ink"><span class="h-4 w-4 coral i-hugeicons-tick-02" aria-hidden="true"></span>{{ detail }}</li>@endforeach</ul><StxLink to="/register" class="inline-flex items-center justify-center mt-auto min-h-11 font-bold border border-tone rounded-md cta-outline ink">Choose {{ plan.name }}</StxLink></article>@endforeach</div>
+    <section class="mt-14 p-8 sm:p-10 border border-tone rounded-2xl panel" aria-label="Fixed-capacity cluster calculator">
+      <div class="grid gap-8 items-start lg:grid-cols-[1.1fr_0.9fr]">
+        <div>
+          <p class="m-0 font-bold text-xs tracking-[0.2em] uppercase coral">Fixed-Capacity Cluster Calculator</p>
+          <h2 class="mb-0 mt-3 text-3xl ink">Predictable monthly capacity, with 24-hour boosts on demand.</h2>
+          <p class="mt-3 leading-6 text-sm muted">Rolling 30-day capacity caps prevent runaway retry loops from creating surprise invoices. Need a burst for a launch? Add a 24-hour boost or enable auto-boost.</p>
+          <div class="mt-6 space-y-5">
+            <div>
+              <label for="calc-volume" class="flex justify-between font-semibold text-sm ink">
+                <span>Monthly email volume</span>
+                <span class="coral">{{ Number(monthlyVolume()).toLocaleString() }} emails / mo</span>
+              </label>
+              <input id="calc-volume" type="range" min="50000" max="10000000" step="50000" x-model.number="monthlyVolume" class="mt-2 w-full accent-[var(--coral)]">
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label for="calc-ips" class="block font-semibold text-sm ink">Dedicated sending IPs (\$25/IP)</label>
+                <select id="calc-ips" x-model.number="dedicatedIps" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
+                  <option value="0">0 (Shared high-reputation pool)</option>
+                  <option value="1">1 Dedicated IP</option>
+                  <option value="2">2 Dedicated IPs (Transactional + Marketing)</option>
+                  <option value="4">4 Dedicated IPs (Multi-region)</option>
+                </select>
+              </div>
+              <div>
+                <label for="calc-retention" class="block font-semibold text-sm ink">Outbound .eml archive retention</label>
+                <select id="calc-retention" x-model.number="retentionDays" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
+                  <option value="7">7 days (Included)</option>
+                  <option value="14">14 days (+\$19/mo)</option>
+                  <option value="30">30 days (+\$39/mo)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="p-6 border border-tone rounded-xl paper">
+          <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Recommended cluster</p>
+          <h3 class="mb-0 mt-2 text-2xl ink">{{ recommendedCluster().name }}</h3>
+          <p class="mb-0 mt-4"><span class="font-bold text-5xl ink">\${{ estimatedTotal() }}</span><span class="muted"> / month fixed</span></p>
+          <dl class="mt-5 pt-4 space-y-2 text-sm border-t border-tone">
+            <div class="flex justify-between"><dt class="muted">Hourly sustained rate</dt><dd class="m-0 font-semibold ink">{{ recommendedCluster().hourly }}</dd></div>
+            <div class="flex justify-between"><dt class="muted">Rolling 24h cap</dt><dd class="m-0 font-semibold ink">{{ recommendedCluster().daily }}</dd></div>
+            <div class="flex justify-between"><dt class="muted">Agent inboxes + CommsShield</dt><dd class="m-0 font-semibold ink">Included</dd></div>
+            <div class="flex justify-between"><dt class="muted">Overage charges</dt><dd class="m-0 font-semibold coral">\$0 guaranteed</dd></div>
+          </dl>
+          <StxLink to="/register" class="inline-flex items-center justify-center mt-6 min-h-11 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md">Provision this cluster</StxLink>
+        </div>
+      </div>
+    </section>
+    <div class="mt-8 p-7 border border-tone rounded-xl panel"><h2 class="m-0 text-2xl ink">No surprise charges</h2><p class="mb-0 mt-3 leading-7 muted">A plan's limits are limits: when one is reached, sending or adding stops until the next month or a larger plan, and nothing extra is billed.</p></div></section>
 
 @include('ProductPreview')
 @endsection

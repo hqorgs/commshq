@@ -1,0 +1,32 @@
+@extends('marketing')
+@section('title', 'CommsShield - Invisible Bot & Signup Protection | CommsHQ')
+@section('description', 'Stop disposable emails, residential proxies, and scripted signup farms before they hurt your email reputation, with zero puzzle captchas.')
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-6xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">CommsShield</p>
+    <h1 class="mt-4 max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">Stop bot signups before they ever send a welcome email.</h1>
+    <p class="mt-6 max-w-2xl leading-8 text-lg muted">No traffic-light puzzles. CommsShield pairs invisible adaptive proof-of-work, hosting/proxy ASN scoring, disposable email checks, passkey step-up, and optional zero-upload liveness behind one server-side verify call.</p>
+    <div class="flex flex-wrap gap-3 mt-8">
+      <StxLink to="/register" class="inline-flex items-center px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md">Create a CommsShield site</StxLink>
+      <a href="/compare/postshiba" class="inline-flex items-center px-6 min-h-12 font-semibold text-sm border border-tone rounded-md ink panel">Compare with ShieldShiba</a>
+    </div>
+
+    <div class="grid gap-6 md:grid-cols-3 mt-16">
+      <article class="p-7 border border-tone rounded-xl panel">
+        <span class="h-6 w-6 coral i-hugeicons-shield-02" aria-hidden="true"></span>
+        <h2 class="mb-0 mt-4 text-xl ink">1. Invisible by default</h2>
+        <p class="mb-0 mt-2 leading-6 text-sm muted">Drop in <code class="font-mono text-xs">/shield.js</code>. Real users pass an adaptive SHA-256 challenge silently in under 150ms.</p>
+      </article>
+      <article class="p-7 border border-tone rounded-xl panel">
+        <span class="h-6 w-6 coral i-hugeicons-finger-print" aria-hidden="true"></span>
+        <h2 class="mb-0 mt-4 text-xl ink">2. Passkey or liveness step-up</h2>
+        <p class="mb-0 mt-2 leading-6 text-sm muted">Suspicious traffic or residential proxies can step up with WebAuthn passkeys or zero-upload client-side liveness checks.</p>
+      </article>
+      <article class="p-7 border border-tone rounded-xl panel">
+        <span class="h-6 w-6 coral i-hugeicons-key-01" aria-hidden="true"></span>
+        <h2 class="mb-0 mt-4 text-xl ink">3. Single-use 5-min tokens</h2>
+        <p class="mb-0 mt-2 leading-6 text-sm muted">Redeem tokens once via <code class="font-mono text-xs">POST /shield/v1/verify</code> and inspect 7-day pass/block rates per site.</p>
+      </article>
+    </div>
+  </section>
+@endsection

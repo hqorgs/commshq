@@ -393,7 +393,11 @@ export const pillars = [
   { href: '/integrations', icon: 'i-hugeicons-plug-socket', title: 'Integrations', body: 'Shopify, WooCommerce, Twilio, Yelp and your own apps.' },
   { href: '/monetization', icon: 'i-hugeicons-money-receive-circle', title: 'Sponsors', body: 'A record of who sponsors you and what they have paid.' },
   { href: '/security', icon: 'i-hugeicons-shield-01', title: 'Security', body: 'Before anything sends, a check that they agreed and have not since said no.' },
-  { href: '/features', icon: 'i-hugeicons-inbox', title: 'Everything else', body: 'Every part of CommsHQ, and what is not built yet.' },
+  { href: '/tools/email-domain-checker', icon: 'i-hugeicons-search-01', title: 'Domain Checker', body: 'Grade any domain A+ to F across SPF 10-lookup, DKIM, DMARC, MTA-STS, and Spamhaus DBL.' },
+  { href: '/shield', icon: 'i-hugeicons-shield-02', title: 'CommsShield', body: 'Invisible adaptive proof-of-work, email checks, and passkey or liveness step-up for signups.' },
+  { href: '/enterprise', icon: 'i-hugeicons-server-stack-02', title: 'Clusters & IPs', body: 'Fixed-capacity rolling clusters, dedicated IPs, IP pools, agent inboxes, and 40+ MCP tools.' },
+  { href: '/use-cases', icon: 'i-hugeicons-inbox', title: 'Agent Inboxes', body: 'Instant hosted inboxes with threads, one-call replies, and live SSE streams.' },
+  { href: '/features', icon: 'i-hugeicons-layers-01', title: 'Everything else', body: 'Every part of CommsHQ, and what is not built yet.' },
 ]
 
 // Band 5: questions, mirrored in the FAQPage structured data
@@ -405,6 +409,7 @@ export const faqs = [
   { question: 'Which stores does it connect to?', answer: 'Shopify and WooCommerce. Orders and refunds come in, cart reminders go out, and CommsHQ takes no fee on those sales.' },
   { question: 'Do you track opens with a pixel?', answer: 'No. Analytics count signups, sends, consent changes and the store orders that followed an email, without a tracking pixel.' },
   { question: 'Will AI write my emails for me?', answer: 'Only when you ask. It drafts an email or a text from a short description, and a person accepts or turns down every draft.' },
+  { question: 'How do fixed-capacity sending clusters and MCP work?', answer: 'Each sending cluster has predictable hourly and 24-hour capacity caps with optional 24-hour boosts and zero surprise overages. AI agents can connect to /mcp with scoped keys for 40+ tools, agent inboxes, and recipient lookups.' },
 ]
 
 // The timing classes in use

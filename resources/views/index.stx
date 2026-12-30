@@ -46,6 +46,7 @@ const plans = (Object.keys(notes) as (keyof typeof notes)[]).map((key) => {
 })
 
 const rivals = [
+  { slug: 'postshiba', name: 'PostShiba' },
   { slug: 'mailchimp', name: 'Mailchimp' },
   { slug: 'klaviyo', name: 'Klaviyo' },
   { slug: 'kit', name: 'Kit' },
@@ -412,6 +413,12 @@ const structuredData = JSON.stringify({
       <div class="flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between mx-auto px-5 py-10 lg:px-8 max-w-7xl">
         <p class="m-0 font-bold ink">CommsHQ</p>
         <nav aria-label="Footer" class="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+          <StxLink class="link-quiet muted" to="/compare/postshiba">vs PostShiba</StxLink>
+          <StxLink class="link-quiet muted" to="/tools/email-domain-checker">Domain Checker</StxLink>
+          <StxLink class="link-quiet muted" to="/shield">CommsShield</StxLink>
+          <StxLink class="link-quiet muted" to="/eu">EU Residency</StxLink>
+          <StxLink class="link-quiet muted" to="/enterprise">Enterprise</StxLink>
+          <StxLink class="link-quiet muted" to="/abuse">Report Abuse</StxLink>
           <StxLink class="link-quiet muted" to="/security">Security</StxLink>
           <StxLink class="link-quiet muted" to="/privacy">Privacy</StxLink>
           <StxLink class="link-quiet muted" to="/terms">Terms</StxLink>

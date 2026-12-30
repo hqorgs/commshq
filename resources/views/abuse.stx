@@ -1,0 +1,77 @@
+@extends('marketing')
+@section('title', 'Report Email Abuse | CommsHQ')
+@section('description', 'Report unwanted email, phishing, or abuse sent through CommsHQ infrastructure directly to our trust and safety team.')
+<script client>
+const reporterEmail = state('')
+const senderEmail = state('')
+const messageId = state('')
+const category = state('spam')
+const details = state('')
+const submitted = state(false)
+const errorMsg = state('')
+
+async function submitReport() {
+  errorMsg.set('')
+  const res = await fetch('/api/public/abuse', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      reporter_email: reporterEmail(),
+      sender_email: senderEmail(),
+      message_id: messageId(),
+      category: category(),
+      details: details(),
+    }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    errorMsg.set(data.message || data.error || 'Please check the required fields.')
+    return
+  }
+  submitted.set(true)
+}
+</script>
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-3xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Trust and Safety</p>
+    <h1 class="mt-4 text-4xl tracking-[-0.035em] sm:text-5xl ink">Report Email Abuse</h1>
+    <p class="mt-4 leading-7 muted">Every message sent via CommsHQ carries an <code class="font-mono text-xs ink">X-Report-Abuse</code> header. Reports are triaged immediately and used to protect sender reputation across the network.</p>
+
+    <div :if="submitted()" class="mt-8 p-6 border border-tone rounded-xl panel">
+      <h2 class="m-0 text-2xl ink">Report received</h2>
+      <p class="mb-0 mt-2 text-sm muted">Thank you. Our abuse team has logged this report and will investigate promptly.</p>
+    </div>
+
+    <form :if="!submitted()" class="mt-8 p-7 space-y-5 border border-tone rounded-xl panel" @submit.prevent="submitReport">
+      <div>
+        <label for="ab-reporter" class="block font-semibold text-sm ink">Your email address</label>
+        <input id="ab-reporter" type="email" required x-model.trim="reporterEmail" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper">
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label for="ab-sender" class="block font-semibold text-sm ink">Sender address (From)</label>
+          <input id="ab-sender" type="text" x-model.trim="senderEmail" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper">
+        </div>
+        <div>
+          <label for="ab-category" class="block font-semibold text-sm ink">Category</label>
+          <select id="ab-category" x-model="category" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper">
+            <option value="spam">Unsolicited spam</option>
+            <option value="phishing">Phishing or spoofing</option>
+            <option value="malware">Malicious attachment</option>
+            <option value="harassment">Harassment</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="ab-msgid" class="block font-semibold text-sm ink">Message-ID or X-CommsHQ-Ref header (optional)</label>
+        <input id="ab-msgid" type="text" x-model.trim="messageId" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper">
+      </div>
+      <div>
+        <label for="ab-details" class="block font-semibold text-sm ink">Details or raw headers</label>
+        <textarea id="ab-details" rows="5" required x-model.trim="details" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper"></textarea>
+      </div>
+      <p :if="errorMsg()" class="m-0 font-semibold text-sm coral">{{ errorMsg() }}</p>
+      <button type="submit" class="px-6 min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">Submit abuse report</button>
+    </form>
+  </section>
+@endsection

@@ -1,0 +1,15 @@
+@extends('marketing')
+@section('title', 'EU Data Residency & GDPR | CommsHQ')
+@section('description', 'Regional EU sending egress IPs, strict outbound retention controls, support PII masking, and full open-source self-hosting for GDPR teams.')
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-6xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">EU Residency & Privacy</p>
+    <h1 class="mt-4 max-w-4xl leading-[1.03] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">GDPR-grade email infrastructure, hosted in the EU or on your own servers.</h1>
+    <p class="mt-6 max-w-2xl leading-8 text-lg muted">Pin dedicated egress IPs to EU regions, configure outbound body retention from 0 to 30 days, automatically mask 4-digit codes and tokens for support staff, and audit every lookup in an immutable access log.</p>
+    <div class="grid gap-6 md:grid-cols-3 mt-14">
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-xl ink">Zero-day retention option</h2><p class="mb-0 mt-2 leading-6 text-sm muted">Keep outbound message retention at 0 days when your compliance policy forbids storing rendered email bodies.</p></article>
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-xl ink">Support PII redaction</h2><p class="mb-0 mt-2 leading-6 text-sm muted">Support keys and non-admin staff see redacted OTPs, order IDs, and plain-text summaries, with every lookup logged.</p></article>
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-xl ink">MIT self-hosting</h2><p class="mb-0 mt-2 leading-6 text-sm muted">Deploy the exact same CommsHQ codebase inside your own EU VPC on Hetzner, AWS Frankfurt, or bare metal.</p></article>
+    </div>
+  </section>
+@endsection

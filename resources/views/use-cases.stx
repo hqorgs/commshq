@@ -1,0 +1,31 @@
+@extends('marketing')
+@section('title', 'Use Cases | CommsHQ')
+@section('description', 'How SaaS teams, AI agent builders, ecommerce brands, and multi-tenant platforms run transactional and lifecycle communications on CommsHQ.')
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-6xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Use Cases</p>
+    <h1 class="mt-4 max-w-4xl leading-[1.03] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">One communications backbone for every sending workflow.</h1>
+    <div class="grid gap-6 md:grid-cols-2 mt-14">
+      <article class="p-7 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">AI Agents</p>
+        <h2 class="mb-0 mt-2 text-2xl ink">Give every autonomous agent its own mailbox</h2>
+        <p class="mb-0 mt-3 leading-6 text-sm muted">Provision instant <code class="font-mono text-xs">@inbound.commshq.org</code> addresses, stream mail via SSE, read grouped threads, and reply with one API or MCP call.</p>
+      </article>
+      <article class="p-7 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">SaaS Transactional</p>
+        <h2 class="mb-0 mt-2 text-2xl ink">OTP, password resets, and receipts that never wait behind promos</h2>
+        <p class="mb-0 mt-3 leading-6 text-sm muted">Separate transactional and marketing traffic into dedicated IP pools and fixed-capacity clusters with sub-second delivery webhooks.</p>
+      </article>
+      <article class="p-7 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Multi-Tenant Platforms</p>
+        <h2 class="mb-0 mt-2 text-2xl ink">Send on behalf of hundreds of customer brands safely</h2>
+        <p class="mb-0 mt-3 leading-6 text-sm muted">Isolate domains, suppressions, and clusters per tenant so one customer bounce spike never degrades another customer.</p>
+      </article>
+      <article class="p-7 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Support & Ops</p>
+        <h2 class="mb-0 mt-2 text-2xl ink">Answer missing-email tickets in 3 seconds</h2>
+        <p class="mb-0 mt-3 leading-6 text-sm muted">Look up any recipient to see suppression status, classified bounce reasons, and customer-ready next steps without exposing OTPs.</p>
+      </article>
+    </div>
+  </section>
+@endsection

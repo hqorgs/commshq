@@ -332,6 +332,35 @@ const pages: Record<string, ComparisonPage> = {
     chooseCommsHQ: 'Your audience is readers and customers rather than product users, and nobody on the team will be instrumenting events.',
     verify: 'https://customer.io/pricing',
   },
+  postshiba: {
+    name: 'PostShiba',
+    category: 'Developer email infrastructure',
+    intro: 'PostShiba focuses tightly on predictable fixed-capacity email infrastructure, agent inboxes, and signup bot protection. CommsHQ brings that same fixed-capacity cluster model, pre-send firewall, agent inboxes, and anti-bot shield together with SMS, automations, commerce signals, a consent ledger, and open-source self-hosting.',
+    strengths: [
+      { title: 'Predictable fixed-capacity pricing', text: 'PostShiba replaced surprise per-email overage bills with fixed rolling-window clusters and 24-hour capacity boosts.' },
+      { title: 'Thoughtful developer ergonomics', text: 'Hosted agent inboxes, pre-send email firewall, SendGrid-compatible event webhooks, and an MCP server make integration fast.' },
+      { title: 'Built-in signup protection', text: 'ShieldShiba stops disposable emails and automated signups before they ever touch your sending reputation.' },
+    ],
+    differences: [
+      { title: 'One stack for infra and lifecycle', text: 'CommsHQ pairs fixed-capacity clusters, dedicated IPs, named IP pools, and agent inboxes with SMS, visual automations, signup forms, store orders, and an auditable consent ledger.' },
+      { title: 'Richer agent inbox workflows', text: 'CommsHQ adds conversation threading, one-call threaded replies, and live Server-Sent Events streams alongside hosted inboxes and webhook delivery.' },
+      { title: 'Open source, dual-DKIM, and Stacks-native', text: 'CommsHQ is MIT licensed and self-hostable, supports dual RSA-2048 and Ed25519 DKIM signing, triple-engine templates, 6-dimension delivery analytics, and a 1-click PostShiba migration tool.' },
+    ],
+    rows: [
+      { dimension: 'Capacity model', commshq: 'Fixed-capacity rolling 30-day clusters with 24h boosts and auto-boost', rival: 'Fixed-capacity rolling clusters with 24h boosts' },
+      { dimension: 'Dedicated IPs and IP pools', commshq: 'Dedicated IPs, 14-day warmup curves, transactional and marketing pools, DNSBL monitor', rival: 'Dedicated IPs and named IP pools' },
+      { dimension: 'DKIM and domain security', commshq: 'CNAME delegation, BYO RSA/Ed25519 PEM keys, dual-signing, DMARC RUA parser, A+ to F grader', rival: 'CNAME delegation and BYO RSA PEM keys' },
+      { dimension: 'Email receiving and AI agents', commshq: 'Hosted and verified-domain inboxes, conversation threads, one-call reply, live SSE stream', rival: 'Hosted and verified-domain inboxes with polling and webhooks' },
+      { dimension: 'Hosted templates', commshq: 'Sandboxed Liquid and STX templates, Global CSS inlining, immutable published versions', rival: 'Hosted Liquid templates with Global CSS inlining' },
+      { dimension: 'Bot and signup protection', commshq: 'CommsShield: adaptive PoW, email/ASN checks, passkey and zero-upload liveness step-up', rival: 'ShieldShiba: PoW, email/ASN checks, camera liveness' },
+      { dimension: 'AI / MCP integration', commshq: 'Streamable HTTP /mcp with 40+ scoped tools, secret redaction, prompts, resources, /llms.txt', rival: 'Hosted MCP endpoint, /llms.txt, /skill.md' },
+      { dimension: 'Channels beyond email', commshq: 'Email, SMS, signup forms, automations, store commerce, review monitoring, consent ledger', rival: 'Email sending, receiving, and signup shield only' },
+      { dimension: 'Deployment and license', commshq: 'Managed cloud or self-hosted (MIT licensed, Stacks-native)', rival: 'Proprietary managed SaaS' },
+    ],
+    chooseRival: 'You only want a proprietary managed transactional email API and do not plan to self-host or unify email with SMS, forms, automations, or store signals.',
+    chooseCommsHQ: 'You want every fixed-capacity email infrastructure primitive plus threaded agent inboxes with live SSE, dual RSA+Ed25519 DKIM, SMS, automations, commerce, and full MIT open-source ownership.',
+    verify: 'https://www.postshiba.com/',
+  },
 }
 
 const page = pages[props.competitor || 'mailchimp'] || pages.mailchimp
@@ -404,4 +433,4 @@ const page = pages[props.competitor || 'mailchimp'] || pages.mailchimp
   </div>
 </section>
 
-<section class="mx-auto pb-20 px-5 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-[var(--coral-ink)] bg-coral rounded-xl"><p class="mb-3 font-bold text-xs tracking-[0.2em] uppercase">No pressure either way</p><h2 class="m-0 max-w-3xl leading-tight text-4xl text-balance sm:text-5xl">Try it against your own audience.</h2><StxLink to="/register" class="inline-flex items-center mt-7 px-6 min-h-12 font-bold ink paper rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral-ink)] cta-solid">Start free</StxLink></div></section>
+<section class="mx-auto pb-20 px-5 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-[var(--coral-ink)] bg-coral rounded-xl"><p class="mb-3 font-bold text-xs tracking-[0.2em] uppercase">No pressure either way</p><h2 class="m-0 max-w-3xl leading-tight text-4xl text-balance sm:text-5xl">Try it against your own audience.</h2><StxLink to="/register" class="inline-flex items-center mt-7 px-6 min-h-12 font-bold rounded-md focus-visible:outline focus-visible:outline-[var(--coral-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 cta-solid ink paper">Start free</StxLink></div></section>

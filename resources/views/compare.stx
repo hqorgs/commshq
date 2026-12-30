@@ -4,6 +4,12 @@
 <script server>
 const groups = [
   {
+    label: 'Developer email infrastructure',
+    items: [
+      { href: '/compare/postshiba', name: 'PostShiba', text: 'Fixed-capacity transactional email, agent inboxes, and signup shield' },
+    ],
+  },
+  {
     label: 'Email and marketing platforms',
     items: [
       { href: '/compare/mailchimp', name: 'Mailchimp', text: 'The familiar all-in-one small business suite' },

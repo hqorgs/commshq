@@ -1,0 +1,83 @@
+@extends('marketing')
+@section('title', 'Free Email Domain Health Checker | CommsHQ')
+@section('description', 'Inspect SPF 10-lookup limits, DKIM, DMARC, Return-Path, MTA-STS, TLS-RPT, BIMI, and Spamhaus DBL for any sending domain.')
+<script client>
+const domain = state('')
+const selector = state('commshq')
+const loading = state(false)
+const errorMsg = state('')
+const report = state(null)
+
+async function runCheck() {
+  const clean = domain().trim()
+  if (!clean) {
+    errorMsg.set('Enter a domain name such as example.com')
+    return
+  }
+  loading.set(true)
+  errorMsg.set('')
+  try {
+    const res = await fetch('/api/public/domain-health?domain=' + encodeURIComponent(clean) + '&selector=' + encodeURIComponent(selector().trim() || 'commshq'))
+    const data = await res.json()
+    if (!res.ok) {
+      errorMsg.set(data.message || data.error || 'Could not inspect domain')
+      report.set(null)
+    }
+    else {
+      report.set(data)
+    }
+  }
+  catch {
+    errorMsg.set('Network error while querying DNS records')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+</script>
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-5xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Deliverability Tool</p>
+    <h1 class="mt-4 leading-[1.04] text-4xl text-balance tracking-[-0.035em] sm:text-6xl ink">Email Domain Health Checker</h1>
+    <p class="mt-5 max-w-2xl leading-7 text-lg muted">Grade any domain A+ to F across MX, SPF (including the RFC 7208 10-lookup limit), DKIM, DMARC, Return-Path, MTA-STS, TLS-RPT, BIMI, and Spamhaus DBL.</p>
+
+    <form class="grid gap-3 sm:grid-cols-[1fr_180px_auto] mt-8" @submit.prevent="runCheck">
+      <input type="text" x-model.trim="domain" placeholder="yourdomain.com" aria-label="Domain name" class="px-4 min-h-12 text-base border border-tone rounded-md ink panel">
+      <input type="text" x-model.trim="selector" placeholder="DKIM selector" aria-label="DKIM selector" class="px-4 min-h-12 text-base border border-tone rounded-md ink panel">
+      <button type="submit" class="px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">
+        <span :if="!loading()">Check domain</span>
+        <span :if="loading()">Checking...</span>
+      </button>
+    </form>
+
+    <p :if="errorMsg()" class="mt-4 font-semibold text-sm coral">{{ errorMsg() }}</p>
+
+    <div :if="report()" class="mt-10 space-y-6">
+      <div class="flex flex-wrap gap-6 items-center justify-between p-7 border border-tone rounded-xl panel">
+        <div>
+          <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Overall grade</p>
+          <h2 class="mb-0 mt-2 text-3xl ink">{{ report()?.domain }}</h2>
+          <p class="mb-0 mt-1 text-sm muted">SPF DNS lookups: {{ report()?.spfLookupCount }} / 10</p>
+        </div>
+        <div class="flex gap-3 items-baseline">
+          <span class="font-bold text-6xl coral">{{ report()?.grade }}</span>
+          <span class="text-lg muted">{{ report()?.score }}/100</span>
+        </div>
+      </div>
+
+      <div class="overflow-hidden border border-tone divide-tone divide-y rounded-xl panel">
+        <template :for="check in (report()?.checks || [])" :key="check.id">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between p-5">
+            <div>
+              <p class="m-0 font-semibold text-base ink">{{ check.label }}</p>
+              <p class="mb-0 mt-1 text-sm muted">{{ check.message }}</p>
+              <p :if="check.record" class="mb-0 mt-2 p-2 break-all font-mono text-xs border border-tone rounded ink paper">{{ check.record }}</p>
+              <p :if="check.recommendation" class="mb-0 mt-2 font-semibold text-xs coral">Fix: {{ check.recommendation }}</p>
+            </div>
+            <span class="shrink-0 px-3 py-1 font-bold text-xs uppercase border border-tone rounded-full ink paper">{{ check.status }} ({{ check.points }}/{{ check.maxPoints }})</span>
+          </div>
+        </template>
+      </div>
+    </div>
+  </section>
+@endsection

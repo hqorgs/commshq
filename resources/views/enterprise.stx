@@ -1,0 +1,16 @@
+@extends('marketing')
+@section('title', 'Enterprise Email Infrastructure | CommsHQ')
+@section('description', 'Multi-tenant isolation, BYO RSA/Ed25519 DKIM keys, API IP/ASN allowlists, dedicated IP pools, and high-volume fixed-capacity clusters.')
+@section('content')
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-6xl">
+    <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Enterprise</p>
+    <h1 class="mt-4 max-w-4xl leading-[1.03] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">Dedicated email infrastructure without legacy enterprise lock-in.</h1>
+    <p class="mt-6 max-w-2xl leading-8 text-lg muted">Isolate every brand or SaaS customer in its own tenant, enforce IP CIDR and ASN allowlists on API keys, bring your own RSA or Ed25519 DKIM keys with zero DNS downtime, and route traffic across dedicated transactional and marketing IP pools.</p>
+    <div class="grid gap-6 md:grid-cols-2 mt-14">
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">Multi-tenant isolation</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Per-tenant suppression lists, clusters, sending domains, and suspend/resume controls prevent one noisy tenant from affecting others.</p></article>
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">Zero-downtime BYO DKIM</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Import your existing RSA-2048 or Ed25519 private keys sealed with AES-256-GCM and switch sending traffic with zero DNS propagation wait.</p></article>
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">IP CIDR & ASN API policies</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Lock REST and MCP API keys to corporate VPN CIDRs or cloud ASNs while keeping cluster SMTP credentials independent.</p></article>
+      <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">1-click provider migration</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Import domains, templates, and suppressions from SendGrid, Postmark, Mailgun, Resend, or PostShiba in one call.</p></article>
+    </div>
+  </section>
+@endsection

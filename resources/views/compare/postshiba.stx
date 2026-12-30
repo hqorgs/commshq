@@ -1,0 +1,8 @@
+@extends('marketing')
+@section('title', 'CommsHQ vs PostShiba | CommsHQ')
+@section('description', 'An honest comparison of CommsHQ and PostShiba across fixed-capacity clusters, dedicated IPs, agent inboxes, bot protection, MCP tooling, and open-source ownership.')
+@section('content')
+  <CompetitorComparison competitor="postshiba" />
+
+@include('ProductPreview')
+@endsection
