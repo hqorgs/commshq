@@ -135,7 +135,7 @@ describe('interface contracts', () => {
   })
 
   it('publishes a footer-linked comparison page for every competitor', async () => {
-    const competitors = ['mailchimp', 'klaviyo', 'kit', 'beehiiv', 'substack', 'birdeye', 'podium', 'hubspot', 'activecampaign', 'brevo', 'customer-io']
+    const competitors = ['postshiba', 'mailchimp', 'klaviyo', 'kit', 'beehiiv', 'substack', 'birdeye', 'podium', 'hubspot', 'activecampaign', 'brevo', 'customer-io']
     const layout = await Bun.file(new URL('../../resources/views/layouts/marketing.stx', import.meta.url)).text()
     const comparisons = await Bun.file(new URL('../../resources/components/CommsHQ/CompetitorComparison.stx', import.meta.url)).text()
     const index = await Bun.file(new URL('../../resources/views/compare.stx', import.meta.url)).text()
@@ -161,9 +161,9 @@ describe('interface contracts', () => {
     const source = await Bun.file(new URL('../../resources/components/CommsHQ/CompetitorComparison.stx', import.meta.url)).text()
     // Each entry concedes strengths, says when to pick the other product, and
     // links out so a reader can verify the claims for themselves.
-    expect(source.match(/strengths: \[/g) ?? []).toHaveLength(11)
-    expect(source.match(/chooseRival: '/g) ?? []).toHaveLength(11)
-    expect(source.match(/verify: 'https:\/\//g) ?? []).toHaveLength(11)
+    expect(source.match(/strengths: \[/g) ?? []).toHaveLength(12)
+    expect(source.match(/chooseRival: '/g) ?? []).toHaveLength(12)
+    expect(source.match(/verify: 'https:\/\//g) ?? []).toHaveLength(12)
     expect(source).toContain('Reviewed {{ REVIEWED }}')
   })
 

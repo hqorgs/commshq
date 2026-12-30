@@ -68,7 +68,7 @@ describe('the dashboard is gated', () => {
   test('the pages this suite checks are the pages that exist', () => {
     // A filter that stopped matching would pass every assertion above by
     // checking nothing, which is the one failure a green test cannot show.
-    expect(pages.length).toBe(20)
+    expect(pages.length).toBe(33)
   })
 })
 
