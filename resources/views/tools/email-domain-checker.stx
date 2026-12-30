@@ -2,11 +2,30 @@
 @section('title', 'Free Email Domain Health Checker | CommsHQ')
 @section('description', 'Inspect SPF 10-lookup limits, DKIM, DMARC, Return-Path, MTA-STS, TLS-RPT, BIMI, and Spamhaus DBL for any sending domain.')
 <script client>
+interface DomainHealthCheck {
+  id: string
+  label: string
+  status: string
+  points: number
+  maxPoints: number
+  record?: string | null
+  message: string
+  recommendation?: string
+}
+
+interface DomainHealthReport {
+  domain: string
+  score: number
+  grade: string
+  spfLookupCount: number
+  checks: DomainHealthCheck[]
+}
+
 const domain = state('')
 const selector = state('commshq')
 const loading = state(false)
 const errorMsg = state('')
-const report = state(null)
+const report = state<DomainHealthReport | null>(null)
 
 async function runCheck() {
   const clean = domain().trim()

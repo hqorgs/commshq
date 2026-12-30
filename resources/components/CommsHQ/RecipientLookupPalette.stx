@@ -1,8 +1,16 @@
 <script client>
+interface RecipientLookupData {
+  recipient: string
+  suppressed: boolean
+  summary: string
+  customer_explanation: string
+  next_step: string
+}
+
 const open = state(false)
 const query = state('')
 const loading = state(false)
-const result = state(null)
+const result = state<RecipientLookupData | null>(null)
 const errorMsg = state('')
 const searchInput = useRef('lookupInput')
 

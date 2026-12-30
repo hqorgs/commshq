@@ -250,10 +250,25 @@ route.post('/api/v1/emails/bulk', withInfra({ scopes: SEND, forbidWhenSuspended:
 route.get('/api/v1/emails/bulk', withInfra({ scopes: [...SEND, 'read_only'] }, (p, req) => listBulkSends(p, requestUrl(req).searchParams.get('reference'))))
 route.get('/api/v1/emails/bulk/{id}', withInfra({ scopes: [...SEND, 'read_only'] }, (p, req) => showBulkSend(p, param(req, 'id'))))
 
-route.post('/api/inject/v1', async (req) => {
+async function handleInjectRoute(req: RouteReq): Promise<Response> {
+  return handleHttpInject(req as unknown as Request, await readJsonBody(req))
+}
+
+async function handleShieldVerifyRoute(req: RouteReq): Promise<Response> {
   const body = await readJsonBody(req)
-  return handleHttpInject(req as unknown as Request, body)
-}).skipCsrf()
+  const authHeader = (req as unknown as Request).headers?.get?.('authorization')
+  return verifyShieldServerToken(body, authHeader)
+}
+
+async function handleDomainHealthRoute(req: RouteReq): Promise<Response> {
+  const url = requestUrl(req)
+  const domain = (url.searchParams.get('domain') || '').trim()
+  const selector = (url.searchParams.get('selector') || 'commshq').trim()
+  if (!domain) return apiJson({ error: 'invalid', message: 'domain query parameter is required.' }, 422)
+  return apiJson(await gradeEmailDomain(domain, { selector, checkDnsbl: true }))
+}
+
+route.post('/api/inject/v1', req => handleInjectRoute(req)).skipCsrf()
 
 // ============================================================================
 // 3. Tenants, Sending Clusters, Boosts, SMTP Creds & Planned Sends
@@ -492,11 +507,7 @@ mountShieldRoutes('/api/v1', false)
 
 route.post('/shield/v1/challenge', async req => createShieldChallenge(await readJsonBody(req))).skipCsrf().rateLimit(120, 'minute')
 route.post('/shield/v1/mint', async req => mintShieldToken(await readJsonBody(req))).skipCsrf().rateLimit(120, 'minute')
-route.post('/shield/v1/verify', async (req) => {
-  const body = await readJsonBody(req)
-  const authHeader = (req as unknown as Request).headers?.get?.('authorization')
-  return verifyShieldServerToken(body, authHeader)
-}).skipCsrf().rateLimit(300, 'minute')
+route.post('/shield/v1/verify', req => handleShieldVerifyRoute(req)).skipCsrf().rateLimit(300, 'minute')
 route.get('/shield.js', () => renderShieldWidgetScript(appOrigin()))
 
 // ============================================================================
@@ -506,14 +517,7 @@ route.get('/shield.js', () => renderShieldWidgetScript(appOrigin()))
 route.get('/mcp', req => handleMcpRequest(req as unknown as Request))
 route.post('/mcp', req => handleMcpRequest(req as unknown as Request)).skipCsrf()
 
-route.get('/api/public/domain-health', async (req) => {
-  const url = requestUrl(req)
-  const domain = (url.searchParams.get('domain') || '').trim()
-  const selector = (url.searchParams.get('selector') || 'commshq').trim()
-  if (!domain) return apiJson({ error: 'invalid', message: 'domain query parameter is required.' }, 422)
-  const report = await gradeEmailDomain(domain, { selector, checkDnsbl: true })
-  return apiJson(report)
-}).rateLimit(30, 'minute')
+route.get('/api/public/domain-health', req => handleDomainHealthRoute(req)).rateLimit(30, 'minute')
 
 route.post('/api/public/abuse', async req => submitPublicAbuseReport(await readJsonBody(req))).skipCsrf().rateLimit(10, 'minute')
 route.post('/api/public/abuse/{token}', async req => submitPublicAbuseReport(await readJsonBody(req), param(req, 'token'))).skipCsrf().rateLimit(10, 'minute')

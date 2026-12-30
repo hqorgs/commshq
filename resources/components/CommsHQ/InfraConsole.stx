@@ -117,14 +117,15 @@ const sections: Record<string, { eyebrow: string, title: string, subtitle: strin
   },
 }
 
-const currentKey = typeof section === 'undefined' ? 'clusters' : String(section)
+const props = defineProps<{ section?: string }>()
+const currentKey = String(props.section || 'clusters')
 const meta = sections[currentKey] || sections.clusters
 defineClientPayload({ meta, currentKey })
 </script>
 
 <script client>
-const items = state([])
-const rawData = state(null)
+const items = state<Record<string, any>[]>([])
+const rawData = state<Record<string, any> | null>(null)
 const loading = state(true)
 const errorMsg = state('')
 const createValue = state('')
