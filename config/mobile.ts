@@ -42,9 +42,13 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f8f7ff',
-    backgroundColorDark: '#110f26',
-    tintColor: '#0d9488',
+    backgroundColor: '#fdf3ec',
+    backgroundColorDark: '#171210',
+    // The launch backdrop is the default pair's canvas (Peach Veranda, Ember
+    // Hollow; resources/native/desktop/appearance.ts), so nothing flashes
+    // before the first screen paints, and the tab tint is the brand tint the
+    // Mac sidebar uses on that pair.
+    tintColor: '#d97706',
     appIcon: 'resources/desktop/icon.png',
     splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
@@ -81,8 +85,8 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f8f7ff',
-    backgroundColorDark: '#110f26',
+    backgroundColor: '#fdf3ec',
+    backgroundColorDark: '#171210',
     appIcon: 'resources/desktop/icon.png',
     splash: launchSplash,
     urlSchemes: ['commshq'],

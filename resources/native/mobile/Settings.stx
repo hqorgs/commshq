@@ -1,5 +1,16 @@
 <script client>
+import type { DesktopAppearanceMode, DesktopScheme } from '@stacksjs/stx/native/desktop'
 import { useInterval } from '@stacksjs/stx/composables/use-timer'
+import { desktopScheme, onDesktopScheme, onScreenAppear } from '../desktop-sync'
+import {
+  mobileAppearance,
+  onAppearanceChange,
+  resolveScheme,
+  selectedMobileLook,
+  selectMobileAppearanceMode,
+  selectMobileTheme,
+  themeSwatches,
+} from '../desktop/appearance'
 import type { CommsProfile } from '../comms-client'
 import {
   activeProfile,
@@ -16,6 +27,29 @@ import {
   verifyAndSaveKey,
 } from '../comms-client'
 
+const systemScheme = state<DesktopScheme>(desktopScheme())
+const look = state(selectedMobileLook())
+const activeScheme = derived<DesktopScheme>(() => resolveScheme(look().appearanceMode, systemScheme()))
+const mTheme = derived(() => mobileAppearance(activeScheme() === 'dark', look()[activeScheme()]))
+
+const themeChoices: DesktopAppearanceMode[] = ['system', 'light', 'dark']
+const lightSwatches = themeSwatches('light')
+const darkSwatches = themeSwatches('dark')
+const themeGroups = derived(() => [
+  {
+    id: 'light' as DesktopScheme,
+    header: activeScheme() === 'light' ? `Light themes (${lightSwatches.length}, in use)` : `Light themes (${lightSwatches.length})`,
+    selected: look().light,
+    swatches: lightSwatches,
+  },
+  {
+    id: 'dark' as DesktopScheme,
+    header: activeScheme() === 'dark' ? `Dark themes (${darkSwatches.length}, in use)` : `Dark themes (${darkSwatches.length})`,
+    selected: look().dark,
+    swatches: darkSwatches,
+  },
+])
+
 const profile = state<CommsProfile | null>(activeProfile())
 const profiles = state<CommsProfile[]>(loadProfiles().profiles)
 const hostUrl = state(profile()?.url || DEFAULT_COMMS_URL)
@@ -24,6 +58,18 @@ const readKey = state('')
 const busy = state(false)
 const notice = state('')
 let pollTimer: ReturnType<typeof useInterval> | null = null
+
+function chooseMobileAppearance(mode: DesktopAppearanceMode): void {
+  triggerHaptic('selection')
+  look.set(selectMobileAppearanceMode(mode))
+  notice.set(`Appearance set to ${mode}.`)
+}
+
+function pickMobileSwatch(scheme: DesktopScheme, id: string, name: string): void {
+  triggerHaptic('selection')
+  look.set(selectMobileTheme(scheme, id))
+  notice.set(`${scheme === 'dark' ? 'Dark' : 'Light'} theme set to ${name}.`)
+}
 
 function stopPolling(): void {
   if (pollTimer) {
@@ -101,72 +147,187 @@ function deleteProfile(id: string): void {
   notice.set('Removed workspace.')
 }
 
-onMount(() => () => stopPolling())
+onMount(() => {
+  const stopScheme = onDesktopScheme(next => systemScheme.set(next))
+  const stopAppearance = onAppearanceChange(() => look.set(selectedMobileLook()))
+  const stopAppear = onScreenAppear(() => look.set(selectedMobileLook()))
+  return () => {
+    stopPolling()
+    stopScheme()
+    stopAppearance()
+    stopAppear()
+  }
+})
 </script>
 
-<div data-native="KeyboardAvoidingView" class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <scroll-view class="flex-1 px-4">
-    <text class="pb-2 pt-4 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Connect Workspace</text>
-    <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+<div
+  data-native="KeyboardAvoidingView" testID="mobile-settings-root" class="flex-1"
+  :style="mTheme().canvas"
+>
+  <scroll-view class="flex-1 px-4" :style="mTheme().canvas">
+    @if(notice())
+      <view class="mt-4 p-3 border rounded-xl" :style="mTheme().accentChip">
+        <text class="text-xs" :style="mTheme().accentText" :text="notice()"></text>
+      </view>
+    @endif
+
+    <text class="pb-2 pt-4 px-1 font-medium text-xs tracking-wide uppercase" :style="mTheme().secondary">Appearance &amp; Themes</text>
+    <view class="overflow-hidden border rounded-2xl" :style="mTheme().card">
+      <view class="gap-2 px-4 py-3">
+        <text class="font-medium text-xs" :style="mTheme().text">Appearance mode</text>
+        <view class="flex-row gap-2">
+          @foreach(themeChoices as mode)
+            <a
+              :testID="'mobile-appearance-' + mode"
+              accessibilityRole="button"
+              :accessibilityLabel="'Appearance ' + mode"
+              :accessibilityState="{ selected: look().appearanceMode === mode }"
+              class="flex-1 items-center justify-center min-h-[44px] border rounded-xl"
+              :style="look().appearanceMode === mode ? mTheme().chipActive : mTheme().chip"
+              @click="chooseMobileAppearance(mode)"
+            >
+              <text class="capitalize font-medium text-xs" :style="look().appearanceMode === mode ? mTheme().onPrimary : mTheme().text" :text="mode"></text>
+            </a>
+          @endforeach
+        </view>
+      </view>
+      @foreach(themeGroups() as group)
+        <view class="gap-2 px-4 py-3 border-t" :style="mTheme().line">
+          <text class="font-medium text-xs" :style="mTheme().text" :text="group.header"></text>
+          <view class="overflow-x-auto py-1">
+            <view class="flex-row gap-2.5 items-start">
+              @foreach(group.swatches as sw)
+                <a
+                  :testID="'mobile-swatch-' + sw.id"
+                  accessibilityRole="button"
+                  :accessibilityLabel="sw.isDefault ? (sw.name + ', CommsHQ default') : sw.name"
+                  :accessibilityState="{ selected: group.selected === sw.id }"
+                  class="flex-col gap-1.5 items-center w-[104px]"
+                  @click="pickMobileSwatch(group.id, sw.id, sw.name)"
+                >
+                  <view
+                    class="flex-col justify-between p-2 h-[60px] w-[100px] rounded-[11px]"
+                    :style="{
+                      backgroundColor: sw.backgroundHex,
+                      borderColor: group.selected === sw.id ? mTheme().accentHex : mTheme().line.borderColor,
+                      borderWidth: group.selected === sw.id ? 2.5 : 1,
+                    }"
+                  >
+                    <view class="flex-row items-center justify-between">
+                      <text class="font-bold text-sm" :style="{ color: sw.foregroundHex }" text="Aa"></text>
+                      <view class="flex-row gap-1 items-center">
+                        <view class="px-1.5 py-0.5 rounded" :style="{ backgroundColor: sw.selectionHex }">
+                          <text class="font-semibold text-[9px]" :style="{ color: sw.selectionTextHex }" text="~/"></text>
+                        </view>
+                        <view class="h-[14px] w-[8px] rounded-[2px]" :style="{ backgroundColor: sw.cursorHex }"></view>
+                      </view>
+                    </view>
+                    <view class="flex-row gap-0.5 items-center">
+                      @foreach(sw.ansi as dot)
+                        <view class="h-[8px] w-[8px] rounded-full" :style="{ backgroundColor: dot }"></view>
+                      @endforeach
+                    </view>
+                  </view>
+                  <text
+                    class="text-[11px] text-center"
+                    :style="group.selected === sw.id ? mTheme().text : mTheme().secondary"
+                    :numberOfLines="1"
+                    :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
+                  ></text>
+                </a>
+              @endforeach
+            </view>
+          </view>
+        </view>
+      @endforeach
+    </view>
+
+    <text class="pb-2 pt-5 px-1 font-medium text-xs tracking-wide uppercase" :style="mTheme().secondary">Connect Workspace</text>
+    <view class="overflow-hidden border rounded-2xl" :style="mTheme().card">
       <view class="px-4 py-3">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">CommsHQ URL</text>
+        <text class="pb-1.5 text-xs" :style="mTheme().secondary">CommsHQ URL</text>
         <text-input
-          class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl"
+          class="px-3.5 py-2.5 text-xs border rounded-xl"
+          :style="mTheme().field"
           placeholder="https://commshq.org"
           :value="hostUrl()"
           @change="hostUrl.set(readEventText($event))"
         ></text-input>
       </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Workspace Name (optional)</text>
+      <view class="px-4 py-3 border-t" :style="mTheme().line">
+        <text class="pb-1.5 text-xs" :style="mTheme().secondary">Workspace Name (optional)</text>
         <text-input
-          class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl"
+          class="px-3.5 py-2.5 text-xs border rounded-xl"
+          :style="mTheme().field"
           placeholder="Production"
           :value="workspaceName()"
           @change="workspaceName.set(readEventText($event))"
         ></text-input>
       </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Read Key (chq_read_...)</text>
+      <view class="px-4 py-3 border-t" :style="mTheme().line">
+        <text class="pb-1.5 text-xs" :style="mTheme().secondary">Read Key (chq_read_...)</text>
         <text-input
-          class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl"
+          class="px-3.5 py-2.5 text-xs border rounded-xl"
+          :style="mTheme().field"
           placeholder="chq_read_..."
           :secure="true"
           :value="readKey()"
           @change="readKey.set(readEventText($event))"
         ></text-input>
       </view>
-      <view class="flex-row gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <a class="flex-1 items-center py-2.5 bg-teal-600 rounded-xl" @click="saveKey">
-          <text class="font-semibold text-sm text-white" :text="busy() ? 'Saving...' : 'Save Key'"></text>
+      <view class="flex-row gap-2 px-4 py-3 border-t" :style="mTheme().line">
+        <a
+          accessibilityRole="button"
+          class="flex-1 items-center justify-center min-h-[44px] rounded-xl"
+          :style="mTheme().primaryBtn"
+          @click="saveKey"
+        >
+          <text class="font-semibold text-sm" :style="mTheme().onPrimary" :text="busy() ? 'Saving...' : 'Save Key'"></text>
         </a>
-        <a class="items-center px-3.5 py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="connectWithBrowser">
-          <text class="font-medium text-neutral-900 text-xs dark:text-neutral-100">Browser Sign-In</text>
+        <a
+          accessibilityRole="button"
+          class="items-center justify-center px-3.5 min-h-[44px] border rounded-xl"
+          :style="mTheme().chip"
+          @click="connectWithBrowser"
+        >
+          <text class="font-medium text-xs" :style="mTheme().text">Browser Sign-In</text>
         </a>
       </view>
     </view>
 
-    @if(notice())
-      <view class="mt-3 p-3 bg-teal-50 dark:bg-teal-950 border border-teal-200 rounded-2xl dark:border-teal-800">
-        <text class="text-teal-900 text-xs dark:text-teal-100" :text="notice()"></text>
-      </view>
-    @endif
-
     @if(profiles().length > 0)
-      <text class="pb-2 pt-5 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Saved Workspaces</text>
-      <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl mb-6">
+      <text class="pb-2 pt-5 px-1 font-medium text-xs tracking-wide uppercase" :style="mTheme().secondary">Saved Workspaces</text>
+      <view class="overflow-hidden mb-6 border rounded-2xl" :style="mTheme().card">
         @foreach(profiles() as item)
-          <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
+          <view class="flex-row items-center justify-between px-4 py-3 border-b" :style="mTheme().line">
             <view class="flex-1 pr-3">
-              <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="item.name"></text>
-              <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="item.url + ' · ' + (item.readKey ? maskCommsKey(item.readKey) : 'Connect again to use it')"></text>
+              <text
+                class="font-semibold text-sm" :style="mTheme().text" :numberOfLines="1"
+                :text="item.name"
+              ></text>
+              <text
+                class="text-xs" :style="mTheme().secondary" :numberOfLines="1"
+                :text="item.url + ' · ' + (item.readKey ? maskCommsKey(item.readKey) : 'Connect again to use it')"
+              ></text>
             </view>
             <view class="flex-row gap-2">
-              <a class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="useProfile(item.id)">
-                <text class="text-xs font-medium text-neutral-900 dark:text-white">Use</text>
+              <a
+                accessibilityRole="button"
+                :accessibilityLabel="profile()?.id === item.id ? 'Active workspace' : ('Use ' + item.name)"
+                class="items-center justify-center px-3 min-h-[44px] border rounded-lg"
+                :style="profile()?.id === item.id ? mTheme().chipActive : mTheme().chip"
+                @click="useProfile(item.id)"
+              >
+                <text class="font-medium text-xs" :style="profile()?.id === item.id ? mTheme().onPrimary : mTheme().text" :text="profile()?.id === item.id ? 'Active' : 'Use'"></text>
               </a>
-              <a class="px-3 py-1.5 bg-red-50 dark:bg-red-950 rounded-lg" @click="deleteProfile(item.id)">
-                <text class="text-xs font-medium text-red-600 dark:text-red-300">Remove</text>
+              <a
+                accessibilityRole="button"
+                :accessibilityLabel="'Remove ' + item.name"
+                class="items-center justify-center px-3 min-h-[44px] border rounded-lg"
+                :style="mTheme().dangerChip"
+                @click="deleteProfile(item.id)"
+              >
+                <text class="font-medium text-xs" :style="mTheme().dangerText">Remove</text>
               </a>
             </view>
           </view>

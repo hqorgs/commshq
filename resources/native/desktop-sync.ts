@@ -115,12 +115,20 @@ export function notifyOtherWindows(payload: Record<string, unknown>): void {
   catch {}
 }
 
-/** Have macOS draw the window itself (its frame, menus and glass) in the chosen mode. */
+/**
+ * Have the host draw its own chrome in the chosen mode: on the Mac the window
+ * (its frame, menus and glass), on iOS the tab bar, status bar, keyboard and
+ * sheets through `craft.app.setAppearance`.
+ */
 export async function setNativeAppearance(mode: 'system' | 'light' | 'dark'): Promise<void> {
   try {
     const native = craftHandle()?.desktop?.appearance
-    if (typeof native?.get !== 'function' || typeof native?.set !== 'function')
+    if (typeof native?.get !== 'function' || typeof native?.set !== 'function') {
+      const setApp = craftHandle()?.app?.setAppearance
+      if (typeof setApp === 'function')
+        await setApp(mode)
       return
+    }
     if (await native.get() === mode)
       return
     await native.set(mode)
@@ -486,6 +494,24 @@ export function onDesktopScheme(handler: (scheme: 'light' | 'dark') => void): ()
     const register = craftHandle()?.appearance?.onChange
     if (typeof register === 'function') {
       const stop = register((next: string) => handler(next === 'dark' ? 'dark' : 'light'))
+      if (typeof stop === 'function')
+        return stop
+    }
+  }
+  catch {}
+  return () => {}
+}
+
+/**
+ * The phone shows this screen again (its tab chosen, or what covered it
+ * closed). Each tab keeps its own state, so a choice made on another tab,
+ * such as a theme picked in Settings, is read again here.
+ */
+export function onScreenAppear(handler: () => void): () => void {
+  try {
+    const register = craftHandle()?.navigation?.onAppear
+    if (typeof register === 'function') {
+      const stop = register(handler)
       if (typeof stop === 'function')
         return stop
     }

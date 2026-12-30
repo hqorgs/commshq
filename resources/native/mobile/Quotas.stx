@@ -1,6 +1,14 @@
 <script client>
+import type { DesktopScheme } from '@stacksjs/stx/native/desktop'
+import { desktopScheme, onDesktopScheme, onScreenAppear } from '../desktop-sync'
+import { mobileAppearance, onAppearanceChange, resolveScheme, selectedMobileLook } from '../desktop/appearance'
 import type { CommsProfile, CommsUsageMeter } from '../comms-client'
 import { activeProfile, fetchCommsDashboard, formatCount, triggerHaptic } from '../comms-client'
+
+const systemScheme = state<DesktopScheme>(desktopScheme())
+const look = state(selectedMobileLook())
+const activeScheme = derived<DesktopScheme>(() => resolveScheme(look().appearanceMode, systemScheme()))
+const mTheme = derived(() => mobileAppearance(activeScheme() === 'dark', look()[activeScheme()]))
 
 const profile = state<CommsProfile | null>(activeProfile())
 const loading = state(false)
@@ -33,39 +41,56 @@ onMount(() => {
   if (profile())
     void refresh()
 })
+
+onMount(() => {
+  const stopScheme = onDesktopScheme(next => systemScheme.set(next))
+  const stopAppearance = onAppearanceChange(() => look.set(selectedMobileLook()))
+  const stopAppear = onScreenAppear(() => look.set(selectedMobileLook()))
+  return () => {
+    stopScheme()
+    stopAppearance()
+    stopAppear()
+  }
+})
 </script>
 
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950 px-4">
-  <view class="pt-4 pb-3 flex-row items-center justify-between">
-    <view>
-      <text class="font-bold text-2xl text-neutral-900 dark:text-white">Quotas</text>
-      <text class="text-xs text-neutral-500 dark:text-neutral-400">Monthly sending and audience limits</text>
+<scroll-view testID="mobile-quotas-root" class="flex-1 px-4" :style="mTheme().canvas">
+  <view class="flex-row items-center justify-between pb-3 pt-4">
+    <view class="flex-1 pr-3">
+      <text class="font-bold text-2xl" :style="mTheme().text">Quotas</text>
+      <text class="text-xs" :style="mTheme().secondary">Monthly sending and audience limits</text>
     </view>
-    <a class="px-3.5 py-2 bg-teal-600 rounded-xl" @click="refresh">
-      <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
+    <a
+      accessibilityRole="button"
+      :accessibilityLabel="loading() ? 'Syncing' : 'Refresh'"
+      class="items-center justify-center px-4 min-h-[44px] rounded-xl"
+      :style="mTheme().primaryBtn"
+      @click="refresh"
+    >
+      <text class="font-semibold text-xs" :style="mTheme().onPrimary" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
     </a>
   </view>
 
   @if(errorText())
-    <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-      <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
+    <view class="mb-3 p-3.5 border rounded-2xl" :style="mTheme().dangerChip">
+      <text class="text-xs" :style="mTheme().dangerText" :text="errorText()"></text>
     </view>
   @endif
 
-  <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden mb-6">
+  <view class="overflow-hidden mb-6 border rounded-2xl" :style="mTheme().card">
     @if(!profile())
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">Connect a CommsHQ workspace in Settings to view quotas.</text>
+        <text class="text-sm" :style="mTheme().secondary">Connect a CommsHQ workspace in Settings to view quotas.</text>
       </view>
     @elseif(!meters()?.length)
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400" :text="meters() ? 'No plan limits are reported for this workspace.' : (loading() ? 'Loading plan limits.' : 'Plan limits are not loaded.')"></text>
+        <text class="text-sm" :style="mTheme().secondary" :text="meters() ? 'No plan limits are reported for this workspace.' : (loading() ? 'Loading plan limits.' : 'Plan limits are not loaded.')"></text>
       </view>
     @else
       @foreach(meters() ?? [] as m)
-        <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-          <text class="font-medium text-sm text-neutral-900 dark:text-white" :text="m.label"></text>
-          <text class="text-sm font-semibold text-teal-600 dark:text-teal-400" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)"></text>
+        <view class="flex-row items-center justify-between px-4 py-3.5 border-b" :style="mTheme().line">
+          <text class="flex-1 pr-3 font-medium text-sm" :style="mTheme().text" :text="m.label"></text>
+          <text class="font-mono font-semibold text-sm" :style="mTheme().accentText" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : (formatCount(m.used) + ' used, no limit')"></text>
         </view>
       @endforeach
     @endif

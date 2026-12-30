@@ -3,6 +3,7 @@ import { compileNativeBundle } from '@stacksjs/stx/native'
 import { mountNativeScreen, status } from '@stacksjs/stx/native/testing'
 import { afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { resolve } from 'node:path'
+import { mobileAppearance, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
 
 const root = resolve(import.meta.dir, '../..')
 const files = {
@@ -11,6 +12,7 @@ const files = {
   Overview: 'resources/native/mobile/Overview.stx',
   Quotas: 'resources/native/mobile/Quotas.stx',
   Domains: 'resources/native/mobile/Domains.stx',
+  MobileSettings: 'resources/native/mobile/Settings.stx',
 }
 const code: Record<string, string> = {}
 
@@ -140,6 +142,55 @@ describe('the phone screens', () => {
     open('Domains')
     await screen!.waitFor(() => has('shop.test'), 'the domains')
     expect(has('Verified')).toBe(true)
+  })
+})
+
+describe('the phone appearance', () => {
+  const canvas = (id: string): string | undefined => screen!.byTestID(id)?.style.backgroundColor as string | undefined
+  const bg = (scheme: 'light' | 'dark', id: string): string => paletteFor(scheme, id).backgroundHex
+  const darkTheme = themeOptions('dark').find(o => o.value !== 'ember-hollow')!.value
+  const otherDark = themeOptions('dark').find(o => o.value !== 'ember-hollow' && o.value !== darkTheme)!.value
+
+  it('offers all 41 themes and marks the CommsHQ pair', async () => {
+    open('MobileSettings')
+    await screen!.waitFor(() => !!screen!.byTestID('mobile-swatch-peach-veranda'), 'the swatches')
+    const swatches = screen!.all().filter(n => String(n.props.testID ?? '').startsWith('mobile-swatch-'))
+    expect(swatches).toHaveLength(41)
+    expect(labelled('Peach Veranda, CommsHQ default')).toBeDefined()
+    expect(labelled('Ember Hollow, CommsHQ default')).toBeDefined()
+    expect(canvas('mobile-settings-root')).toBe(bg('light', 'peach-veranda'))
+  })
+
+  it('repaints and saves a chosen mode and theme', async () => {
+    open('MobileSettings')
+    await screen!.waitFor(() => !!screen!.byTestID('mobile-appearance-dark'), 'the modes')
+    screen!.press(screen!.byTestID('mobile-appearance-dark')!)
+    await screen!.waitFor(() => canvas('mobile-settings-root') === bg('dark', 'ember-hollow'), 'the dark default')
+    screen!.press(screen!.byTestID(`mobile-swatch-${darkTheme}`)!)
+    await screen!.waitFor(() => canvas('mobile-settings-root') === bg('dark', darkTheme), 'the chosen theme')
+    expect(String(screen!.stored['commshq.desktop.appearanceMode'])).toBe('dark')
+    expect(String(screen!.stored['commshq.desktop.theme.dark'])).toBe(darkTheme)
+  })
+
+  it('opens another tab on the saved look and reads it again when shown', async () => {
+    open('Overview', { storage: { ...two.storage, 'commshq.desktop.appearanceMode': 'dark', 'commshq.desktop.theme.dark': darkTheme } })
+    await screen!.waitFor(() => canvas('mobile-overview-root') === bg('dark', darkTheme), 'the saved theme')
+    screen!.stored['commshq.desktop.theme.dark'] = otherDark
+    screen!.appear()
+    await screen!.waitFor(() => canvas('mobile-overview-root') === bg('dark', otherDark), 'the theme picked elsewhere')
+  })
+
+  it('falls back to the CommsHQ default for a theme the catalog no longer has', async () => {
+    open('Overview', { storage: { ...two.storage, 'commshq.desktop.theme.light': 'retired-theme' } })
+    await screen!.waitFor(() => !!screen!.byTestID('mobile-overview-root'), 'the screen')
+    expect(canvas('mobile-overview-root')).toBe(bg('light', 'peach-veranda'))
+  })
+
+  it('names a status in words and tints it to match', async () => {
+    open('Overview')
+    await screen!.waitFor(() => has('Bounced'), 'the send')
+    const word = screen!.find(n => n.props.text === 'Bounced' || n.children.includes('Bounced'))
+    expect(word?.style.color).toBe(mobileAppearance(false).dangerText.color)
   })
 })
 

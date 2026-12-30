@@ -1,4 +1,7 @@
 <script client>
+import type { DesktopScheme } from '@stacksjs/stx/native/desktop'
+import { desktopScheme, onDesktopScheme, onScreenAppear } from '../desktop-sync'
+import { mobileAppearance, mobileToneChip, mobileToneText, onAppearanceChange, resolveScheme, selectedMobileLook } from '../desktop/appearance'
 import { playLaunch, takeLaunch } from '../launch-intro'
 import type { CommsProfile, CommsSummary } from '../comms-client'
 import {
@@ -9,7 +12,12 @@ import {
   openExternalUrl,
   triggerHaptic,
 } from '../comms-client'
-import { statusLabel } from '../desktop/dashboard-view'
+import { statusLabel, statusTone } from '../desktop/dashboard-view'
+
+const systemScheme = state<DesktopScheme>(desktopScheme())
+const look = state(selectedMobileLook())
+const activeScheme = derived<DesktopScheme>(() => resolveScheme(look().appearanceMode, systemScheme()))
+const mTheme = derived(() => mobileAppearance(activeScheme() === 'dark', look()[activeScheme()]))
 
 const profile = state<CommsProfile | null>(activeProfile())
 const loading = state(false)
@@ -59,87 +67,117 @@ onMount(() => {
 onMount(() => {
   if (profile())
     void refresh()
+  const stopScheme = onDesktopScheme(next => systemScheme.set(next))
+  const stopAppearance = onAppearanceChange(() => look.set(selectedMobileLook()))
+  const stopAppear = onScreenAppear(() => look.set(selectedMobileLook()))
+  return () => {
+    stopScheme()
+    stopAppearance()
+    stopAppear()
+  }
 })
 </script>
 
-<View class="flex-1">
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <view class="px-4 pt-5 pb-5 bg-gradient-to-br from-[#4338ca] via-[#2a1f7a] to-[#130e3d]">
-    <view class="flex-row items-center justify-between">
-      <view>
-        <text class="font-bold text-2xl text-white">CommsHQ</text>
-        <text class="text-xs text-white/80" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.name || 'Transactional email & domains')"></text>
-      </view>
-      <a class="px-3.5 py-2 bg-white/20 rounded-full" @click="refresh">
-        <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
-      </a>
-    </view>
-
-    @if(profile())
-      <view class="flex-row gap-2.5 mt-4">
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Sent</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="figure(summary()?.sent)"></text>
+<View testID="mobile-overview-root" class="flex-1" :style="mTheme().canvas">
+  <scroll-view class="flex-1" :style="mTheme().canvas">
+    <view class="pb-4 pt-5 px-4 border-b" :style="mTheme().header">
+      <view class="flex-row items-center justify-between">
+        <view class="flex-1 pr-3">
+          <text class="font-bold text-2xl" :style="mTheme().text">CommsHQ</text>
+          <text
+            class="text-xs" :style="mTheme().secondary" :numberOfLines="1"
+            :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.name || 'Email, texts and sender domains')"
+          ></text>
         </view>
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Delivered</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="figure(summary()?.delivered)"></text>
-        </view>
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Contacts</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="figure(summary()?.activeContacts)"></text>
-        </view>
-      </view>
-    @endif
-  </view>
-
-  <view class="px-4 pt-4 pb-6">
-    @if(errorText())
-      <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-        <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
-      </view>
-    @endif
-
-    @if(!profile())
-      <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
-        <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect CommsHQ</text>
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">Open Settings to sign in via browser or paste a read key.</text>
-        <a class="mt-2 items-center py-3 bg-[#4f46e5] rounded-xl" @click="openExternalUrl(DEFAULT_COMMS_URL)">
-          <text class="font-semibold text-sm text-white">Open commshq.org</text>
+        <a
+          accessibilityRole="button"
+          :accessibilityLabel="loading() ? 'Syncing' : 'Refresh'"
+          class="items-center justify-center px-4 min-h-[44px] rounded-full"
+          :style="mTheme().primaryBtn"
+          @click="refresh"
+        >
+          <text class="font-semibold text-xs" :style="mTheme().onPrimary" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
         </a>
       </view>
-    @else
-      <text class="pb-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Recent Sends</text>
-      <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden">
-        @if(recentSends().length === 0)
-          <view class="p-4">
-            <text class="text-sm text-neutral-500 dark:text-neutral-400" :text="summary() ? 'No recent sends yet.' : (loading() ? 'Loading recent sends.' : 'Recent sends are not loaded.')"></text>
+
+      @if(profile())
+        <view class="flex-row gap-2.5 mt-4">
+          <view class="flex-1 p-3.5 border rounded-2xl" :style="mTheme().card">
+            <text class="text-xs" :style="mTheme().secondary">Sent</text>
+            <text class="mt-1 font-bold font-mono text-xl" :style="mTheme().text" :text="figure(summary()?.sent)"></text>
           </view>
-        @else
-          @foreach(recentSends() as send)
-            <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-              <view class="flex-1 pr-3">
-                <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="send.subject || '(No subject)'"></text>
-                <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')"></text>
-              </view>
-              <text class="text-xs font-semibold text-[#4f46e5]" :text="statusLabel(send.status)"></text>
+          <view class="flex-1 p-3.5 border rounded-2xl" :style="mTheme().card">
+            <text class="text-xs" :style="mTheme().secondary">Delivered</text>
+            <text class="mt-1 font-bold font-mono text-xl" :style="mTheme().text" :text="figure(summary()?.delivered)"></text>
+          </view>
+          <view class="flex-1 p-3.5 border rounded-2xl" :style="mTheme().card">
+            <text class="text-xs" :style="mTheme().secondary">Contacts</text>
+            <text class="mt-1 font-bold font-mono text-xl" :style="mTheme().text" :text="figure(summary()?.activeContacts)"></text>
+          </view>
+        </view>
+      @endif
+    </view>
+
+    <view class="pb-6 pt-4 px-4">
+      @if(errorText())
+        <view class="mb-3 p-3.5 border rounded-2xl" :style="mTheme().dangerChip">
+          <text class="text-xs" :style="mTheme().dangerText" :text="errorText()"></text>
+        </view>
+      @endif
+
+      @if(!profile())
+        <view class="gap-2.5 p-5 border rounded-2xl" :style="mTheme().card">
+          <text class="font-semibold text-base" :style="mTheme().text">Connect CommsHQ</text>
+          <text class="text-sm" :style="mTheme().secondary">Open Settings to sign in with your browser or paste a read key.</text>
+          <a
+            accessibilityRole="link"
+            class="items-center justify-center mt-2 min-h-[44px] rounded-xl"
+            :style="mTheme().primaryBtn"
+            @click="openExternalUrl(DEFAULT_COMMS_URL)"
+          >
+            <text class="font-semibold text-sm" :style="mTheme().onPrimary">Open commshq.org</text>
+          </a>
+        </view>
+      @else
+        <text class="pb-2 px-1 font-medium text-xs tracking-wide uppercase" :style="mTheme().secondary">Recent Sends</text>
+        <view class="overflow-hidden border rounded-2xl" :style="mTheme().card">
+          @if(recentSends().length === 0)
+            <view class="p-4">
+              <text class="text-sm" :style="mTheme().secondary" :text="summary() ? 'No recent sends yet.' : (loading() ? 'Loading recent sends.' : 'Recent sends are not loaded.')"></text>
             </view>
-          @endforeach
-        @endif
-      </view>
-    @endif
-  </view>
-</scroll-view>
+          @else
+            @foreach(recentSends() as send)
+              <view class="flex-row items-center justify-between px-4 py-3 border-b" :style="mTheme().line">
+                <view class="flex-1 pr-3">
+                  <text
+                    class="font-semibold text-sm" :style="mTheme().text" :numberOfLines="1"
+                    :text="send.subject || '(No subject)'"
+                  ></text>
+                  <text
+                    class="text-xs" :style="mTheme().secondary" :numberOfLines="1"
+                    :text="send.from + ' · ' + send.recipientCount + (send.recipientCount === 1 ? ' recipient' : ' recipients')"
+                  ></text>
+                </view>
+                <view class="px-2.5 py-1 border rounded-full" :style="mobileToneChip(mTheme(), statusTone(send.status))">
+                  <text class="font-semibold text-xs" :style="mobileToneText(mTheme(), statusTone(send.status))" :text="statusLabel(send.status)"></text>
+                </view>
+              </view>
+            @endforeach
+          @endif
+        </view>
+      @endif
+    </view>
+  </scroll-view>
   <View
     :if="launchPhase() !== 'done'"
     testID="launch-intro"
     :accessibilityHidden="true"
-    class="absolute inset-0 items-center justify-center bg-[#f8f7ff] dark:bg-[#110f26]"
-    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
+    class="absolute inset-0 items-center justify-center"
+    :style="launchPhase() === 'fade' ? { ...mTheme().canvas, opacity: 0 } : { ...mTheme().canvas, opacity: 1 }"
   >
     <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
-      <Text class="font-bold text-[#151921] text-[39px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Comms'"></Text>
-      <Text class="font-bold text-[#4338ca] text-[39px] tracking-[-1.3px] dark:text-[#a79aff]" :text="'HQ'"></Text>
+      <Text class="font-bold text-[39px] tracking-[-1.3px]" :style="mTheme().text" :text="'Comms'" />
+      <Text class="font-bold text-[39px] tracking-[-1.3px]" :style="mTheme().accentText" :text="'HQ'" />
     </View>
   </View>
 </View>
