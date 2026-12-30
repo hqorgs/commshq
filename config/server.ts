@@ -36,14 +36,13 @@ export default {
    * unreachable.
    */
   // The links in subscription emails are GETs on the API (routes/public.ts),
-  // so they have to be forwarded; without this /confirm/{token} rendered the
-  // views server's 404 and no one could ever confirm. OPTIONS joins the
-  // default verbs so the CORS preflight a cross-site signup sends reaches the
-  // API's router, which answers it; listing `/forms/` as a prefix instead
-  // would also swallow the /forms page.
+  // and agent discovery, MCP, and CommsShield widget routes live on the API
+  // process (routes/agent-discovery.ts and routes/infra.ts), so they must be
+  // forwarded in split views/API deployments. OPTIONS joins the default verbs
+  // so CORS preflights reach the API router.
   proxy: {
-    prefixes: ['/confirm/', '/unsubscribe/', '/preferences/'],
-    paths: [],
+    prefixes: ['/confirm/', '/unsubscribe/', '/preferences/', '/.well-known/', '/mcp/'],
+    paths: ['/mcp', '/llms.txt', '/skill.md', '/auth.md', '/openapi.json', '/shield.js'],
     methods: ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   },
 
