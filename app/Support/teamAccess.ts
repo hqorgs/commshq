@@ -33,6 +33,11 @@ export function isReadOnlyRole(role: unknown): boolean {
   return READ_ONLY_ROLES.includes(String(role || '').toLowerCase())
 }
 
+/** Support role: lookup recipients, inspect PII-masked events, manage suppressions, and open tickets. */
+export function isSupportRole(role: unknown): boolean {
+  return ['owner', 'admin', 'support'].includes(String(role || '').toLowerCase())
+}
+
 export function isOwner(role: unknown): boolean {
   return String(role || '').toLowerCase() === 'owner'
 }
