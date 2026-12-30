@@ -168,6 +168,122 @@ function unresolvedAttributes(html: string): string[] {
   return [...found]
 }
 
+export function assertOpenApiDocument(raw: string): void {
+  let parsed: Record<string, unknown>
+  try {
+    parsed = JSON.parse(raw) as Record<string, unknown>
+  }
+  catch {
+    throw new Error(`GET /openapi.json returned invalid JSON: ${raw.slice(0, 160)}`)
+  }
+  if (typeof parsed.openapi !== 'string' || !parsed.openapi.startsWith('3.'))
+    throw new Error(`GET /openapi.json missing OpenAPI 3.x version: ${raw.slice(0, 160)}`)
+  if (!parsed.paths || typeof parsed.paths !== 'object' || Object.keys(parsed.paths as object).length === 0)
+    throw new Error('GET /openapi.json declares no API paths.')
+}
+
+export function assertMcpInitializeResponse(raw: string): void {
+  let parsed: { result?: { protocolVersion?: unknown, serverInfo?: { name?: unknown } }, error?: unknown }
+  try {
+    parsed = JSON.parse(raw)
+  }
+  catch {
+    throw new Error(`POST /mcp returned invalid JSON: ${raw.slice(0, 160)}`)
+  }
+  if (parsed.error)
+    throw new Error(`POST /mcp initialize returned an error: ${JSON.stringify(parsed.error).slice(0, 160)}`)
+  if (typeof parsed.result?.protocolVersion !== 'string' || !parsed.result.protocolVersion)
+    throw new Error(`POST /mcp initialize missing protocolVersion: ${raw.slice(0, 160)}`)
+}
+
+export function assertDomainHealthResponse(raw: string): void {
+  let parsed: { domain?: unknown, grade?: unknown, checks?: unknown }
+  try {
+    parsed = JSON.parse(raw)
+  }
+  catch {
+    throw new Error(`GET /api/public/domain-health returned invalid JSON: ${raw.slice(0, 160)}`)
+  }
+  if (typeof parsed.grade !== 'string' || !Array.isArray(parsed.checks) || parsed.checks.length === 0)
+    throw new Error(`GET /api/public/domain-health returned an incomplete payload: ${raw.slice(0, 160)}`)
+}
+
+async function assertCommsHqSurfaces(): Promise<void> {
+  const htmlPages: Array<[string, string]> = [
+    ['/compare/postshiba', 'PostShiba'],
+    ['/tools/email-domain-checker', 'domain'],
+    ['/shield', 'CommsShield'],
+    ['/integrations', 'Google Business'],
+  ]
+  for (const [path, marker] of htmlPages) {
+    const html = await readWithRetry(path)
+    if (!html.includes(marker))
+      throw new Error(`Deployed ${path} does not contain expected marker "${marker}".`)
+    const leftovers = unresolvedAttributes(html)
+    if (leftovers.length > 0)
+      throw new Error(`Deployed ${path} ships ${leftovers.length} unresolved stx expression(s): ${leftovers.join(', ')}`)
+  }
+
+  const textEndpoints: Array<[string, string]> = [
+    ['/llms.txt', 'CommsHQ'],
+    ['/skill.md', 'name: commshq'],
+    ['/auth.md', 'Bearer'],
+    ['/api/v1/openapi.yaml', 'openapi: 3.1.0'],
+  ]
+  for (const [path, marker] of textEndpoints) {
+    const res = await fetch(`${baseUrl}${path}`, { signal: AbortSignal.timeout(10_000) })
+    const body = await res.text()
+    if (!res.ok)
+      throw new Error(`${baseUrl}${path} returned HTTP ${res.status}.`)
+    if (!body.includes(marker))
+      throw new Error(`${baseUrl}${path} did not contain expected marker "${marker}".`)
+  }
+
+  const openApiRes = await fetch(`${baseUrl}/openapi.json`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+  if (!openApiRes.ok)
+    throw new Error(`${baseUrl}/openapi.json returned HTTP ${openApiRes.status}.`)
+  assertOpenApiDocument(await openApiRes.text())
+
+  for (const [path, key] of [['/.well-known/mcp-server-card', 'remotes'], ['/.well-known/api-catalog', 'linkset']] as const) {
+    const res = await fetch(`${baseUrl}${path}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+    const body = await res.text()
+    if (!res.ok)
+      throw new Error(`${baseUrl}${path} returned HTTP ${res.status}.`)
+    const parsed = JSON.parse(body) as Record<string, unknown>
+    if (!(key in parsed))
+      throw new Error(`${baseUrl}${path} JSON missing "${key}" field.`)
+  }
+
+  const shieldRes = await fetch(`${baseUrl}/shield.js?smoke=${Date.now()}`, { signal: AbortSignal.timeout(10_000) })
+  const shieldCt = shieldRes.headers.get('content-type') || ''
+  const shieldBody = await shieldRes.text()
+  if (!shieldRes.ok || !shieldCt.includes('javascript') || !shieldBody.includes('window.CommsShield'))
+    throw new Error(`${baseUrl}/shield.js failed (${shieldRes.status}, ${shieldCt}).`)
+
+  const healthRes = await fetch(`${baseUrl}/api/public/domain-health?domain=${encodeURIComponent(contract.domain)}`, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!healthRes.ok)
+    throw new Error(`${baseUrl}/api/public/domain-health returned HTTP ${healthRes.status}.`)
+  assertDomainHealthResponse(await healthRes.text())
+
+  const mcpRes = await fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'accept': 'application/json, text/event-stream' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'commshq-smoke', version: '1.0' } },
+    }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!mcpRes.ok)
+    throw new Error(`POST ${baseUrl}/mcp returned HTTP ${mcpRes.status}.`)
+  assertMcpInitializeResponse(await mcpRes.text())
+}
+
 if (import.meta.main) {
   const home = await readWithRetry('/')
   if (!home.includes(contract.homeText)) throw new Error(`Homepage does not contain the expected release marker: ${contract.homeText}`)
@@ -267,7 +383,9 @@ if (import.meta.main) {
   if (robots.includes('http://localhost')) throw new Error('Deployed robots.txt contains a localhost URL.')
   if (!robots.includes(new URL(baseUrl).hostname)) throw new Error(`Deployed robots.txt does not name ${new URL(baseUrl).hostname}.`)
 
+  if (appName === 'commshq') await assertCommsHqSurfaces()
+
   const signedIn = await assertSignInWorks()
 
-  console.log(`Deployment smoke passed for ${baseUrl}: homepage, login, ${signedIn ? 'a real sign-in, ' : ''}robots metadata, and no unresolved stx expressions are live.`)
+  console.log(`Deployment smoke passed for ${baseUrl}: homepage, login, ${appName === 'commshq' ? 'agent discovery, MCP, shield, domain health, ' : ''}${signedIn ? 'a real sign-in, ' : ''}robots metadata, and no unresolved stx expressions are live.`)
 }

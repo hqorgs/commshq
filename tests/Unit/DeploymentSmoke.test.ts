@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test'
-import { assertSessionCookie, assertSessionCookieAttributes } from '../../scripts/smoke-deployment'
+import {
+  assertDomainHealthResponse,
+  assertMcpInitializeResponse,
+  assertOpenApiDocument,
+  assertSessionCookie,
+  assertSessionCookieAttributes,
+} from '../../scripts/smoke-deployment'
 
 /**
  * The deploy smoke test signs in for real and spends the session on an
@@ -62,5 +68,25 @@ describe('deployment smoke: session cookie attributes', () => {
     const base = 'auth-token=abc; Path=/; HttpOnly; SameSite=Lax; Secure'
     expect(() => assertSessionCookieAttributes(base)).toThrow('no positive Max-Age')
     expect(() => assertSessionCookieAttributes(`${base}; Max-Age=0`)).toThrow('no positive Max-Age')
+  })
+})
+
+describe('deployment smoke: discovery, MCP, and domain health validators', () => {
+  it('validates OpenAPI 3.x payloads', () => {
+    expect(() => assertOpenApiDocument(JSON.stringify({ openapi: '3.1.0', paths: { '/api/v1/emails': {} } }))).not.toThrow()
+    expect(() => assertOpenApiDocument('<html>404</html>')).toThrow('invalid JSON')
+    expect(() => assertOpenApiDocument(JSON.stringify({ openapi: '2.0', paths: {} }))).toThrow('OpenAPI 3.x')
+    expect(() => assertOpenApiDocument(JSON.stringify({ openapi: '3.1.0', paths: {} }))).toThrow('no API paths')
+  })
+
+  it('validates MCP JSON-RPC initialize responses', () => {
+    expect(() => assertMcpInitializeResponse(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-11-25' } }))).not.toThrow()
+    expect(() => assertMcpInitializeResponse(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32600, message: 'bad' } }))).toThrow('returned an error')
+    expect(() => assertMcpInitializeResponse(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }))).toThrow('missing protocolVersion')
+  })
+
+  it('validates public domain health payloads', () => {
+    expect(() => assertDomainHealthResponse(JSON.stringify({ domain: 'commshq.org', grade: 'B', checks: [{ id: 'mx' }] }))).not.toThrow()
+    expect(() => assertDomainHealthResponse(JSON.stringify({ domain: 'commshq.org' }))).toThrow('incomplete payload')
   })
 })
