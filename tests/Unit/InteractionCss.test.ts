@@ -61,3 +61,16 @@ describe('the homepage controls', () => {
     expect(reduce).toContain('.faq-stack summary i { transition: color var(--t-interactive, 150ms ease-in-out); }')
   })
 })
+
+describe('focus rings', () => {
+  const rules = preflights.join('\n')
+
+  it('ring in the teal accent, and in the panel ink inside a teal panel', () => {
+    expect(rules).toContain(':root{--focus-ring:var(--coral)}')
+    expect(rules).toContain(':where(.bg-coral,.bg-accent) *{--focus-ring:var(--coral-ink)}')
+  })
+
+  it('the hero pills take the light ring on the wallpaper', () => {
+    expect(home).toContain('.hero-backdrop .cta-pill:focus-visible { outline-color: #effaf8; }')
+  })
+})
