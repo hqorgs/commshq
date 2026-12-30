@@ -3,7 +3,7 @@
  * browser, so the select is usable in the first paint. */
 import { CONNECTORS } from '../../data/integrations-query'
 
-export const connectorOptions = CONNECTORS.filter(connector => !connector.signIn)
+export const connectorOptions = CONNECTORS.filter(connector => connector.apiKey)
 </script>
 
 <script client>
@@ -294,6 +294,7 @@ onMount(() => {
             <div :if="access().manage && (confirmId() === 0 || confirmId() !== connector.credentialId)" class="flex flex-wrap gap-2 shrink-0">
               <button :if="!connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in with Google' : 'Connect' }}</button>
               <button :if="connector.connected" type="button" @click="connect(connector)" :disabled="signingIn()" :aria-busy="signingIn()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">{{ connector.signIn ? 'Sign in again' : 'Replace credential' }}</button>
+              <button :if="connector.signIn && connector.apiKey" type="button" @click="openFor(connector.provider)" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">{{ connector.connected ? 'Use Places API key' : 'Or paste Places API key' }}</button>
               <button :if="connector.connected" type="button" @click="askRemove(connector.credentialId)" :disabled="busyId() !== 0" :aria-busy="busyId() === connector.credentialId" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyId() === connector.credentialId)">Remove</span>
                 <span :show="busyId() === connector.credentialId" style="display:none">Removing...</span>

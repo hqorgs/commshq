@@ -41,9 +41,10 @@ const ALL_CONNECTORS = [
   {
     provider: 'google_business',
     label: 'Google Business',
-    purpose: 'Reads the reviews on your Google Business listings for the Reputation page.',
-    hint: 'Sign in with the Google account that manages the listing. The profile identifier is accounts/{account}/locations/{location}.',
+    purpose: 'Reads reviews from Google Business Profile listings and Google Places, and posts owner replies.',
+    hint: 'Sign in with Google for accounts/{account}/locations/{location} listings and direct replies, or store a Google Places API key (AIza...) for Place IDs.',
     signIn: true,
+    apiKey: true,
   },
   {
     provider: 'yelp',
@@ -51,12 +52,14 @@ const ALL_CONNECTORS = [
     purpose: 'Reads the reviews on your Yelp listings for the Reputation page.',
     hint: 'Store a Yelp Fusion API key as the credential value.',
     signIn: false,
+    apiKey: true,
   },
 ] as const
 
 export const CONNECTORS = ALL_CONNECTORS.filter(item => item.provider !== 'google_business' || GOOGLE_REVIEWS)
 
 export const GOOGLE_CONNECT_ENDPOINT = '/api/v1/integrations/google/connect'
+export const GOOGLE_LOCATIONS_ENDPOINT = '/api/v1/integrations/google/locations'
 
 /** What came of signing in with Google, from the address it sent the browser back to. */
 export function googleResultMessage(result: string | null | undefined): { ok: boolean, text: string } | null {
@@ -94,6 +97,7 @@ export interface ConnectorView {
   purpose: string
   hint: string
   signIn: boolean
+  apiKey: boolean
   connected: boolean
   /** The stored credential's id, 0 when there is none. */
   credentialId: number
@@ -124,6 +128,7 @@ export function toConnectorViews(body: { data?: CredentialRow[] } | null | undef
       purpose: connector.purpose,
       hint: connector.hint,
       signIn: connector.signIn,
+      apiKey: connector.apiKey,
       connected: Boolean(row),
       credentialId: row ? Number(row.id) : 0,
       standing,
@@ -135,9 +140,12 @@ export function connectorLabel(provider?: string | null): string {
   return CONNECTORS.find(item => item.provider === provider)?.label ?? 'This service'
 }
 
+const GOOGLE_PLACES_KEY_RE = /^(?:AIza[0-9A-Za-z_-]{20,}|places:[0-9A-Za-z_-]{8,})$/
+
 /** Why a credential cannot be stored, by the rule the server applies. */
 export function credentialDraftError(draft: { provider?: string, value?: string }): string {
-  if (!CONNECTORS.some(item => item.provider === draft.provider && !item.signIn))
+  const connector = CONNECTORS.find(item => item.provider === draft.provider && item.apiKey)
+  if (!connector)
     return 'Choose the service this credential is for.'
   const value = (draft.value ?? '').trim()
   if (!value)
@@ -148,6 +156,8 @@ export function credentialDraftError(draft: { provider?: string, value?: string 
     return `That is too short to be a credential. It needs at least ${CREDENTIAL_MIN} characters.`
   if (value.length > CREDENTIAL_MAX)
     return `A credential can be at most ${CREDENTIAL_MAX} characters.`
+  if (connector.provider === 'google_business' && !GOOGLE_PLACES_KEY_RE.test(value))
+    return 'Paste a Google Places API key starting with AIza, or use Sign in with Google instead.'
   return ''
 }
 

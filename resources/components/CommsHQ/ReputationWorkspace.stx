@@ -34,6 +34,7 @@ import {
   actionErrorMessage,
   alertsUrl,
   decisionUrl,
+  GOOGLE_LOCATIONS_ENDPOINT,
   listErrorMessage,
   MENTIONS_PER_PAGE,
   mentionsUrl,
@@ -43,6 +44,8 @@ import {
   profileSaveErrorMessage,
   profilesUrl,
   profileUrl,
+  replyDraftError,
+  replyUrl,
   ruleDraftError,
   rulePayload,
   RULES_ENDPOINT,
@@ -54,7 +57,7 @@ import {
   toRuleViews,
   triageUrl,
 } from '../../data/reputation-query'
-import type { AlertView, MentionView, ProfileView, RuleView } from '../../data/reputation-query'
+import type { AlertView, GoogleLocationOption, MentionView, ProfileView, RuleView } from '../../data/reputation-query'
 import { NO_ACCESS, readWorkspaceAccess } from '../../data/workspace-access'
 
 const profiles = state<ProfileView[]>([])
@@ -77,11 +80,18 @@ const busyAction = state('')
 const pagerSource = state('')
 
 const addOpen = state(false)
-const addPlatform = state('yelp')
+const addPlatform = state('google_business')
 const addName = state('')
 const addExternalId = state('')
 const saving = state(false)
 const addError = state('')
+const googleLocations = state<GoogleLocationOption[]>([])
+const loadingLocations = state(false)
+const locationsError = state('')
+
+const replyMentionId = state(0)
+const replyDraft = state('')
+const replyError = state('')
 
 /* The profile whose Remove has been pressed once and is waiting for the second. */
 const confirmId = state(0)
@@ -228,6 +238,126 @@ function triage(id: MentionView['id'], status: string) {
   void send(`mention:${id}`, triageUrl(id), { status })
 }
 
+function openReply(mention: MentionView) {
+  replyMentionId.set(mention.id)
+  replyDraft.set(mention.replyText || '')
+  replyError.set('')
+}
+
+function closeReply() {
+  replyMentionId.set(0)
+  replyDraft.set('')
+  replyError.set('')
+}
+
+async function submitReply(id: MentionView['id']) {
+  const problem = replyDraftError(replyDraft())
+  if (problem) {
+    replyError.set(problem)
+    return
+  }
+  if (busyKey())
+    return
+  busyKey.set(`reply:${id}`)
+  busyAction.set('reply')
+  replyError.set('')
+  actionError.set('')
+  try {
+    const response = await fetch(replyUrl(id), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-Token': csrfToken() || '',
+      },
+      body: JSON.stringify({ comment: replyDraft().trim() }),
+    })
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { error?: string } | null
+      replyError.set(payload?.error || actionErrorMessage(response.status))
+      return
+    }
+    closeReply()
+    await load()
+  }
+  catch {
+    replyError.set('The reply could not be posted. Check your connection and try again.')
+  }
+  finally {
+    busyKey.set('')
+    busyAction.set('')
+  }
+}
+
+async function removeReply(id: MentionView['id']) {
+  if (busyKey())
+    return
+  busyKey.set(`reply:${id}`)
+  busyAction.set('delete_reply')
+  replyError.set('')
+  actionError.set('')
+  try {
+    const response = await fetch(replyUrl(id), {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-Token': csrfToken() || '',
+      },
+    })
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { error?: string } | null
+      actionError.set(payload?.error || actionErrorMessage(response.status))
+      return
+    }
+    closeReply()
+    await load()
+  }
+  catch {
+    actionError.set('The reply could not be removed. Check your connection and try again.')
+  }
+  finally {
+    busyKey.set('')
+    busyAction.set('')
+  }
+}
+
+async function loadGoogleLocations() {
+  if (loadingLocations())
+    return
+  loadingLocations.set(true)
+  locationsError.set('')
+  try {
+    const response = await fetch(GOOGLE_LOCATIONS_ENDPOINT, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+    const payload = await response.json().catch(() => null) as { data?: GoogleLocationOption[], error?: string } | null
+    if (!response.ok) {
+      locationsError.set(payload?.error || listErrorMessage(response.status))
+      googleLocations.set([])
+      return
+    }
+    const items = Array.isArray(payload?.data) ? payload.data : []
+    googleLocations.set(items)
+    if (items.length === 0)
+      locationsError.set('No Google Business Profile locations were returned for this account.')
+  }
+  catch {
+    locationsError.set('Google locations could not be loaded. Check your connection and try again.')
+  }
+  finally {
+    loadingLocations.set(false)
+  }
+}
+
+function pickGoogleLocation(loc: GoogleLocationOption) {
+  addName.set(loc.title)
+  addExternalId.set(loc.resourceName)
+  addError.set('')
+}
+
 function decide(id: AlertView['id'], decision: string) {
   void send(`alert:${id}`, decisionUrl(id), { decision })
 }
@@ -368,8 +498,26 @@ onMount(() => {
         </label>
         <label class="block font-bold text-xs">
           Platform identifier
-          <input x-model.trim="addExternalId" type="text" autocomplete="off" maxlength="255" class="mt-1 field" placeholder="The id the platform uses for it">
+          <input x-model.trim="addExternalId" type="text" autocomplete="off" maxlength="255" class="mt-1 field" :placeholder="addPlatform() === 'google_business' ? 'accounts/123/locations/456 or Place ID ChIJ...' : 'The id the platform uses for it'">
         </label>
+      </div>
+      <div :if="addPlatform() === 'google_business'" class="mt-3 p-3 bg-surface-sunken border border-line rounded-control">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p class="m-0 text-fg-muted text-xs">Use a Business Profile resource (<code class="font-mono">accounts/.../locations/...</code>) with Google sign-in, or any Google Place ID (<code class="font-mono">ChIJ...</code>) with a Places API key.</p>
+          <button type="button" @click="loadGoogleLocations()" :disabled="loadingLocations()" :aria-busy="loadingLocations()" class="px-4 min-h-10 font-bold text-fg text-xs bg-panel hover:bg-surface-hover border border-line rounded-pill shrink-0 disabled:opacity-60">
+            <span :show="!loadingLocations()">Load Google locations</span>
+            <span :show="loadingLocations()" style="display:none">Loading...</span>
+          </button>
+        </div>
+        <p :if="locationsError()" class="mt-2 mb-0 font-bold text-danger text-xs" role="alert">{{ locationsError() }}</p>
+        <div :if="googleLocations().length > 0" class="flex flex-wrap gap-2 mt-3">
+          <template :for="loc in googleLocations()" :key="loc.resourceName">
+            <button type="button" @click="pickGoogleLocation(loc)" class="px-3 py-1.5 text-left text-xs bg-panel hover:bg-surface-hover border border-line rounded-control">
+              <span class="block font-bold text-fg">{{ loc.title }}</span>
+              <span class="block text-fg-muted">{{ loc.address || loc.resourceName }}</span>
+            </button>
+          </template>
+        </div>
       </div>
       <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
       <div class="flex gap-2 mt-4">
@@ -517,8 +665,33 @@ onMount(() => {
               <p class="text-fg-muted text-xs">{{ mention.kindLabel }} on {{ mention.platformLabel }}, {{ mention.postedLabel }}</p>
             </div>
             <p class="mt-2 max-w-3xl text-sm">{{ mention.body }}</p>
+            <div :if="mention.replyText" class="mt-3 p-3 max-w-3xl bg-surface-sunken border border-line rounded-control">
+              <p class="m-0 font-bold text-fg-muted text-xs uppercase tracking-wide">Owner reply on Google</p>
+              <p class="mt-1 mb-0 text-sm">{{ mention.replyText }}</p>
+            </div>
             <p class="mt-2 text-fg-muted text-xs"><span :if="mention.ratingLabel">Rated {{ mention.ratingLabel }}. </span>{{ mention.sentimentLabel }}. {{ mention.statusLabel }}.</p>
+            <div :if="access().write && replyMentionId() === mention.id" class="mt-3 p-4 max-w-3xl bg-surface-sunken border border-line rounded-control">
+              <label class="block font-bold text-xs">
+                Public reply on Google Business Profile
+                <textarea x-model="replyDraft" rows="3" maxlength="4096" class="mt-1 field" placeholder="Thank the reviewer or explain how you fixed it."></textarea>
+              </label>
+              <p :if="replyError()" class="mt-2 mb-0 font-bold text-danger text-xs" role="alert">{{ replyError() }}</p>
+              <div class="flex flex-wrap gap-2 mt-3">
+                <button type="button" @click="submitReply(mention.id)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'reply:' + mention.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                  <span :show="!(busyKey() === 'reply:' + mention.id && busyAction() === 'reply')">Post reply to Google</span>
+                  <span :show="busyKey() === 'reply:' + mention.id && busyAction() === 'reply'" style="display:none">Posting...</span>
+                </button>
+                <button :if="mention.replyText" type="button" @click="removeReply(mention.id)" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'reply:' + mention.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
+                  <span :show="!(busyKey() === 'reply:' + mention.id && busyAction() === 'delete_reply')">Remove reply</span>
+                  <span :show="busyKey() === 'reply:' + mention.id && busyAction() === 'delete_reply'" style="display:none">Removing...</span>
+                </button>
+                <button type="button" @click="closeReply()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Cancel</button>
+              </div>
+            </div>
             <div :if="access().write" class="flex flex-wrap gap-2 mt-3">
+              <button :if="mention.canReply && replyMentionId() !== mention.id" type="button" @click="openReply(mention)" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">
+                {{ mention.replyText ? 'Edit Google reply' : 'Reply on Google' }}
+              </button>
               <button :if="mention.status !== 'triaged'" type="button" @click="triage(mention.id, 'triaged')" :disabled="busyKey() !== ''" :aria-busy="busyKey() === 'mention:' + mention.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50">
                 <span :show="!(busyKey() === 'mention:' + mention.id && busyAction() === 'triaged')">Mark triaged</span>
                 <span :show="busyKey() === 'mention:' + mention.id && busyAction() === 'triaged'" style="display:none">Saving...</span>

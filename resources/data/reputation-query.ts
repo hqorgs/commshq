@@ -29,6 +29,7 @@ export const PROFILES_ENDPOINT = '/api/v1/monitored-profiles'
 export const MENTIONS_ENDPOINT = '/api/v1/reputation-mentions'
 export const ALERTS_ENDPOINT = '/api/v1/reputation-alerts'
 export const RULES_ENDPOINT = '/api/v1/reputation-alert-rules'
+export const GOOGLE_LOCATIONS_ENDPOINT = '/api/v1/integrations/google/locations'
 
 export const MENTIONS_PER_PAGE = 25
 
@@ -142,8 +143,20 @@ export function triageUrl(id: number): string {
   return `${MENTIONS_ENDPOINT}/${Math.trunc(Number(id))}/triage`
 }
 
+export function replyUrl(id: number): string {
+  return `${MENTIONS_ENDPOINT}/${Math.trunc(Number(id))}/reply`
+}
+
 export function decisionUrl(id: number): string {
   return `${ALERTS_ENDPOINT}/${Math.trunc(Number(id))}/decision`
+}
+
+export interface GoogleLocationOption {
+  resourceName: string
+  title: string
+  address: string
+  placeId: string | null
+  mapsUri: string | null
 }
 
 export interface ProfileRow {
@@ -202,10 +215,12 @@ export interface MentionRow {
   sentiment?: string | null
   status?: string | null
   posted_at?: string | null
+  raw?: string | Record<string, unknown> | null
 }
 
 export interface MentionView {
   id: number
+  platform: string
   author: string
   platformLabel: string
   kindLabel: string
@@ -216,6 +231,10 @@ export interface MentionView {
   status: string
   statusLabel: string
   postedLabel: string
+  /** The owner's reply on Google Business Profile, when one exists. */
+  replyText: string
+  /** True when the mention comes from Google Business and can accept an owner reply. */
+  canReply: boolean
 }
 
 const MENTION_STATUS_LABELS: Record<string, string> = {
@@ -223,6 +242,25 @@ const MENTION_STATUS_LABELS: Record<string, string> = {
   triaged: 'Triaged',
   responded: 'Responded',
   ignored: 'Ignored',
+}
+
+function extractOwnerReply(raw: unknown): string {
+  let parsed: Record<string, unknown> | null = null
+  if (typeof raw === 'string') {
+    try {
+      const candidate = JSON.parse(raw)
+      if (candidate && typeof candidate === 'object')
+        parsed = candidate as Record<string, unknown>
+    }
+    catch {
+      return ''
+    }
+  }
+  else if (raw && typeof raw === 'object') {
+    parsed = raw as Record<string, unknown>
+  }
+  const reply = parsed?.reviewReply as { comment?: unknown } | undefined
+  return typeof reply?.comment === 'string' ? reply.comment.trim() : ''
 }
 
 /**
@@ -235,8 +273,10 @@ const MENTION_STATUS_LABELS: Record<string, string> = {
 export function toMentionView(row: MentionRow, locale?: string): MentionView {
   const rating = Number(row.rating)
   const status = String(row.status || 'new')
+  const platform = String(row.platform || '')
   return {
     id: row.id,
+    platform,
     author: (row.author_name || row.author_handle || '').trim() || 'Unknown author',
     platformLabel: platformLabel(row.platform),
     kindLabel: titleCase(String(row.kind || 'mention')),
@@ -246,7 +286,18 @@ export function toMentionView(row: MentionRow, locale?: string): MentionView {
     status,
     statusLabel: MENTION_STATUS_LABELS[status] || titleCase(status),
     postedLabel: formatSeen(row.posted_at, locale),
+    replyText: extractOwnerReply(row.raw),
+    canReply: platform === 'google_business',
   }
+}
+
+export function replyDraftError(comment: string): string {
+  const trimmed = comment.trim()
+  if (!trimmed)
+    return 'Write a reply before posting.'
+  if (trimmed.length > 4096)
+    return 'A Google review reply can be at most 4096 characters.'
+  return ''
 }
 
 export function toMentionViews(body: { data?: MentionRow[] } | null | undefined, locale?: string): MentionView[] {
