@@ -412,10 +412,10 @@ const structuredData = JSON.stringify({
       <div class="flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between mx-auto px-5 py-10 lg:px-8 max-w-7xl">
         <p class="m-0 font-bold ink">CommsHQ</p>
         <nav aria-label="Footer" class="flex flex-wrap gap-x-6 gap-y-3 text-sm">
-          <StxLink class="muted" to="/security">Security</StxLink>
-          <StxLink class="muted" to="/privacy">Privacy</StxLink>
-          <StxLink class="muted" to="/terms">Terms</StxLink>
-          <a class="muted" href="mailto:hello@commshq.org">Contact</a>
+          <StxLink class="link-quiet muted" to="/security">Security</StxLink>
+          <StxLink class="link-quiet muted" to="/privacy">Privacy</StxLink>
+          <StxLink class="link-quiet muted" to="/terms">Terms</StxLink>
+          <a class="link-quiet muted" href="mailto:hello@commshq.org">Contact</a>
         </nav>
         <p class="m-0 text-sm muted">Built with Stacks.</p>
       </div>

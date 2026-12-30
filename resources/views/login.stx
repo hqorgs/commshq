@@ -113,7 +113,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 @section('content')
 <div class="max-w-sm w-full">
   <div class="mb-8 text-center">
-    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="CommsHQ home">
+    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="CommsHQ home">
       <span class="auth-mark" aria-hidden="true">C</span>
       <span class="font-bold text-2xl ink">CommsHQ</span>
     </StxLink>
@@ -129,12 +129,12 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
       <div>
         <div class="flex items-baseline justify-between mb-1.5">
           <label for="password" class="font-medium text-xs ink">Password</label>
-          <StxLink to="/forgot-password" class="text-xs muted">Forgot?</StxLink>
+          <StxLink to="/forgot-password" class="text-xs link-quiet muted">Forgot?</StxLink>
         </div>
         <input id="password" name="password" type="password" required autocomplete="current-password" class="field" :aria-invalid="error() ? 'true' : 'false'" :aria-describedby="error() ? 'login-error' : ''">
       </div>
 
-      <label for="remember" class="flex gap-2 items-center text-xs cursor-pointer muted">
+      <label for="remember" class="flex gap-2 items-center text-xs hover:text-fg cursor-pointer muted">
         <input id="remember" name="remember" type="checkbox" class="border-tone rounded">
         Keep me signed in for 30 days
       </label>
@@ -142,7 +142,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
       {{-- Both labels are static text toggled by :show, an attribute
           binding. A reactive expression in the button's own text would make
           stx cloak it, and this button is the whole page. --}}
-      <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed">
+      <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed cta-solid">
         <span :show="!loading()">Sign in</span>
         <span :show="loading()" style="display:none">Signing in...</span>
       </button>
@@ -157,7 +157,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
         <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" placeholder="123456" class="field" :aria-invalid="error() ? 'true' : 'false'" :aria-describedby="error() ? 'login-error' : ''">
         <p class="mt-1 text-xs muted">Enter the 6-digit code from your authenticator app.</p>
       </div>
-      <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed">
+      <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed cta-solid">
         <span :show="!loading()">Verify</span>
         <span :show="loading()" style="display:none">Verifying...</span>
       </button>
@@ -168,7 +168,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 
   <p class="mt-6 text-center text-sm muted">
     No account yet?
-    <StxLink to="/register" class="font-semibold ink">Create one</StxLink>
+    <StxLink to="/register" class="font-semibold ink link-quiet">Create one</StxLink>
   </p>
 </div>
 @endsection

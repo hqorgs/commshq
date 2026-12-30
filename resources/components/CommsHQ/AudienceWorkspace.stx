@@ -590,7 +590,7 @@ onDestroy(() => {
         <div>
           <h2 id="contacts-title" class="font-bold">{{ heading() }}</h2>
           <p class="text-fg-muted text-xs">Showing {{ countLabel() }}</p>
-          <button :if="audience() && canWrite() && confirming() !== 'audience'" type="button" @click="confirming.set('audience')" class="mt-1 min-h-11 font-bold text-fg-muted hover:text-fg text-xs underline underline-offset-4 focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Delete this audience</button>
+          <button :if="audience() && canWrite() && confirming() !== 'audience'" type="button" @click="confirming.set('audience')" class="mt-1 min-h-11 font-bold text-fg-muted hover:text-fg text-xs focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 link-underline">Delete this audience</button>
           <div :if="confirming() === 'audience'" class="mt-2" role="group" aria-label="Confirm deleting the audience">
             <p class="text-sm">Delete {{ heading() }}? Its people stay as contacts.</p>
             <div class="flex gap-2 mt-2">

@@ -45,7 +45,7 @@ const groups = [
         <h2 class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">{{ group.label }}</h2>
         <div class="grid gap-x-12 md:grid-cols-2 lg:grid-cols-3 mt-6">
           @foreach(group.items as item)
-            <a href="{{ item.href }}" class="py-7 border-t border-tone focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-4 group">
+            <a href="{{ item.href }}" class="py-7 border-t border-tone focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-4 card-hover group">
               <h3 class="m-0 text-2xl ink">CommsHQ vs {{ item.name }}</h3>
               <p class="mb-0 mt-2 leading-7 muted">{{ item.text }}</p>
             </a>

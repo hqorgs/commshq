@@ -65,7 +65,7 @@ export const rows = sections.map(section => ({
      nothing of the parent at all. --}}
 <aside class="hidden lg:flex fixed left-0 top-0 z-30 flex-col h-[100dvh] w-[17rem] bg-panel border-line border-r">
   <div class="flex gap-2 items-center px-5 min-h-16 border-b border-line">
-    <StxLink to="/" class="inline-flex gap-2 items-center font-bold text-fg text-lg tracking-tight focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="CommsHQ home">
+    <StxLink to="/" class="inline-flex gap-2 items-center font-bold text-fg text-lg tracking-tight focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 link-fade" aria-label="CommsHQ home">
       <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       CommsHQ
     </StxLink>

@@ -390,6 +390,17 @@ export default {
   shortcuts: {
     // link-underline, link-quiet, link-fade: see resources/data/interaction-css.ts.
     ...INTERACTION_SHORTCUTS,
+    // Button flavours for the utility-styled views: solid (coral or paper)
+    // deepens and glows, outline fills and casts a shadow, both lift a pixel
+    // and press only with motion allowed and never while disabled.
+    'cta-solid': 'not-disabled:hover:[filter:brightness(0.92)] '
+      + 'not-disabled:hover:shadow-[0_8px_22px_-10px_rgba(0,0,0,0.45)] '
+      + 'motion-safe:not-disabled:hover:[translate:0_-1px] motion-safe:not-disabled:active:[translate:0_0] motion-safe:not-disabled:active:[scale:0.985]',
+    'cta-outline': 'not-disabled:hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] '
+      + 'not-disabled:hover:border-[color-mix(in_srgb,var(--ink)_35%,transparent)] '
+      + 'not-disabled:hover:shadow-[0_6px_18px_-12px_rgba(0,0,0,0.45)] '
+      + 'motion-safe:not-disabled:hover:[translate:0_-1px] motion-safe:not-disabled:active:[translate:0_0] motion-safe:not-disabled:active:[scale:0.985]',
+    'card-hover': 'hover:bg-[color-mix(in_srgb,var(--ink)_3%,transparent)]',
     /*
      * Seven hand-written utility shims, lifted out of the same three <style>
      * blocks. Each expands to the native utility this config's own colour

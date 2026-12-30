@@ -341,7 +341,7 @@ const page = pages[props.competitor || 'mailchimp'] || pages.mailchimp
   <p class="font-bold text-xs tracking-[0.22em] uppercase coral">{{ page.category }}</p>
   <h1 class="mt-5 max-w-5xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">CommsHQ compared with {{ page.name }}</h1>
   <p class="mt-7 max-w-3xl leading-8 text-lg muted">{{ page.intro }}</p>
-  <p class="mt-4 max-w-3xl leading-7 text-sm muted">Reviewed {{ REVIEWED }}. Products change often, so confirm anything you plan to act on against <a class="underline focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 coral" href="{{ page.verify }}" rel="nofollow noopener">the {{ page.name }} site</a>.</p>
+  <p class="mt-4 max-w-3xl leading-7 text-sm muted">Reviewed {{ REVIEWED }}. Products change often, so confirm anything you plan to act on against <a class="focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 coral link-underline" href="{{ page.verify }}" rel="nofollow noopener">the {{ page.name }} site</a>.</p>
 </section>
 
 <section class="py-20 lg:py-28 border-tone border-y panel">
@@ -404,4 +404,4 @@ const page = pages[props.competitor || 'mailchimp'] || pages.mailchimp
   </div>
 </section>
 
-<section class="mx-auto pb-20 px-5 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-[var(--coral-ink)] bg-coral rounded-xl"><p class="mb-3 font-bold text-xs tracking-[0.2em] uppercase">No pressure either way</p><h2 class="m-0 max-w-3xl leading-tight text-4xl text-balance sm:text-5xl">Try it against your own audience.</h2><StxLink to="/register" class="inline-flex items-center mt-7 px-6 min-h-12 font-bold ink paper rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral-ink)]">Start free</StxLink></div></section>
+<section class="mx-auto pb-20 px-5 lg:px-8 max-w-7xl"><div class="p-8 sm:p-12 text-[var(--coral-ink)] bg-coral rounded-xl"><p class="mb-3 font-bold text-xs tracking-[0.2em] uppercase">No pressure either way</p><h2 class="m-0 max-w-3xl leading-tight text-4xl text-balance sm:text-5xl">Try it against your own audience.</h2><StxLink to="/register" class="inline-flex items-center mt-7 px-6 min-h-12 font-bold ink paper rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral-ink)] cta-solid">Start free</StxLink></div></section>

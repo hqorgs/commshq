@@ -32,7 +32,7 @@ const featureGroups = [
 
 <header class="sticky top-0 z-40 border-b border-tone paper">
   <nav class="flex gap-4 items-center justify-between mx-auto px-5 lg:px-8 max-w-7xl min-h-16" aria-label="Primary navigation">
-    <StxLink to="/" class="inline-flex gap-2 items-center shrink-0 font-bold text-lg tracking-tight ink" aria-label="CommsHQ home">
+    <StxLink to="/" class="inline-flex gap-2 items-center shrink-0 font-bold text-lg tracking-tight ink link-fade" aria-label="CommsHQ home">
       <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       CommsHQ
     </StxLink>
@@ -71,20 +71,20 @@ const featureGroups = [
     </div>
 
     <div class="flex gap-2 items-center sm:gap-3">
-      <StxLink to="/login" class="hidden md:inline-flex items-center min-h-11 font-semibold text-sm ink">Sign in</StxLink>
-      <StxLink to="/register" class="hidden sm:inline-flex items-center px-4 min-h-10 font-semibold text-sm text-[var(--coral-ink)] bg-coral rounded-md focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">Start free</StxLink>
+      <StxLink to="/login" class="hidden md:inline-flex items-center min-h-11 font-semibold text-sm ink link-quiet">Sign in</StxLink>
+      <StxLink to="/register" class="hidden sm:inline-flex items-center px-4 min-h-10 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 cta-solid">Start free</StxLink>
       <details class="md:hidden relative feature-menu mobile-menu">
         <summary class="inline-flex items-center justify-center h-11 w-11 list-none border border-tone rounded-md focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 cursor-pointer feature-summary ink" aria-label="Open navigation">
           <span class="h-5 w-5 i-hugeicons-menu-01" aria-hidden="true"></span>
         </summary>
         <div class="absolute overflow-y-auto overscroll-contain right-0 top-[calc(100%+0.65rem)] p-4 max-h-[calc(100dvh-6rem)] w-[min(92vw,380px)] border border-tone rounded-xl shadow-[0_24px_70px_rgba(32,29,26,0.18)] panel">
           <div class="grid gap-2 grid-cols-2 pb-4 mb-4 border-b border-tone">
-            <a href="/docs/" data-no-router class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Docs</a>
-            <StxLink to="/security" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Security</StxLink>
-            <StxLink to="/solutions" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Solutions</StxLink>
-            <StxLink to="/pricing" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Pricing</StxLink>
-            <StxLink to="/login" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md ink">Sign in</StxLink>
-            <StxLink to="/register" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm text-[var(--coral-ink)] bg-coral rounded-md">Start free</StxLink>
+            <a href="/docs/" data-no-router class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md cta-outline ink">Docs</a>
+            <StxLink to="/security" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md cta-outline ink">Security</StxLink>
+            <StxLink to="/solutions" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md cta-outline ink">Solutions</StxLink>
+            <StxLink to="/pricing" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md cta-outline ink">Pricing</StxLink>
+            <StxLink to="/login" class="inline-flex items-center justify-center min-h-11 font-semibold text-sm border border-tone rounded-md cta-outline ink">Sign in</StxLink>
+            <StxLink to="/register" class="inline-flex items-center justify-center min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cta-solid">Start free</StxLink>
           </div>
           <p class="pb-2 px-3 font-bold text-[11px] tracking-[0.18em] uppercase coral">Features</p>
           @foreach(featureGroups as group)

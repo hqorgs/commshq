@@ -132,7 +132,7 @@ async function approve(e: Event): Promise<void> {
 @section('content')
 <div class="max-w-sm w-full">
   <div class="mb-8 text-center">
-    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="CommsHQ home">
+    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="CommsHQ home">
       <span class="auth-mark" aria-hidden="true">C</span>
       <span class="font-bold text-2xl ink">CommsHQ</span>
     </StxLink>
@@ -144,7 +144,7 @@ async function approve(e: Event): Promise<void> {
         <h1 class="font-semibold text-xl tracking-tight ink">Sign in to connect your app</h1>
         <p class="mt-2 text-sm muted">Your terminal is waiting for you to approve this connection. Sign in and you will come straight back here to enter the confirmation code it is showing.</p>
         <div class="flex flex-col gap-2.5 mt-6">
-          <a href="{{ signInHref }}" class="block px-4 py-2.5 w-full font-semibold no-underline text-[var(--coral-ink)] text-center text-sm bg-coral rounded-xl">Sign in</a>
+          <a href="{{ signInHref }}" class="block px-4 py-2.5 w-full font-semibold no-underline text-[var(--coral-ink)] text-center text-sm bg-coral rounded-xl cta-solid">Sign in</a>
           <a href="{{ registerHref }}" class="block px-4 py-2.5 w-full font-medium no-underline text-center text-sm border border-tone rounded-xl ink">Create an account</a>
         </div>
       </div>
@@ -177,7 +177,7 @@ async function approve(e: Event): Promise<void> {
         {{-- Static label. A reactive mustache as an element's own text makes stx
             cloak it, and the primary control on this page must not be
             display:none before the bundle runs. --}}
-        <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed">
+        <button type="submit" :disabled="loading()" :aria-busy="loading()" class="px-4 py-2.5 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral border-0 rounded-xl disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed cta-solid">
           <span :show="!loading()">Approve connection</span>
           <span :show="loading()" style="display:none">Approving...</span>
         </button>
