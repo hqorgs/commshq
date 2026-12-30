@@ -1,0 +1,87 @@
+<script client>
+const open = state(false)
+const query = state('')
+const loading = state(false)
+const result = state(null)
+const errorMsg = state('')
+const searchInput = useRef('lookupInput')
+
+function toggleOpen() {
+  open.update(v => !v)
+  if (open()) {
+    void nextTick(() => searchInput.current?.focus())
+  }
+}
+
+async function runLookup() {
+  const email = query().trim()
+  if (!email || !email.includes('@')) {
+    errorMsg.set('Enter a recipient email address')
+    return
+  }
+  loading.set(true)
+  errorMsg.set('')
+  try {
+    const res = await fetch('/api/v1/recipients?email=' + encodeURIComponent(email), { cache: 'no-store' })
+    const data = await res.json()
+    if (!res.ok) {
+      errorMsg.set(data.message || data.error || 'Lookup failed')
+      result.set(null)
+    }
+    else {
+      result.set(data)
+    }
+  }
+  catch {
+    errorMsg.set('Could not reach recipient lookup API')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+</script>
+
+<div class="bottom-5 fixed right-5 z-40">
+  <button type="button" @click="toggleOpen" class="inline-flex gap-2 items-center px-4 min-h-10 font-semibold text-xs border border-tone rounded-full hover:border-[var(--coral)] shadow-lg cursor-pointer ink panel">
+    <span class="h-4 w-4 coral i-hugeicons-search-01" aria-hidden="true"></span>
+    <span>Recipient lookup</span>
+  </button>
+
+  <div :if="open()" class="flex fixed inset-0 z-50 items-start justify-center pt-20 px-4 bg-black/40">
+    <div class="p-6 max-w-2xl w-full border border-tone rounded-2xl shadow-2xl paper">
+      <div class="flex gap-4 items-center justify-between">
+        <div>
+          <p class="m-0 font-bold text-[11px] tracking-[0.18em] uppercase coral">Recipient Diagnostic Lookup</p>
+          <h2 class="mb-0 mt-1 text-xl ink">Why did a customer miss an email?</h2>
+        </div>
+        <button type="button" @click="open.set(false)" class="inline-flex items-center justify-center h-9 w-9 border border-tone rounded-md cursor-pointer ink panel" aria-label="Close lookup">
+          <span class="h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <form class="flex gap-2 mt-4" @submit.prevent="runLookup">
+        <input ref="lookupInput" type="email" x-model.trim="query" placeholder="customer@example.com" aria-label="Recipient email" class="flex-1 px-3.5 min-h-11 text-sm border border-tone rounded-md ink panel">
+        <button type="submit" class="px-5 min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">
+          <span :if="!loading()">Inspect</span>
+          <span :if="loading()">Checking...</span>
+        </button>
+      </form>
+
+      <p :if="errorMsg()" class="mb-0 mt-3 font-semibold text-sm coral">{{ errorMsg() }}</p>
+
+      <div :if="result()" class="mt-5 space-y-4">
+        <div class="p-4 border border-tone rounded-xl panel">
+          <div class="flex gap-3 items-center justify-between">
+            <strong class="text-sm ink">{{ result()?.recipient }}</strong>
+            <span class="px-2.5 py-0.5 font-bold text-xs uppercase border border-tone rounded-full ink paper">
+              {{ result()?.suppressed ? 'Suppressed' : 'Active' }}
+            </span>
+          </div>
+          <p class="mb-0 mt-2 text-sm ink">{{ result()?.summary }}</p>
+          <p class="mb-0 mt-2 text-xs muted">Customer-safe explanation: {{ result()?.customer_explanation }}</p>
+          <p class="mb-0 mt-1 font-semibold text-xs coral">Next step: {{ result()?.next_step }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

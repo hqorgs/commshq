@@ -1,0 +1,272 @@
+<script server>
+const sections: Record<string, { eyebrow: string, title: string, subtitle: string, endpoint: string, listKey: string, createEndpoint?: string, createLabel?: string, placeholder?: string }> = {
+  clusters: {
+    eyebrow: 'Infrastructure',
+    title: 'Sending Clusters',
+    subtitle: 'Fixed-capacity rolling 30-day clusters, 24-hour capacity boosts, auto-boost rules, and cluster SMTP credentials.',
+    endpoint: '/api/v1/clusters',
+    listKey: 'clusters',
+    createEndpoint: '/api/v1/clusters',
+    createLabel: 'Provision cluster',
+    placeholder: 'Primary Transactional',
+  },
+  tenants: {
+    eyebrow: 'Multi-tenant Isolation',
+    title: 'Sending Tenants',
+    subtitle: 'Isolate brands or SaaS customers with per-tenant domains, clusters, suppressions, and instant suspend or resume controls.',
+    endpoint: '/api/v1/tenants',
+    listKey: 'tenants',
+    createEndpoint: '/api/v1/tenants',
+    createLabel: 'Create tenant',
+    placeholder: 'Acme Brand',
+  },
+  network: {
+    eyebrow: 'Network Egress',
+    title: 'Dedicated IPs and IP Pools',
+    subtitle: 'Acquire regional dedicated sending IPs, monitor 14-day warmup curves and DNSBL health, and manage transactional vs marketing IP pools.',
+    endpoint: '/api/v1/ip_pools',
+    listKey: 'ip_pools',
+    createEndpoint: '/api/v1/ip_pools',
+    createLabel: 'Create IP pool',
+    placeholder: 'transactional-eu',
+  },
+  inboxes: {
+    eyebrow: 'Email Receiving & Agents',
+    title: 'Agent Inboxes',
+    subtitle: 'Instant @inbound.commshq.org and verified-domain inboxes with conversation threads, one-call threaded replies, and live SSE streams.',
+    endpoint: '/api/v1/inboxes',
+    listKey: 'inboxes',
+    createEndpoint: '/api/v1/inboxes',
+    createLabel: 'Create inbox',
+    placeholder: 'support-agent',
+  },
+  firewall: {
+    eyebrow: 'Reputation Protection',
+    title: 'Pre-Send Email Firewall',
+    subtitle: 'Block disposable domains, free email providers, plus-addressed aliases, role addresses, and domains without MX records before sending.',
+    endpoint: '/api/v1/email_firewall',
+    listKey: 'entries',
+  },
+  shield: {
+    eyebrow: 'Anti-Bot Protection',
+    title: 'CommsShield Sites',
+    subtitle: 'Invisible adaptive proof-of-work, hosting/proxy ASN scoring, passkey step-up, and zero-upload liveness for signup forms.',
+    endpoint: '/api/v1/shield/sites',
+    listKey: 'sites',
+    createEndpoint: '/api/v1/shield/sites',
+    createLabel: 'Create CommsShield site',
+    placeholder: 'Main Signup Flow',
+  },
+  events: {
+    eyebrow: 'Observability',
+    title: 'Message Events',
+    subtitle: 'Granular delivery, bounce, deferral, complaint, and drop telemetry with 7-category bounce classification and support PII masking.',
+    endpoint: '/api/v1/events',
+    listKey: 'events',
+  },
+  outbound: {
+    eyebrow: 'Audit Archive',
+    title: 'Outbound Message Archive',
+    subtitle: 'Inspect sent messages and configure 0 to 30 day .eml archive retention for support and compliance teams.',
+    endpoint: '/api/v1/outbound_messages',
+    listKey: 'outbound_messages',
+  },
+  suppressions: {
+    eyebrow: 'Deliverability Hygiene',
+    title: 'Suppressions',
+    subtitle: 'Manage hard bounces, complaints, unsubscribes, and manual suppressions with plus-tag canonical matching and bulk import.',
+    endpoint: '/api/v1/suppressions',
+    listKey: 'suppressions',
+    createEndpoint: '/api/v1/suppressions',
+    createLabel: 'Add suppression email',
+    placeholder: 'bounce@example.com',
+  },
+  'api-keys': {
+    eyebrow: 'Security & Access',
+    title: 'Scoped API Keys & Network Policy',
+    subtitle: 'Mint send_only, read_only, support, or full_access Bearer keys and restrict REST/MCP access by IP CIDR and ASN.',
+    endpoint: '/api/v1/api_keys',
+    listKey: 'api_keys',
+    createEndpoint: '/api/v1/api_keys',
+    createLabel: 'Mint API key',
+    placeholder: 'Production Worker Key',
+  },
+  webhooks: {
+    eyebrow: 'Real-Time Delivery',
+    title: 'Outbound Webhooks',
+    subtitle: 'Signed HMAC-SHA256 delivery event webhooks in SendGrid or CommsHQ JSON format with 35h retry backoff and 8-failure canary protection.',
+    endpoint: '/api/v1/webhooks',
+    listKey: 'webhooks',
+  },
+  'ai-mcp': {
+    eyebrow: 'AI & Agent Tooling',
+    title: 'MCP Server & Agent Discovery',
+    subtitle: 'Connect Claude, Cursor, or autonomous agents to /mcp (40+ scoped tools, automatic secret redaction, prompts, resources, /llms.txt, /skill.md).',
+    endpoint: '/api/v1/status',
+    listKey: 'clusters',
+  },
+  support: {
+    eyebrow: 'Help & Escalation',
+    title: 'Support Tickets',
+    subtitle: 'Open and track deliverability, domain, billing, and receiving tickets directly with the CommsHQ team.',
+    endpoint: '/api/v1/support_tickets',
+    listKey: 'tickets',
+    createEndpoint: '/api/v1/support_tickets',
+    createLabel: 'Open ticket',
+    placeholder: 'Help configuring DMARC policy',
+  },
+}
+
+const currentKey = typeof section === 'undefined' ? 'clusters' : String(section)
+const meta = sections[currentKey] || sections.clusters
+defineClientPayload({ meta, currentKey })
+</script>
+
+<script client>
+const items = state([])
+const rawData = state(null)
+const loading = state(true)
+const errorMsg = state('')
+const createValue = state('')
+const creating = state(false)
+const notice = state('')
+
+async function loadSection() {
+  loading.set(true)
+  errorMsg.set('')
+  try {
+    const res = await fetch(meta.endpoint, { cache: 'no-store' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.set(data.message || data.error || 'Could not load records')
+      items.set([])
+    }
+    else {
+      rawData.set(data)
+      const list = Array.isArray(data) ? data : data[meta.listKey]
+      items.set(Array.isArray(list) ? list : [])
+    }
+  }
+  catch {
+    errorMsg.set('Unable to reach CommsHQ API')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+
+async function createItem() {
+  const val = createValue().trim()
+  if (!val || !meta.createEndpoint) return
+  creating.set(true)
+  notice.set('')
+  errorMsg.set('')
+  try {
+    const payload = currentKey === 'suppressions'
+      ? { email: val, reason: 'manual' }
+      : currentKey === 'support'
+        ? { subject: val, category: 'sending', body: 'Opened from dashboard.' }
+        : currentKey === 'api-keys'
+          ? { name: val, scope: 'send_only' }
+          : { name: val }
+    const res = await fetch(meta.createEndpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.set(data.message || data.error || (Array.isArray(data.errors) ? data.errors.join(', ') : 'Creation failed'))
+    }
+    else {
+      createValue.set('')
+      const createdToken = data.token || data.plaintext
+      notice.set(createdToken ? 'Created key (copy once): ' + createdToken : 'Created successfully.')
+      await loadSection()
+    }
+  }
+  catch {
+    errorMsg.set('Network error while creating item')
+  }
+  finally {
+    creating.set(false)
+  }
+}
+
+effect(() => {
+  void loadSection()
+})
+</script>
+
+<main id="main" class="mx-auto px-5 py-10 lg:px-10 max-w-6xl">
+  <div class="flex flex-wrap gap-6 items-end justify-between pb-6 border-b border-tone">
+    <div>
+      <p class="m-0 font-bold text-xs tracking-[0.2em] uppercase coral">{{ meta.eyebrow }}</p>
+      <h1 class="mb-0 mt-2 text-3xl tracking-[-0.03em] sm:text-4xl ink">{{ meta.title }}</h1>
+      <p class="mb-0 mt-2 max-w-2xl leading-6 text-sm muted">{{ meta.subtitle }}</p>
+    </div>
+    <button type="button" @click="loadSection" class="px-4 min-h-10 font-semibold text-xs border border-tone rounded-md cursor-pointer ink panel">
+      Refresh
+    </button>
+  </div>
+
+  @if(meta.createEndpoint)
+    <form class="flex flex-col gap-3 sm:flex-row mt-6 p-5 border border-tone rounded-xl panel" @submit.prevent="createItem">
+      <input type="text" x-model.trim="createValue" placeholder="{{ meta.placeholder || 'Name' }}" aria-label="{{ meta.createLabel }}" class="flex-1 px-3.5 min-h-11 text-sm border border-tone rounded-md ink paper">
+      <button type="submit" class="px-5 min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">
+        <span :if="!creating()">{{ meta.createLabel }}</span>
+        <span :if="creating()">Working...</span>
+      </button>
+    </form>
+  @endif
+
+  <p :if="notice()" class="mt-4 p-3 break-all font-mono text-sm border border-tone rounded-lg ink panel">{{ notice() }}</p>
+  <p :if="errorMsg()" class="mt-4 font-semibold text-sm coral">{{ errorMsg() }}</p>
+
+  @if(currentKey === 'ai-mcp')
+    <div class="grid gap-5 md:grid-cols-2 mt-6">
+      <article class="p-6 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.16em] uppercase coral">Streamable HTTP MCP</p>
+        <h2 class="mb-0 mt-2 text-xl ink">Connect your AI coding agent</h2>
+        <p class="mt-2 text-sm muted">Add the endpoint below to Claude Desktop, Cursor, or any MCP client using a scoped Bearer API key.</p>
+        <pre class="overflow-x-auto mt-3 p-3 font-mono text-xs border border-tone rounded-lg ink paper">POST /mcp
+Authorization: Bearer chq_full_...
+Discovery: /.well-known/mcp-server-card</pre>
+      </article>
+      <article class="p-6 border border-tone rounded-xl panel">
+        <p class="m-0 font-bold text-xs tracking-[0.16em] uppercase coral">Agent Discovery Docs</p>
+        <h2 class="mb-0 mt-2 text-xl ink">Machine-readable specs</h2>
+        <ul class="mt-3 p-0 space-y-2 list-none text-sm">
+          <li><a href="/llms.txt" class="underline coral">/llms.txt</a> - Platform capability map</li>
+          <li><a href="/skill.md" class="underline coral">/skill.md</a> - Agent operating skill</li>
+          <li><a href="/auth.md" class="underline coral">/auth.md</a> - Scoped key and HMAC reference</li>
+          <li><a href="/openapi.json" class="underline coral">/openapi.json</a> - OpenAPI 3.1 JSON schema</li>
+        </ul>
+      </article>
+    </div>
+  @endif
+
+  <section class="mt-6">
+    <p :if="loading()" class="text-sm muted">Loading {{ meta.title.toLowerCase() }}...</p>
+    <div :if="!loading() && items().length === 0" class="p-8 text-center border border-tone rounded-xl panel">
+      <p class="m-0 font-semibold text-base ink">No records yet</p>
+      <p class="mb-0 mt-1 text-sm muted">Create your first item above or connect via the REST API / MCP endpoint.</p>
+    </div>
+    <div :if="!loading() && items().length > 0" class="space-y-3">
+      <template :for="row in items()" :key="row.id || row.uuid">
+        <article class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-5 border border-tone rounded-xl panel">
+          <div>
+            <h3 class="m-0 font-semibold text-base ink">{{ row.name || row.address || row.subject || row.recipient || row.email || row.url || row.id }}</h3>
+            <p class="mb-0 mt-1 font-mono text-xs muted">{{ row.id || row.uuid }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <span :if="row.status" class="px-2.5 py-1 font-bold text-xs uppercase border border-tone rounded-full ink paper">{{ row.status }}</span>
+            <span :if="row.plan" class="px-2.5 py-1 font-semibold text-xs border border-tone rounded-full coral paper">{{ row.plan }}</span>
+            <span :if="row.event_type" class="px-2.5 py-1 font-bold text-xs uppercase border border-tone rounded-full coral paper">{{ row.event_type }}</span>
+            <span :if="row.scope" class="px-2.5 py-1 font-semibold text-xs border border-tone rounded-full ink paper">{{ row.scope }}</span>
+          </div>
+        </article>
+      </template>
+    </div>
+  </section>
+</main>

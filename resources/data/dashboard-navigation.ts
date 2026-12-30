@@ -86,6 +86,15 @@ export const dashboardSections: DashboardSection[] = [
     items: [
       link('senders', 'Senders', 'i-hugeicons-mail-validation-01'),
       link('domains', 'Domains', 'i-hugeicons-global'),
+      link('clusters', 'Clusters', 'i-hugeicons-server-stack-02'),
+      link('tenants', 'Tenants', 'i-hugeicons-building-03'),
+      link('network', 'IPs and pools', 'i-hugeicons-globe-02'),
+      link('inboxes', 'Agent inboxes', 'i-hugeicons-inbox'),
+      link('firewall', 'Email firewall', 'i-hugeicons-shield-02'),
+      link('shield', 'CommsShield', 'i-hugeicons-security-check'),
+      link('events', 'Message events', 'i-hugeicons-activity-01'),
+      link('outbound', 'Outbound archive', 'i-hugeicons-archive'),
+      link('suppressions', 'Suppressions', 'i-hugeicons-unavailable'),
     ],
   },
   {
@@ -94,6 +103,10 @@ export const dashboardSections: DashboardSection[] = [
     items: [
       link('onboarding', 'Setup', 'i-hugeicons-rocket-02'),
       link('teams', 'Team', 'i-hugeicons-user-group'),
+      link('api-keys', 'API keys', 'i-hugeicons-key-01'),
+      link('webhooks', 'Webhooks', 'i-hugeicons-webhook'),
+      link('ai-mcp', 'AI and MCP', 'i-hugeicons-ai-innovation-01'),
+      link('support', 'Support', 'i-hugeicons-help-circle'),
       link('integrations', 'Integrations', 'i-hugeicons-plug-socket'),
       link('billing', 'Billing', 'i-hugeicons-credit-card'),
       link('settings', 'Settings', 'i-hugeicons-settings-02'),

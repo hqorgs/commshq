@@ -35,6 +35,8 @@
       @yield('content')
     </div>
 
+    <RecipientLookupPalette />
+
     @stack('scripts')
   </body>
 </html>
