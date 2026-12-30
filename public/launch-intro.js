@@ -33,7 +33,7 @@ export function showLaunchIntro(desktop = false) {
     <style>
       :host {
         all: initial;
-        --brand: ${dark ? '#a79aff' : '#4338ca'};
+        --brand: ${dark ? '#5fd3c5' : '#0b6b63'};
         display: grid;
         position: fixed;
         inset: 0;
@@ -41,7 +41,7 @@ export function showLaunchIntro(desktop = false) {
         place-items: center;
         pointer-events: none;
         color: ${dark ? '#f7f8fb' : '#151921'};
-        background: radial-gradient(ellipse 68% 60% at 50% 47%, ${dark ? '#a79aff18' : '#4338ca0c'}, transparent), ${dark ? '#110f26' : '#f8f7ff'};
+        background: radial-gradient(ellipse 68% 60% at 50% 47%, ${dark ? '#5fd3c518' : '#0b6b630c'}, transparent), ${dark ? '#0b1016' : '#f8f2e3'};
         animation: leave 230ms 590ms ease-in both;
       }
       div {
@@ -56,7 +56,7 @@ export function showLaunchIntro(desktop = false) {
         width: 1.32em;
         height: 1.32em;
         border-radius: 26%;
-        box-shadow: 0 .16em .5em ${dark ? '#a79aff25' : '#4338ca26'};
+        box-shadow: 0 .16em .5em ${dark ? '#5fd3c525' : '#0b6b6326'};
       }
       span { animation: reveal 380ms 50ms cubic-bezier(.22,.8,.22,1) both; }
       b { color: var(--brand); font-weight: inherit; }

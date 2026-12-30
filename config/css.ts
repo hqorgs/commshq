@@ -61,10 +61,14 @@ import { HOME_CSS } from '../resources/data/home-css'
  * are folded in below at the values it used, so the success and danger roles
  * are unchanged.
  */
-const LIGHT = `--paper:#f7f1ea;--ink:#201d1a;--muted:#6f665e;--coral:#bd3e2e;`
+// `--coral` is the accent slot's historical name: it carries the app icon's teal
+// now (resources/native/brand.ts), 5.7:1 on the light paper and 9.9:1 on the
+// dark one. Renaming it would touch four hundred class strings for no change
+// on screen.
+const LIGHT = `--paper:#f7f1ea;--ink:#201d1a;--muted:#6f665e;--coral:#0b6b63;`
   + `--coral-ink:#ffffff;--line:#d9cec3;--panel:#fffaf5;color-scheme:light;`
   + `--comms-success:#466833;--comms-danger:#8f3025;`
-const DARK = `--paper:#191715;--ink:#f8f0e8;--muted:#b9aca1;--coral:#ff8a78;`
+const DARK = `--paper:#191715;--ink:#f8f0e8;--muted:#b9aca1;--coral:#5fd3c5;`
   + `--coral-ink:#191715;--line:#403a35;--panel:#24211e;color-scheme:dark;`
   + `--comms-success:#acd294;--comms-danger:#ffab9a;`
 
@@ -180,9 +184,9 @@ const ERROR_PAGE_CSS = `
 .hq-error-page .error-message { max-width: 52ch; margin: 0 0 32px; color: #526074; }
 .hq-error-page .error-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .hq-error-page .error-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid #ccd3de; border-radius: 9px; color: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }
-.hq-error-page .error-actions .error-primary { border-color: #4338ca; background: #4338ca; color: #fff; }
+.hq-error-page .error-actions .error-primary { border-color: #0b6b63; background: #0b6b63; color: #fff; }
 .hq-error-page a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.hq-error-page a:focus-visible { outline: 3px solid #4338ca; outline-offset: 4px; }
+.hq-error-page a:focus-visible { outline: 3px solid #0b6b63; outline-offset: 4px; }
 .hq-error-page footer { padding-top: 24px; border-top: 1px solid #dce1e8; color: #526074; font-size: 14px; }
 .hq-error-page footer a { color: inherit; text-underline-offset: 4px; }
 @media (prefers-color-scheme: dark) {
@@ -403,7 +407,7 @@ export default {
     'bg-coral': 'bg-accent',
     'border-tone': 'border-line',
 
-    // The logo on the signed-out pages: a coral tile carrying the initial, above
+    // The logo on the signed-out pages: a teal tile carrying the initial, above
     // the wordmark.
     'auth-mark': 'flex items-center justify-center w-11 h-11 rounded-[13px] bg-accent text-[var(--coral-ink)] text-[24px] font-bold leading-none select-none',
 

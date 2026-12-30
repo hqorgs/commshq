@@ -18,7 +18,7 @@ export const EMAIL_COLORS = {
   ink: '#201d1a',
   muted: '#6f665e',
   line: '#e6ddd3',
-  coral: '#bd3e2e',
+  coral: '#0b6b63',
   coralInk: '#ffffff',
 } as const
 
@@ -46,7 +46,7 @@ export interface EmailFrame {
   footer: string[]
 }
 
-/** The first letter of the brand, for the coral tile in the header. */
+/** The first letter of the brand, for the teal tile in the header. */
 export function brandInitial(brand: string): string {
   const letter = [...brand.trim()].find(char => /\p{L}|\p{N}/u.test(char))
   return (letter ?? 'C').toLocaleUpperCase()
