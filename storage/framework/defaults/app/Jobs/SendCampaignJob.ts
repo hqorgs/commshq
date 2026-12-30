@@ -25,7 +25,20 @@ import { bundleRouteUrl } from '@stacksjs/router'
  * Failures from a single recipient don't poison the chunk — we record
  * the error on the `CampaignSend` row and keep going. Whole-job
  * failures (e.g. "campaign not found") throw so the queue retries.
+ *
+ * A campaign none of whose mail went out ends as `failed`, which can be sent
+ * again. A dry run renders every message and stops there: it sends nothing,
+ * records nothing, and leaves the campaign a draft, ready for the real send.
  */
+
+/** Sends that went out, whatever the provider reported about them since. */
+const HANDED_OVER = ['sent', 'delivered', 'undelivered', 'bounced', 'complained'] as const
+/** Sends a (re)run must leave alone: the above, one in flight, one refused for good. */
+const NOT_SENDABLE: ReadonlySet<string> = new Set([...HANDED_OVER, 'sending', 'suppressed'])
+
+/** Dry runs used to record their sends as sent, under this message id. */
+const DRY_RUN_MESSAGE_ID = 'dry-run'
+
 interface SendCampaignPayload {
   campaignId: number
   chunkSize?: number
@@ -46,7 +59,7 @@ export default new Job({
     if (!payload?.campaignId)
       throw new Error('[SendCampaign] payload.campaignId is required')
 
-    const campaign = await (Campaign as any).find(payload.campaignId)
+    const campaign = await Campaign.find(payload.campaignId)
     if (!campaign)
       throw new Error(`[SendCampaign] Campaign ${payload.campaignId} not found`)
 
@@ -63,22 +76,24 @@ export default new Job({
     if (!campaign.email_list_id)
       throw new Error(`[SendCampaign] Campaign ${campaign.id} has no email_list_id`)
 
-    const list = await (EmailList as any).find(campaign.email_list_id)
+    const list = await EmailList.find(campaign.email_list_id)
     if (!list)
       throw new Error(`[SendCampaign] EmailList ${campaign.email_list_id} not found`)
     if (list.status !== 'active')
       throw new Error(`[SendCampaign] EmailList ${campaign.email_list_id} is not active`)
 
+    const dryRun = payload.dryRun ?? false
+
     // Atomic conditional claim when transitioning from a non-sending state so
     // two concurrent workers cannot both start the same scheduled/draft campaign.
-    if (campaign.status !== 'sending') {
-      const updated = await (db as any)
+    if (!dryRun && campaign.status !== 'sending') {
+      const updated = await db
         .updateTable('campaigns')
         .set({ status: 'sending' })
         .where('id', '=', campaign.id)
         .where('status', '=', campaign.status)
         .executeTakeFirst()
-      const affected = Number(updated?.numUpdatedRows ?? 0)
+      const affected = Number((updated as { numUpdatedRows?: number | bigint } | undefined)?.numUpdatedRows ?? 0)
       if (affected === 0) {
         log.warn(`[SendCampaign] Skipping campaign ${campaign.id}: claimed concurrently by another worker`)
         return { sent: 0, skipped: true }
@@ -90,10 +105,9 @@ export default new Job({
       name: campaign.from_name || config.email.from?.name || appName,
       address: campaign.from_address || config.email.from?.address || 'no-reply@stacksjs.com',
     }
-    const unsubscribeMailbox = (config as any)?.email?.unsubscribeMailbox
+    const unsubscribeMailbox = (config.email as { unsubscribeMailbox?: string } | undefined)?.unsubscribeMailbox
 
     const chunkSize = Math.max(1, payload.chunkSize ?? 50)
-    const dryRun = payload.dryRun ?? false
 
     // Resolve eligible recipients via `campaigns.recipients()` so audience
     // segments, exclusion lists/tags, global suppressions, and A/B test
@@ -104,7 +118,7 @@ export default new Job({
     let failed = 0
 
     for (let offset = 0; offset < recipients.length; offset += chunkSize) {
-      const currentCampaign = await (Campaign as any).find(campaign.id)
+      const currentCampaign = await Campaign.find(campaign.id)
       if (!currentCampaign || ['cancelled', 'sent', 'paused'].includes(currentCampaign.status)) {
         log.warn(`[SendCampaign] Stopping campaign ${campaign.id} in status '${currentCampaign?.status || 'missing'}'`)
         return { sent, failed, stopped: true }
@@ -116,9 +130,9 @@ export default new Job({
       const subscriberIds = chunk
         .map(r => r.subscriberId)
         .filter((id): id is number => typeof id === 'number' || typeof id === 'string')
-      const existingBySubscriber = new Map<string, any>()
+      const existingBySubscriber = new Map<string, Awaited<ReturnType<typeof CampaignSend.create>>>()
       if (subscriberIds.length > 0) {
-        const existingRows = await (CampaignSend as any)
+        const existingRows = await CampaignSend
           .where('campaign_id', campaign.id)
           .whereIn('subscriber_id', subscriberIds)
           .get()
@@ -135,13 +149,14 @@ export default new Job({
 
         // Skip if already sent or actively in-flight for this (campaign, subscriber).
         const existing = existingBySubscriber.get(String(recipient.subscriberId))
-        if (existing && (existing.status === 'sent' || existing.status === 'sending'))
+        if (existing && NOT_SENDABLE.has(existing.status) && existing.provider_message_id !== DRY_RUN_MESSAGE_ID)
           continue
 
         const variant = recipient.variant
-        const effectiveSubject = variant?.subject || campaign.subject
-        const effectiveTemplate = variant?.template || campaign.template
-        const effectiveText = variant?.text ?? campaign.text ?? undefined
+        const effectiveSubject = variant?.subject || campaign.subject || ''
+        const effectiveTemplate = variant?.template || campaign.template || ''
+        const rawText = variant?.text ?? (campaign as { text?: string | null }).text
+        const effectiveText = typeof rawText === 'string' && rawText.length > 0 ? rawText : undefined
 
         // The pivot UUID (`recipient.token`) is the per-list unsubscribe token.
         // Both the header and the in-body link point to the same handler so
@@ -161,7 +176,7 @@ export default new Job({
         }
         else {
           try {
-            const rendered = await template(effectiveTemplate, {
+            const rendered = await template(effectiveTemplate as Parameters<typeof template>[0], {
               variables: {
                 email: recipient.email,
                 unsubscribeUrl,
@@ -183,12 +198,17 @@ export default new Job({
           }
         }
 
+        if (dryRun) {
+          sent++
+          continue
+        }
+
         const sendMetadata = variant
           ? JSON.stringify({ variantId: variant.id, variantName: variant.name })
           : undefined
 
         const sendRow = existing
-          ?? (await (CampaignSend as any).create({
+          ?? (await CampaignSend.create({
             campaign_id: campaign.id,
             subscriber_id: recipient.subscriberId,
             email_list_id: campaign.email_list_id,
@@ -197,12 +217,6 @@ export default new Job({
             status: 'queued',
             ...(sendMetadata ? { metadata: sendMetadata } : {}),
           }))
-
-        if (dryRun) {
-          await sendRow.update({ status: 'sent', sent_at: new Date().toISOString(), provider_message_id: 'dry-run' })
-          sent++
-          continue
-        }
 
         try {
           const result = await mail.send({
@@ -217,7 +231,7 @@ export default new Job({
             // RFC 8058 one-click affordance. The in-body link still
             // works in every case.
             headers,
-          } as any)
+          } as Parameters<typeof mail.send>[0])
 
           if (result?.success === false) {
             await sendRow.update({ status: 'failed', error: result?.message ?? 'driver returned failure' })
@@ -229,6 +243,7 @@ export default new Job({
             status: 'sent',
             sent_at: new Date().toISOString(),
             provider_message_id: result?.messageId ?? null,
+            error: null,
           })
           sent++
         }
@@ -240,19 +255,27 @@ export default new Job({
       }
     }
 
-    const completedCampaign = await (Campaign as any).find(campaign.id)
+    const completedCampaign = await Campaign.find(campaign.id)
     if (!completedCampaign || ['cancelled', 'paused'].includes(completedCampaign.status)) {
       log.warn(`[SendCampaign] Not completing ${completedCampaign?.status || 'missing'} campaign ${campaign.id}`)
       return { sent, failed, stopped: true }
     }
 
+    if (dryRun) {
+      // Queueing it moved the campaign to `sending` or `scheduled`.
+      if (['sending', 'scheduled'].includes(completedCampaign.status))
+        await completedCampaign.update({ status: 'draft' })
+      log.debug(`[SendCampaign] dry run of campaign=${campaign.id} rendered=${sent}`)
+      return { sent, failed, dryRun: true }
+    }
+
     let totalSentCount = sent
     try {
-      const countRow = await (db as any)
+      const countRow = await db
         .selectFrom('campaign_sends')
-        .select((eb: any) => eb.fn.countAll().as('total'))
+        .select(db.fn.countAll().as('total'))
         .where('campaign_id', '=', campaign.id)
-        .where('status', '=', 'sent')
+        .where('status', 'in', HANDED_OVER)
         .executeTakeFirst()
       const dbCount = Number(countRow?.total ?? 0)
       if (Number.isFinite(dbCount))
@@ -260,6 +283,12 @@ export default new Job({
     }
     catch {
       totalSentCount = sent
+    }
+
+    if (failed > 0 && totalSentCount === 0) {
+      await completedCampaign.update({ status: 'failed', sent_count: 0 })
+      await log.error(`[SendCampaign] No mail of campaign ${campaign.id} went out: all ${failed} sends failed`)
+      return { sent, failed }
     }
 
     await completedCampaign.update({

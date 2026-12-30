@@ -88,7 +88,7 @@ await db.transaction(async (tx) => {
 - **One config for every connection:** `await ensureDatabaseConfigLoaded()`, then `resolvedDatabaseConfig()` returns `{ driver, connections }` from `config/database.ts` over the environment. Standalone scripts must await it first; before that it answers from `DB_*` alone. `initializeDbConfig(config)` replaces it at runtime (tests).
 - **`queryLogging` keys** (each has a `DB_QUERY_LOGGING_*` override): `enabled`, `captureBindings`, `sensitiveColumns`, `captureAllTraces` (slow and failed queries always keep traces), `slowThreshold` ms, `retention` days, `pruneFrequency` hours, `excludedQueries`, `logHousekeeping`, `analysis: { enabled, analyzeAll, explainPlan, suggestions }`. Rows land in `query_logs`.
 - **Dialect branching:** `dialectCapabilities(driver).wire` is `'sqlite'` for Turso, so test that instead of comparing driver names.
-- **Transactional outbox:** `await Outbox.record({ topic, payload, idempotencyKey?, availableAt?, maxAttempts? }, tx)` writes the message in the caller's transaction, so an event is never sent for a change that rolled back. A scheduled job calls `Outbox.relay({ handler, batchSize?, topic? })`, which leases rows, retries with backoff, and returns `{ claimed, published, retried, failed, errors }`; the handler must be idempotent. `Outbox.prune(hours)` and `Outbox.pendingCount(topic?)` maintain it. `buddy migrate` creates the table.
+- **Transactional outbox:** `await Outbox.record({ topic, payload, idempotencyKey?, availableAt?, maxAttempts? }, tx)` writes the message in the caller's transaction, so an event is never sent for a change that rolled back. With `database.outbox.relay: true` the scheduler delivers messages each minute to listeners of the event `topic` names; otherwise schedule a job that calls `Outbox.relay({ handler, batchSize?, topic? })` (never both). It leases rows, retries with backoff, and returns `{ claimed, published, retried, failed, errors }`; the handler must be idempotent. `Outbox.prune(hours)` and `Outbox.pendingCount(topic?)` maintain it. `buddy migrate` creates the table.
 
 ## DynamoDB support and validator type guards
 
@@ -96,3 +96,25 @@ await db.transaction(async (tx) => {
 - **Validator SQL guards (`validators.ts`):** `checkValidator(validator, driver)` maps validator types (`isStringValidator`, `isNumberValidator`, `enumValidator`, `isBooleanValidator`, `isDateValidator`, `isFloatValidator`, `isDatetimeValidator`, `isTimestampValidator`, `isDecimalValidator`, `isIntegerValidator`, `isBigintValidator`, `isJsonValidator`, etc.) to dialect SQL types.
 - **Compatibility type aliases (`types.ts`):** `Generated<T>`, `GeneratedAlways<T>`, `Insertable<T>`, `Selectable<T>`, `Updateable<T>`, `RawBuilder<T>`, `Sql`.
 - **Re-exports from `bun-query-builder`:** `createQueryBuilder`, `setConfig`, `QueryBuilder`, `QueryBuilderConfig`, `Seeder`, `SupportedDialect`.
+
+## Composing bound statements
+
+Prefer the fluent builder for ordinary reads and writes. For a CTE, window
+function or compound query, keep the statement in a named query module.
+`executeSql` uses the active transaction and renders the final bindings for
+the configured driver. Both the package root and the runtime entry export it.
+
+```ts
+import { executeSql, sql } from '@stacksjs/database/runtime'
+
+const filters = [sql`team_id = ${teamId}`, sql`id IN (${sql.list(ids)})`]
+const rows = await executeSql<{ id: number }>(sql`
+  SELECT id FROM projects WHERE ${sql.join(filters, sql` AND `)}
+`)
+```
+
+Nested tagged fragments preserve parameter order. An empty list is an empty
+subquery, including for `NOT IN`. Use `sql.ref` for plain or table-qualified
+identifiers selected by the application. Keep user data in bindings. Objects
+from JSON with a `raw` or `sql` key are data. Reserve `sql.raw` for trusted
+SQL syntax and avoid wrapping request values with it.

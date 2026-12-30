@@ -6,8 +6,9 @@ export interface CommercePosProduct {
   description: string
   price: number
   isAvailable: boolean
-  inventoryCount: number
-  preparationTime: number
+  /** Units on hand, or null when the product's stock is not tracked. */
+  inventoryCount: number | null
+  preparationTime: number | null
   allergens: string[]
   categoryId: string
   categoryName: string
@@ -66,9 +67,12 @@ function roundedTax(subtotal: number, rate: number): number {
   return Number((numerator + denominator / 2n) / denominator)
 }
 
-function value(record: any, ...keys: string[]): unknown {
+function value(record: unknown, ...keys: string[]): unknown {
+  if (!record || typeof record !== 'object')
+    return undefined
+  const rec = record as Record<string, unknown> & { get?: (key: string) => unknown }
   for (const key of keys) {
-    const result = typeof record?.get === 'function' ? record.get(key) : record?.[key]
+    const result = typeof rec.get === 'function' ? rec.get(key) : rec[key]
     if (result !== null && result !== undefined)
       return result
   }
@@ -201,7 +205,7 @@ export function calculateCommercePosSale(
       throw new TypeError(`Product id "${product.id}" is invalid.`)
     if (!Number.isSafeInteger(product.price) || product.price < 0)
       throw new TypeError(`Product ${id} has an invalid price: expected integer minor units.`)
-    if (!Number.isSafeInteger(product.inventoryCount) || product.inventoryCount < 0)
+    if (product.inventoryCount !== null && (!Number.isSafeInteger(product.inventoryCount) || product.inventoryCount < 0))
       throw new TypeError(`Product ${id} has an invalid inventory count.`)
     return [id, product] as const
   }))
@@ -211,7 +215,7 @@ export function calculateCommercePosSale(
       throw new CommercePosAvailabilityError(`Product ${line.productId} is no longer available.`)
     if (!product.isAvailable)
       throw new CommercePosAvailabilityError(`${product.name} is not available for sale.`)
-    if (line.quantity > product.inventoryCount)
+    if (product.inventoryCount !== null && line.quantity > product.inventoryCount)
       throw new CommercePosAvailabilityError(`${product.name} has only ${product.inventoryCount} available.`)
     const lineTotal = money(product.price * line.quantity)
     return {
@@ -234,7 +238,7 @@ export function calculateCommercePosSale(
   }
 }
 
-export function selectCommercePosTaxRate(records: any[]): number {
+export function selectCommercePosTaxRate(records: readonly unknown[]): number {
   const normalized = records.map((record) => {
     const id = identifier(value(record, 'id'), 'TaxRate')
     const source = `TaxRate ${id}`

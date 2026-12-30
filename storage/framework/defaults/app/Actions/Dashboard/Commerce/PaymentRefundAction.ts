@@ -1,4 +1,3 @@
-import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions/runtime'
 import { payments } from '@stacksjs/commerce'
 import { log } from '@stacksjs/logging'
@@ -7,11 +6,11 @@ import { normalizePaymentRecord } from './payment-records'
 
 export default new Action({
   name: 'PaymentRefundAction',
-  description: 'Transactionally records a processor-confirmed payment refund.',
+  description: 'Records a refund already made at the processor, in the refund ledger.',
   method: 'POST',
   apiResponse: true,
 
-  async handle(request: RequestInstance) {
+  async handle(request) {
     const rawId = String(request.getParam('id') ?? '').trim()
     const id = /^[1-9]\d*$/.test(rawId) ? Number(rawId) : Number.NaN
     if (!Number.isSafeInteger(id) || id <= 0)
@@ -27,7 +26,15 @@ export default new Action({
       return response.json({ message: 'Refund amount must be a positive integer in minor units' }, 422)
 
     try {
-      const payment = await payments.recordRefund(id, amount)
+      const text = (name: string): string | undefined => {
+        const value = request.get(name) as unknown
+        return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined
+      }
+      const payment = await payments.recordRefund(id, amount, {
+        idempotencyKey: text('idempotency_key'),
+        providerRefundId: text('provider_refund_id'),
+        reason: text('reason'),
+      })
       return { record: normalizePaymentRecord(payment) }
     }
     catch (error) {

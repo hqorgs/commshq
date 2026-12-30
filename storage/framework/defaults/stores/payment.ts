@@ -3,10 +3,19 @@ import { computed, defineStore, ref } from '@stacksjs/stx'
 import { resolveApiBaseUrl } from '../functions/api-url'
 import { useAuth } from '../functions/auth'
 
-type PaymentMethod = any
-type Product = any
-type Subscription = any
-type TransactionHistory = any
+type PaymentMethod = Record<string, unknown>
+type Product = Record<string, unknown>
+interface ActiveSubscriptionState {
+  subscription?: {
+    id?: number | string
+    provider_id?: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+type Subscription = ActiveSubscriptionState
+type TransactionHistory = Record<string, unknown>
+type StripeCustomer = Record<string, unknown>
 
 const apiUrl = resolveApiBaseUrl('')
 
@@ -44,15 +53,14 @@ function stripeClientSecret(result: { clientConfirmation?: { provider: string, c
 }
 
 const paymentStore = defineStore('payment', () => {
-  // TODO: update the any types
   const loadingStates = ref<Record<string, boolean>>({})
   const paymentMethods = ref<PaymentMethod[]>([])
   const transactionHistory = ref<TransactionHistory[]>([])
-  const defaultPaymentMethod = ref<PaymentMethod>({} as PaymentMethod)
-  const product = ref<Product>({} as Product)
-  const activeSubscription = ref<Subscription>({} as Subscription)
+  const defaultPaymentMethod = ref<PaymentMethod>({})
+  const product = ref<Product>({})
+  const activeSubscription = ref<Subscription>({})
   const subscriptions = ref<Subscription[]>([])
-  const stripeCustomer = ref<any>({} as any)
+  const stripeCustomer = ref<StripeCustomer>({})
   const planState = ref<boolean>(false)
 
   const getPaymentMethods = computed(() => paymentMethods.value)
@@ -77,7 +85,7 @@ const paymentStore = defineStore('payment', () => {
 
     const response = await fetch(url, {
       method: 'POST',
-      headers: requestHeaders(),
+      headers: requestHeaders(true),
     })
 
     if (!response.ok) {
@@ -105,8 +113,12 @@ const paymentStore = defineStore('payment', () => {
     return stripeClientSecret(await response.json())
   }
 
-  async function storeTransaction(id: number, productId: number): Promise<TransactionHistory> {
-    const body = { productId }
+  /**
+   * Record a one-time payment that went through. `providerId` is the confirmed
+   * PaymentIntent's id (`pi_...`), `brand` the card or method it was paid with.
+   */
+  async function storeTransaction(id: number, productId: number, payment: { providerId: string, brand: string, description?: string }): Promise<TransactionHistory> {
+    const body = { productId, ...payment }
 
     const url = `${apiUrl}/payments/store-transaction/${id}`
 
@@ -122,10 +134,10 @@ const paymentStore = defineStore('payment', () => {
 
     // The stored transaction. This read `client_secret` off it, which a
     // transaction never has, so callers always got undefined.
-    return await response.json()
+    return await response.json() as TransactionHistory
   }
 
-  async function subscribeToPlan(body: { type: string, plan: string, description: string }): Promise<string> {
+  async function subscribeToPlan(body: { type: string, plan: string, description: string }): Promise<unknown> {
     const url = `${apiUrl}/payments/create-subscription/${authenticatedUserId()}`
 
     const response = await fetch(url, {
@@ -137,12 +149,10 @@ const paymentStore = defineStore('payment', () => {
     if (!response.ok)
       throw new Error(`Failed to subscribe to plan: ${response.status}`)
 
-    const client: any = await response.json()
-
-    return client
+    return await response.json()
   }
 
-  async function updatePlan(body: { type: string, plan: string, description: string }): Promise<string> {
+  async function updatePlan(body: { type: string, plan: string, description: string }): Promise<unknown> {
     const url = `${apiUrl}/payments/update-subscription/${authenticatedUserId()}`
 
     const response = await fetch(url, {
@@ -154,12 +164,10 @@ const paymentStore = defineStore('payment', () => {
     if (!response.ok)
       throw new Error(`Failed to update plan: ${response.status}`)
 
-    const client: any = await response.json()
-
-    return client
+    return await response.json()
   }
 
-  async function setDefaultPaymentMethod(paymentId: string): Promise<string> {
+  async function setDefaultPaymentMethod(paymentId: string): Promise<unknown> {
     const url = `${apiUrl}/payments/set-default-payment-method/${authenticatedUserId()}`
 
     const body = { paymentId }
@@ -173,12 +181,10 @@ const paymentStore = defineStore('payment', () => {
     if (!response.ok)
       throw new Error(`Failed to set default payment method: ${response.status}`)
 
-    const res: any = await response.json()
-
-    return res
+    return await response.json()
   }
 
-  async function setUserDefaultPaymentMethod(setupIntent: string): Promise<string> {
+  async function setUserDefaultPaymentMethod(setupIntent: string): Promise<unknown> {
     const url = `${apiUrl}/payments/user-default-payment-method/${authenticatedUserId()}`
 
     const body = { setupIntent }
@@ -192,12 +198,10 @@ const paymentStore = defineStore('payment', () => {
     if (!response.ok)
       throw new Error(`Failed to set user default payment method: ${response.status}`)
 
-    const res: any = await response.json()
-
-    return res
+    return await response.json()
   }
 
-  async function storePaymentMethod(setupIntent: string): Promise<string> {
+  async function storePaymentMethod(setupIntent: string): Promise<unknown> {
     const url = `${apiUrl}/payments/payment-method/${authenticatedUserId()}`
 
     const body = { setupIntent }
@@ -211,9 +215,7 @@ const paymentStore = defineStore('payment', () => {
     if (!response.ok)
       throw new Error(`Failed to store payment method: ${response.status}`)
 
-    const res: any = await response.json()
-
-    return res
+    return await response.json()
   }
 
   function openPlans() {
@@ -239,7 +241,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch subscriptions: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json() as any[]
+        const res = await response.json() as Subscription[]
 
         subscriptions.value = res
       }
@@ -252,8 +254,8 @@ const paymentStore = defineStore('payment', () => {
   async function cancelPlan(): Promise<void> {
     const url = `${apiUrl}/payments/cancel-subscription/${authenticatedUserId()}`
 
-    const providerId = getCurrentPlan.value.subscription.provider_id
-    const subscriptionId = getCurrentPlan.value.subscription.id
+    const providerId = getCurrentPlan.value.subscription?.provider_id
+    const subscriptionId = getCurrentPlan.value.subscription?.id
     const body = { providerId, subscriptionId }
     const response = await fetch(url, {
       method: 'POST',
@@ -272,7 +274,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchUserPaymentMethods')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/payment-methods/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/payment-methods/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -281,7 +283,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch payment methods: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as PaymentMethod[]
 
         paymentMethods.value = res
       }
@@ -295,7 +297,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchTransactionHistory')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/fetch-transaction-history/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/fetch-transaction-history/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -304,7 +306,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch transaction history: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as TransactionHistory[] | { data?: TransactionHistory[] } | null
 
         // The endpoint answers the rows themselves; `.data` was always undefined.
         transactionHistory.value = Array.isArray(res) ? res : (res?.data ?? [])
@@ -331,7 +333,7 @@ const paymentStore = defineStore('payment', () => {
       if (!response.ok && response.status !== 204)
         throw new Error(`Failed to delete payment method: ${response.status}`)
     }
-    catch (err: any) {
+    catch (err: unknown) {
       // eslint-disable-next-line no-console
       console.log(err)
     }
@@ -356,7 +358,7 @@ const paymentStore = defineStore('payment', () => {
       if (!response.ok && response.status !== 204)
         throw new Error(`Failed to update default payment method: ${response.status}`)
     }
-    catch (err: any) {
+    catch (err: unknown) {
       // eslint-disable-next-line no-console
       console.log(err)
     }
@@ -369,7 +371,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchStripeCustomer')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/fetch-customer/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/fetch-customer/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -378,7 +380,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch customer: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as StripeCustomer
         stripeCustomer.value = res
       }
     }
@@ -391,7 +393,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchDefaultPaymentMethod')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/default-payment-method/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/default-payment-method/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -400,7 +402,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch default payment method: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as PaymentMethod
 
         defaultPaymentMethod.value = res
       }
@@ -414,7 +416,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchProduct')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/fetch-product/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/fetch-product/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -423,7 +425,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch product: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as Product
 
         product.value = res
       }
@@ -437,7 +439,7 @@ const paymentStore = defineStore('payment', () => {
     setLoadingState('fetchActivePlan')
 
     try {
-      const response: any = await fetch(`${apiUrl}/payments/fetch-active-subscription/${id}`, {
+      const response = await fetch(`${apiUrl}/payments/fetch-active-subscription/${id}`, {
         method: 'GET',
         headers: requestHeaders(),
       })
@@ -446,7 +448,7 @@ const paymentStore = defineStore('payment', () => {
         throw new Error(`Failed to fetch active subscription: ${response.status}`)
 
       if (response.status !== 204) {
-        const res = await response.json()
+        const res = await response.json() as Subscription
 
         activeSubscription.value = res
       }

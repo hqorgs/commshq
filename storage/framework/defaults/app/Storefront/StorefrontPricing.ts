@@ -15,10 +15,12 @@
 import type { DiscountResult, DiscountRule } from '@stacksjs/commerce/discounts/engine'
 import type { CouponRow, DiscountRow } from '@stacksjs/commerce/discounts/rules'
 import type { TaxRateRow } from '@stacksjs/commerce/sales-tax'
+import type { db as runtimeDb } from '@stacksjs/database/runtime'
 import type { Database } from 'bun:sqlite'
-import { fetchByCode } from '@stacksjs/commerce/discounts/index'
+import { fetchRules } from '@stacksjs/commerce/discounts/index'
 import { applyDiscounts } from '@stacksjs/commerce/discounts/engine'
-import { ruleFromCoupon, ruleFromDiscount } from '@stacksjs/commerce/discounts/rules'
+import { readableRules } from '@stacksjs/commerce/discounts/rules'
+import { isMissingTableError } from '@stacksjs/commerce/utils/missing-table'
 import { breakdownFor } from '@stacksjs/commerce/sales-tax'
 import { config } from '@stacksjs/config'
 import { tableExists } from '@stacksjs/database/runtime'
@@ -91,10 +93,10 @@ function defaultTaxRate(rows: readonly (TaxRateRow & { is_default?: unknown })[]
  * buyer's country, and this checkout does not ask for one; an app that does
  * picks its rates here, with `activeTaxRates()` from `@stacksjs/commerce`.
  */
-export async function storefrontTaxRates(db: any): Promise<TaxRateRow[]> {
+export async function storefrontTaxRates(db: typeof runtimeDb): Promise<TaxRateRow[]> {
   if (!await tableExists('tax_rates', db))
     return configuredTaxRates()
-  return defaultTaxRate(await db.selectFrom('tax_rates').where('status', '=', 'active').selectAll().execute())
+  return defaultTaxRate(await db.selectFrom('tax_rates').where('status', '=', 'active').selectAll().execute() as unknown as TaxRateRow[])
 }
 
 function readTaxRates(db: Database): TaxRateRow[] {
@@ -110,49 +112,23 @@ function readTaxRates(db: Database): TaxRateRow[] {
  */
 export function readDiscountRules(db: Database, codes: readonly string[] = []): DiscountRule[] {
   const wanted = new Set(codes.map(code => code.trim().toUpperCase()).filter(Boolean))
-  const rules: DiscountRule[] = []
-  const keep = (build: () => DiscountRule) => {
+  const wantedList = [...wanted]
+  const listed = wantedList.map((_, i) => `?${i + 1}`).join(', ')
+  const rows = <Row>(sql: string): Row[] => {
     try {
-      rules.push(build())
+      return db.query<Row, string[]>(sql).all(...wantedList)
     }
-    catch {
-      // A row the engine cannot read is skipped, never the whole cart.
-    }
-  }
-
-  try {
-    const wantedList = [...wanted]
-    const discountRows = wantedList.length > 0
-      ? db.query<DiscountRow, string[]>(
-          `SELECT * FROM discounts WHERE code IS NULL OR code = '' OR UPPER(code) IN (${wantedList.map((_, i) => `?${i + 1}`).join(', ')})`,
-        ).all(...wantedList)
-      : db.query<DiscountRow, []>(`SELECT * FROM discounts WHERE code IS NULL OR code = ''`).all()
-    for (const row of discountRows) {
-      if (!row.code || wanted.has(row.code.toUpperCase()))
-        keep(() => ruleFromDiscount(row))
-    }
-  }
-  catch {
-    // No discounts table yet.
-  }
-
-  if (wanted.size) {
-    try {
-      const wantedList = [...wanted]
-      const couponRows = db.query<CouponRow, string[]>(
-        `SELECT * FROM coupons WHERE UPPER(code) IN (${wantedList.map((_, i) => `?${i + 1}`).join(', ')})`,
-      ).all(...wantedList)
-      for (const row of couponRows) {
-        if (row.code && wanted.has(row.code.toUpperCase()) && !rules.some(r => r.code?.toUpperCase() === row.code.toUpperCase()))
-          keep(() => ruleFromCoupon(row))
-      }
-    }
-    catch {
-      // No coupons table.
+    catch (error) {
+      if (isMissingTableError(error))
+        return []
+      throw error
     }
   }
 
-  return rules
+  return readableRules(
+    rows<DiscountRow>(`SELECT * FROM discounts WHERE code IS NULL OR code = ''${listed && ` OR UPPER(code) IN (${listed})`}`),
+    listed ? rows<CouponRow>(`SELECT * FROM coupons WHERE UPPER(code) IN (${listed})`) : [],
+  )
 }
 
 /** The store's automatic discounts only. */
@@ -248,7 +224,7 @@ export function storefrontCartSummary(db: Database, cartId: number, currency: st
  * Dialect-agnostic async version of {@link storefrontCartSummary} powered by
  * `@stacksjs/database/runtime`, working identically on SQLite, PostgreSQL, and MySQL.
  */
-export async function storefrontCartSummaryAsync(db: any, cartId: number, currency: string): Promise<StorefrontPricedSummary | null> {
+export async function storefrontCartSummaryAsync(db: typeof runtimeDb, cartId: number, currency: string): Promise<StorefrontPricedSummary | null> {
   try {
     let codes: string[] = []
     try {
@@ -268,7 +244,7 @@ export async function storefrontCartSummaryAsync(db: any, cartId: number, curren
         .select(['ci.id', 'ci.quantity', 'ci.unit_price', 'p.id as product_id', 'p.category_id as category_id'])
         .where('ci.cart_id', '=', cartId)
         .orderBy('ci.id', 'asc')
-        .execute()
+        .execute() as unknown as CartLineRow[]
     }
     catch {
       lineRows = await db
@@ -277,7 +253,7 @@ export async function storefrontCartSummaryAsync(db: any, cartId: number, curren
         .select(['ci.id', 'ci.quantity', 'ci.unit_price', 'p.id as product_id'])
         .where('ci.cart_id', '=', cartId)
         .orderBy('ci.id', 'asc')
-        .execute()
+        .execute() as unknown as CartLineRow[]
     }
 
     const lines: StorefrontLine[] = lineRows
@@ -290,40 +266,7 @@ export async function storefrontCartSummaryAsync(db: any, cartId: number, curren
         unitPrice: Math.round(Number(row.unit_price)),
       }))
 
-    const rules: DiscountRule[] = []
-    const keep = (build: () => DiscountRule) => {
-      try {
-        rules.push(build())
-      }
-      catch {
-        // Skip unreadable rule rows
-      }
-    }
-
-    try {
-      const discountRows: DiscountRow[] = [
-        ...await db.selectFrom('discounts').selectAll().whereNull('code').execute(),
-        ...await fetchByCode<DiscountRow>('discounts', codes, db),
-      ]
-      for (const row of discountRows)
-        keep(() => ruleFromDiscount(row))
-    }
-    catch {
-      // No discounts table yet.
-    }
-
-    if (codes.length) {
-      try {
-        for (const row of await fetchByCode<CouponRow>('coupons', codes, db)) {
-          if (row.code && !rules.some(r => r.code?.toUpperCase() === row.code.toUpperCase()))
-            keep(() => ruleFromCoupon(row))
-        }
-      }
-      catch {
-        // No coupons table.
-      }
-    }
-
+    const rules = await fetchRules({ codes, connection: db })
     const priced = priceStorefront(lines, rules, currency, new Date(), codes, await storefrontTaxRates(db))
     return pricedSummary(priced, currency)
   }
