@@ -127,6 +127,13 @@ const PREFLIGHT_RULES: string[] = [
   `h1,h2,h3{font-family:${SERIF}}`,
   // The theme picker's chosen card (#54): the card the cookie names, ringed in the accent.
   `.theme-card.is-on{border-color:var(--coral);box-shadow:0 0 0 1px var(--coral)}`,
+  // Focus rings. The interaction baseline reads --focus-ring, then --accent,
+  // which this app never declares, so a filled button fell back to its own
+  // ink: a white ring on the light paper, 1.1:1. The ring is the teal accent,
+  // and anything inside a teal panel takes the panel's ink instead, since a
+  // teal ring on teal is 1:1. The panel itself keeps the page's ring.
+  `:root{--focus-ring:var(--coral)}`,
+  `:where(.bg-coral,.bg-accent) *{--focus-ring:var(--coral-ink)}`,
   // Keep copy at full contrast even when scrolling stops mid-animation.
   `@keyframes reveal{from{transform:translateY(18px)}to{transform:translateY(0)}}`,
   `@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`,
