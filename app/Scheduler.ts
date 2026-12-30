@@ -46,6 +46,38 @@ export default function () {
     .job('EvaluateReputationAlerts')
     .everyFiveMinutes()
     .setTimeZone('UTC')
+
+  // Developer email infrastructure jobs: paced bulk drain, webhook retries,
+  // retention purging, dedicated IP warmup, DNSBL monitoring, and anomaly alerts.
+  schedule
+    .job('DrainBulkSends')
+    .everyMinute()
+    .setTimeZone('UTC')
+
+  schedule
+    .job('DeliverOutboundWebhooks')
+    .everyMinute()
+    .setTimeZone('UTC')
+
+  schedule
+    .job('DetectDeliverabilityAnomalies')
+    .everyFiveMinutes()
+    .setTimeZone('UTC')
+
+  schedule
+    .job('PurgeExpiredMessages')
+    .hourly()
+    .setTimeZone('UTC')
+
+  schedule
+    .job('MonitorEgressIps')
+    .hourly()
+    .setTimeZone('UTC')
+
+  schedule
+    .job('AdvanceIpWarmup')
+    .daily()
+    .setTimeZone('UTC')
 }
 
 process.on('SIGINT', () => {

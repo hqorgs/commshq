@@ -27,4 +27,9 @@ export type CommandRegistry = Record<string, string | CommandConfig>
  * },
  */
 export default {
+  'mail:relay': {
+    file: 'MailServer',
+    enabled: true,
+    aliases: ['mail-relay'],
+  },
 } satisfies CommandRegistry
