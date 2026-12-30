@@ -1,5 +1,6 @@
 import type { CrosswindConfig, Theme } from '@cwcss/crosswind'
 import { HOME_CSS } from '../resources/data/home-css'
+import { INTERACTION_CSS, INTERACTION_SHORTCUTS } from '../resources/data/interaction-css'
 
 /*
  * The editorial palette, and the document defaults that go with it.
@@ -383,8 +384,12 @@ const DESKTOP_VIEWS_CSS = `
 `
 
 export default {
-  preflights: [...PREFLIGHT_RULES, ERROR_PAGE_CSS, DESKTOP_VIEWS_CSS, HOME_CSS].map(css => ({ getCSS: () => css })),
+  // INTERACTION_CSS: hover, press and focus easing for every link and control,
+  // at zero specificity, so anything that names its own transition wins.
+  preflights: [...PREFLIGHT_RULES, INTERACTION_CSS, ERROR_PAGE_CSS, DESKTOP_VIEWS_CSS, HOME_CSS].map(css => ({ getCSS: () => css })),
   shortcuts: {
+    // link-underline, link-quiet, link-fade: see resources/data/interaction-css.ts.
+    ...INTERACTION_SHORTCUTS,
     /*
      * Seven hand-written utility shims, lifted out of the same three <style>
      * blocks. Each expands to the native utility this config's own colour
