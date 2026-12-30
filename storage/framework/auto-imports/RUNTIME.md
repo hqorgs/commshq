@@ -117,39 +117,45 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `useRecordsDashboard`, `useReleases`, `useReviews`, `useServerList`, `useShippingMethods`, `useShippingRates` |
 | `auto-imports/functions.ts` | `useShippingZones`, `useTaxRates`, `useToasts`, `useUnits`, `useVariants`, `useWaitlistProducts`, `useWaitlistRestaurants` |
 | `auto-imports/functions.ts` | `useWindowControls`, `userInviteHref`, `verifyRecoveryPoint`, `watchSystemAppearance`, `withAuthReturn`, `writePref` |
-| `auto-imports/models.ts` + ORM proxies | `Activity`, `AdInventory`, `AdPlacement`, `AdvertiserOffer`, `AiGeneration`, `AnalyticsEvent`, `ApiKey`, `AppKey` |
-| `auto-imports/models.ts` + ORM proxies | `AppSend`, `AttributionEvent`, `Auction`, `AuctionItem`, `Audience`, `AudienceExport`, `AudienceImport` |
-| `auto-imports/models.ts` + ORM proxies | `AudienceMembership`, `AudienceTag`, `AuditEvent`, `Author`, `Automation`, `AutomationApproval` |
-| `auto-imports/models.ts` + ORM proxies | `AutomationDeadLetter`, `AutomationRun`, `AutomationStepRun`, `AutomationVersion`, `Bid`, `Board`, `BoardColumn` |
-| `auto-imports/models.ts` + ORM proxies | `Campaign`, `CampaignExperiment`, `CampaignRecipient`, `CampaignSend`, `CampaignVariant`, `Card`, `CardAttachment` |
-| `auto-imports/models.ts` + ORM proxies | `CardComment`, `Cart`, `CartItem`, `Categorizable`, `Category`, `Comment`, `CommerceCart`, `CommerceConnection` |
-| `auto-imports/models.ts` + ORM proxies | `CommerceEvent`, `Commission`, `CommunicationSuppression`, `ConnectedApp`, `ConsentEvent`, `Contact` |
-| `auto-imports/models.ts` + ORM proxies | `ContactFieldValue`, `ContactIdentity`, `ContactMerge`, `ContactTag`, `Coupon`, `Courier`, `CourierPing` |
-| `auto-imports/models.ts` + ORM proxies | `CustomField`, `Customer`, `DashboardPreference`, `DashboardSetupToken`, `DataRequest`, `DataRetentionPolicy` |
-| `auto-imports/models.ts` + ORM proxies | `DeliveryAttempt`, `DeliveryEvent`, `DeliveryRoute`, `DeliveryStop`, `Deployment`, `DigitalDelivery`, `Discount` |
-| `auto-imports/models.ts` + ORM proxies | `Earning`, `EmailIdempotency`, `EmailList`, `EmailListSubscriber`, `EmailMessage`, `EmailSuppression` |
-| `auto-imports/models.ts` + ORM proxies | `EmailWebhookEvent`, `Entitlement`, `Episode`, `ErrorModel`, `FailedJob`, `FeedbackToken`, `Form`, `FormDefinition` |
-| `auto-imports/models.ts` + ORM proxies | `FormField`, `FormSubmission`, `GatedResource`, `GdprRequest`, `GiftCard`, `HqConnectCode`, `IntegrationCredential` |
-| `auto-imports/models.ts` + ORM proxies | `Job`, `Label`, `LandingPage`, `LicenseActivation`, `LicenseKey`, `LicenseSeat`, `LinkPage`, `Log`, `LoyaltyPoint` |
-| `auto-imports/models.ts` + ORM proxies | `LoyaltyReward`, `MagicLinkToken`, `MailPreference`, `Manufacturer`, `Menu`, `MenuItem`, `MessageBlock` |
-| `auto-imports/models.ts` + ORM proxies | `MessageTemplate`, `MonitoredProfile`, `Notification`, `NotificationDelivery`, `Order`, `OrderIdempotency` |
-| `auto-imports/models.ts` + ORM proxies | `OrderItem`, `OutboundWebhookDelivery`, `OutboundWebhookEndpoint`, `Page`, `PageRevision`, `Payment` |
+| `auto-imports/models.ts` + ORM proxies | `AbuseReport`, `AccessLogEntry`, `Activity`, `AdInventory`, `AdPlacement`, `AdvertiserOffer`, `AiGeneration` |
+| `auto-imports/models.ts` + ORM proxies | `AnalyticsEvent`, `ApiKey`, `AppKey`, `AppSend`, `AttributionEvent`, `Auction`, `AuctionItem`, `Audience` |
+| `auto-imports/models.ts` + ORM proxies | `AudienceExport`, `AudienceImport`, `AudienceMembership`, `AudienceTag`, `AuditEvent`, `Author`, `Automation` |
+| `auto-imports/models.ts` + ORM proxies | `AutomationApproval`, `AutomationDeadLetter`, `AutomationRun`, `AutomationStepRun`, `AutomationVersion`, `Bid` |
+| `auto-imports/models.ts` + ORM proxies | `Board`, `BoardColumn`, `BulkSend`, `BulkSendItem`, `Campaign`, `CampaignExperiment`, `CampaignRecipient` |
+| `auto-imports/models.ts` + ORM proxies | `CampaignSend`, `CampaignVariant`, `Card`, `CardAttachment`, `CardComment`, `Cart`, `CartItem`, `Categorizable` |
+| `auto-imports/models.ts` + ORM proxies | `Category`, `ClusterBoost`, `ClusterIpAssignment`, `ClusterIpPool`, `ClusterSmtpCredential`, `Comment` |
+| `auto-imports/models.ts` + ORM proxies | `CommerceCart`, `CommerceConnection`, `CommerceEvent`, `Commission`, `CommunicationSuppression`, `ConnectedApp` |
+| `auto-imports/models.ts` + ORM proxies | `ConsentEvent`, `Contact`, `ContactFieldValue`, `ContactIdentity`, `ContactMerge`, `ContactTag`, `Coupon` |
+| `auto-imports/models.ts` + ORM proxies | `Courier`, `CourierPing`, `CustomField`, `Customer`, `DashboardPreference`, `DashboardSetupToken`, `DataRequest` |
+| `auto-imports/models.ts` + ORM proxies | `DataRetentionPolicy`, `DeliveryAttempt`, `DeliveryEvent`, `DeliveryRoute`, `DeliveryStop`, `Deployment` |
+| `auto-imports/models.ts` + ORM proxies | `DigitalDelivery`, `Discount`, `DmarcReport`, `DomainDeliverabilityTest`, `Earning`, `EmailFirewallConfig` |
+| `auto-imports/models.ts` + ORM proxies | `EmailFirewallEntry`, `EmailIdempotency`, `EmailList`, `EmailListSubscriber`, `EmailMessage`, `EmailSuppression` |
+| `auto-imports/models.ts` + ORM proxies | `EmailWebhookDelivery`, `EmailWebhookEvent`, `Entitlement`, `Episode`, `ErrorModel`, `FailedJob`, `FeedbackToken` |
+| `auto-imports/models.ts` + ORM proxies | `Form`, `FormDefinition`, `FormField`, `FormSubmission`, `GatedResource`, `GdprRequest`, `GiftCard` |
+| `auto-imports/models.ts` + ORM proxies | `HqConnectCode`, `IdempotencyRecord`, `InboundAttachment`, `InboundMessage`, `InboundThread`, `Inbox` |
+| `auto-imports/models.ts` + ORM proxies | `IntegrationCredential`, `IpPool`, `IpPoolMember`, `Job`, `Label`, `LandingPage`, `LicenseActivation`, `LicenseKey` |
+| `auto-imports/models.ts` + ORM proxies | `LicenseSeat`, `LinkPage`, `Log`, `LoyaltyPoint`, `LoyaltyReward`, `MagicLinkToken`, `MailPreference` |
+| `auto-imports/models.ts` + ORM proxies | `Manufacturer`, `Menu`, `MenuItem`, `MessageBlock`, `MessageEvent`, `MessageTemplate`, `MessageTemplateVersion` |
+| `auto-imports/models.ts` + ORM proxies | `MonitoredProfile`, `Notification`, `NotificationDelivery`, `Order`, `OrderIdempotency`, `OrderItem` |
+| `auto-imports/models.ts` + ORM proxies | `OutboundMessage`, `OutboundWebhookDelivery`, `OutboundWebhookEndpoint`, `Page`, `PageRevision`, `Payment` |
 | `auto-imports/models.ts` + ORM proxies | `PaymentMethod`, `PaymentProduct`, `PaymentTransaction`, `PaymentWebhookEvent`, `Payout`, `PersonalAccessToken` |
-| `auto-imports/models.ts` + ORM proxies | `Pledge`, `Podcast`, `Post`, `PostPurchaseOffer`, `PostPurchaseOfferResponse`, `PrintDevice`, `Product` |
-| `auto-imports/models.ts` + ORM proxies | `ProductUnit`, `ProductVariant`, `Publication`, `PublicationMember`, `QuarantinedFile`, `QueryLog`, `QueueWorker` |
-| `auto-imports/models.ts` + ORM proxies | `Receipt`, `Recommendation`, `Redirect`, `Referral`, `ReferralCode`, `Release`, `ReputationAlert` |
-| `auto-imports/models.ts` + ORM proxies | `ReputationAlertRule`, `ReputationMention`, `Review`, `Segment`, `SegmentRule`, `SegmentSnapshot`, `SenderDomain` |
-| `auto-imports/models.ts` + ORM proxies | `SenderDomainKey`, `SenderIdentity`, `ShippingMethod`, `ShippingRate`, `ShippingZone`, `Site`, `SiteDomain` |
-| `auto-imports/models.ts` + ORM proxies | `SmsMessage`, `SmsOptOut`, `SocialAccount`, `SocialPost`, `Sponsor`, `StorageItem`, `StorageItemTask`, `Subscriber` |
-| `auto-imports/models.ts` + ORM proxies | `SubscriberEmail`, `Subscription`, `Tag`, `TaxRate`, `Team`, `TeamInvitation`, `TeamMember`, `Transaction` |
-| `auto-imports/models.ts` + ORM proxies | `UsageEvent`, `UsageMeter`, `User`, `WaitlistProduct`, `WaitlistRestaurant`, `WebhookEndpoint`, `WebhookEvent` |
-| `auto-imports/models.ts` + ORM proxies | `Websocket` |
-| `auto-imports/jobs.ts` | `AbandonQuietCarts`, `CleanupAbandonedCartsJob`, `DeliverWebhookJob`, `DispatchAbandonedCartRecoveryJob`, `DispatchCampaign` |
-| `auto-imports/jobs.ts` | `DispatchDueCampaigns`, `EvaluateReputationAlerts`, `ExampleJob`, `ExampleTwoJob`, `GenerateStoragePreviewJob`, `Inspire` |
+| `auto-imports/models.ts` + ORM proxies | `PlannedSend`, `Pledge`, `Podcast`, `Post`, `PostPurchaseOffer`, `PostPurchaseOfferResponse`, `PrintDevice` |
+| `auto-imports/models.ts` + ORM proxies | `Product`, `ProductUnit`, `ProductVariant`, `Publication`, `PublicationMember`, `QuarantinedFile`, `QueryLog` |
+| `auto-imports/models.ts` + ORM proxies | `QueueWorker`, `Receipt`, `Recommendation`, `Redirect`, `Referral`, `ReferralCode`, `RefusedSendWindow`, `Release` |
+| `auto-imports/models.ts` + ORM proxies | `ReputationAlert`, `ReputationAlertRule`, `ReputationMention`, `Review`, `Segment`, `SegmentRule` |
+| `auto-imports/models.ts` + ORM proxies | `SegmentSnapshot`, `SenderDomain`, `SenderDomainKey`, `SenderIdentity`, `SendingCluster`, `SendingIp`, `ShieldSite` |
+| `auto-imports/models.ts` + ORM proxies | `ShieldVerification`, `ShippingMethod`, `ShippingRate`, `ShippingZone`, `Site`, `SiteDomain`, `SmsMessage` |
+| `auto-imports/models.ts` + ORM proxies | `SmsOptOut`, `SocialAccount`, `SocialPost`, `Sponsor`, `StorageItem`, `StorageItemTask`, `Subscriber` |
+| `auto-imports/models.ts` + ORM proxies | `SubscriberEmail`, `Subscription`, `SupportTicket`, `SupportTicketMessage`, `Tag`, `TaxRate`, `Team` |
+| `auto-imports/models.ts` + ORM proxies | `TeamInvitation`, `TeamMember`, `TeamNetworkPolicy`, `Tenant`, `Transaction`, `UsageEvent`, `UsageMeter`, `User` |
+| `auto-imports/models.ts` + ORM proxies | `WaitlistProduct`, `WaitlistRestaurant`, `WebhookEndpoint`, `WebhookEvent`, `Websocket` |
+| `auto-imports/jobs.ts` | `AbandonQuietCarts`, `AdvanceIpWarmup`, `CleanupAbandonedCartsJob`, `DeliverOutboundWebhooks`, `DeliverWebhookJob` |
+| `auto-imports/jobs.ts` | `DetectDeliverabilityAnomalies`, `DispatchAbandonedCartRecoveryJob`, `DispatchCampaign`, `DispatchDueCampaigns`, `DrainBulkSends` |
+| `auto-imports/jobs.ts` | `EvaluateReputationAlerts`, `ExampleJob`, `ExampleTwoJob`, `GenerateStoragePreviewJob`, `Inspire`, `MonitorEgressIps` |
 | `auto-imports/jobs.ts` | `OptimizeStorageImageJob`, `PollMonitoredProfiles`, `ProcessAutomationRun`, `ProcessReturnedMail`, `ProcessWebhookEvent` |
 | `auto-imports/jobs.ts` | `PruneAnalyticsEventsJob`, `PruneModelsJob`, `PruneQuarantinedFilesJob`, `PruneQueryLogsJob`, `PruneRetainedDataJob` |
-| `auto-imports/jobs.ts` | `PublishScheduledPagesJob`, `PurgeCdnJob`, `RelayOutboxJob`, `ReleaseExpiredHoldsJob`, `ReleaseStaleUpsellsJob` |
-| `auto-imports/jobs.ts` | `ResumeAutomationRuns`, `ResumeSleepingWorkflowsJob`, `RetryFailedWebhooks`, `RetryUnconfirmedRefundsJob` |
+| `auto-imports/jobs.ts` | `PublishScheduledPagesJob`, `PurgeCdnJob`, `PurgeExpiredMessages`, `RelayOutboxJob`, `ReleaseExpiredHoldsJob` |
+| `auto-imports/jobs.ts` | `ReleaseStaleUpsellsJob`, `ResumeAutomationRuns`, `ResumeSleepingWorkflowsJob`, `RetryFailedWebhooks`, `RetryUnconfirmedRefundsJob` |
 | `auto-imports/jobs.ts` | `RollupDailyAnalyticsJob`, `ScanStagedUploadJob`, `ScanStorageFileJob`, `SendAppMail`, `SendCampaignJob`, `SendEmailJob` |
 | `auto-imports/jobs.ts` | `SendMagicLinkJob`, `SendNotificationJob`, `SendPasswordResetEmailJob`, `SendSmsOptIn`, `SyncMonitoredProfile` |
 | `auto-imports/jobs.ts` | `SyncSearchIndexJob`, `TagStorageMediaJob`, `TranscodeStorageVideoJob` |

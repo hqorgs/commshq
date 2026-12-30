@@ -89,6 +89,66 @@ export default defineModel({
       },
       factory: faker => faker.helpers.arrayElement(['active', 'inactive']),
     },
+
+    kycStatus: {
+      fillable: false,
+      default: 'pending',
+      validation: { rule: schema.enum(['pending', 'approved', 'suspended']) },
+      factory: () => 'approved',
+    },
+
+    kycApprovedAt: {
+      required: false,
+      fillable: false,
+      validation: { rule: schema.timestamp() },
+    },
+
+    suspendedAt: {
+      required: false,
+      fillable: false,
+      validation: { rule: schema.timestamp() },
+    },
+
+    suspendedReason: {
+      required: false,
+      fillable: false,
+      validation: { rule: schema.string().max(500) },
+    },
+
+    outboundRetentionDays: {
+      required: true,
+      fillable: false,
+      default: 0,
+      validation: { rule: schema.number().min(0).max(365) },
+    },
+
+    primaryDkimCrossSign: {
+      required: true,
+      fillable: false,
+      default: true,
+      validation: { rule: schema.boolean() },
+    },
+
+    hasPaymentMethod: {
+      required: true,
+      fillable: false,
+      default: false,
+      validation: { rule: schema.boolean() },
+    },
+
+    timeZone: {
+      required: false,
+      fillable: true,
+      default: 'UTC',
+      validation: { rule: schema.string().max(64) },
+    },
+
+    locale: {
+      required: false,
+      fillable: true,
+      default: 'en',
+      validation: { rule: schema.string().max(16) },
+    },
   },
 
   dashboard: {

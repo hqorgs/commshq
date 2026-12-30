@@ -5,6 +5,36 @@
 
 declare module '@stacksjs/database' {
   interface DatabaseSchema {
+    abuse_reports: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      reporter_email: string
+      from_address: string
+      message_id: string
+      description: string
+      original_headers: string
+      status: "open" | "reviewing" | "actioned" | "dismissed"
+      team_id: number
+      sender_domain_id: number
+    }
+    access_log_entries: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      actor_user_id: number
+      actor_key_id: string
+      channel: "dashboard" | "api" | "mcp"
+      action: "recipient_lookup" | "suppression_remove" | "suppression_bulk_remove" | "outbound_read"
+      target: string
+      metadata: unknown
+      occurred_at: string
+      team_id: number
+    }
     activities: {
       // columns
       id: number
@@ -133,10 +163,14 @@ declare module '@stacksjs/database' {
       uuid: string
       created_at: string
       updated_at: string | null
-      kind: "send" | "read"
+      name: string
+      kind: "send" | "read" | "send_only" | "read_only" | "support" | "full_access"
       key_hash: string
       hint: string
+      tenant_id: number
       created_by: number
+      created_by_role: string
+      expires_at: string
       last_used_at: string
       revoked_at: string
       team_id: number
@@ -457,6 +491,44 @@ declare module '@stacksjs/database' {
       archived: number
       team_id: number
     }
+    bulk_send_items: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      recipient: string
+      recipient_name: string
+      message_id: string
+      variables: unknown
+      headers: unknown
+      unique_args: unknown
+      status: "queued" | "released" | "failed"
+      failure_reason: string
+      team_id: number
+      bulk_send_id: number
+    }
+    bulk_sends: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      reference: string
+      status: "accepted" | "processing" | "completed"
+      from_address: string
+      total_messages: number
+      released_count: number
+      failed_count: number
+      template_payload: string
+      submitted_at: string
+      completed_at: string
+      expires_at: string
+      content_purged_at: string
+      team_id: number
+      sending_cluster_id: number
+      tenant_id: number
+    }
     campaign_experiments: {
       // columns
       id: number
@@ -670,6 +742,7 @@ declare module '@stacksjs/database' {
       shipping_state: string
       shipping_zip: string
       discount_code: string | null
+      recovery_announced_for: string | null
       customer_id: number
       coupon_id: number
     }
@@ -733,6 +806,59 @@ declare module '@stacksjs/database' {
       queued: number
       cap: number
       sampled_at: string
+    }
+    cluster_boosts: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      target_plan: string
+      emails_per_hour: number
+      emails_per_day: number
+      price_cents: number
+      status: "scheduled" | "active" | "completed" | "cancelled"
+      source: "manual" | "auto"
+      starts_at: string
+      ends_at: string
+      team_id: number
+      sending_cluster_id: number
+    }
+    cluster_ip_assignments: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      weight: number
+      team_id: number
+      sending_cluster_id: number
+      sending_ip_id: number
+    }
+    cluster_ip_pools: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      team_id: number
+      sending_cluster_id: number
+      ip_pool_id: number
+    }
+    cluster_smtp_credentials: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      username: string
+      password_hash: string
+      allow_auth_login: number
+      enabled: number
+      last_used_at: string
+      team_id: number
+      sending_cluster_id: number
+      tenant_id: number
     }
     commentables: {
       // columns
@@ -1229,6 +1355,38 @@ declare module '@stacksjs/database' {
       starts_at: string | null
       ends_at: string | null
     }
+    dmarc_reports: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      org_name: string
+      report_id: string
+      date_begin: string
+      date_end: string
+      total_count: number
+      pass_dkim_count: number
+      pass_spf_count: number
+      aligned_count: number
+      records: unknown
+      team_id: number
+      sender_domain_id: number
+    }
+    domain_deliverability_tests: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      status: "pending" | "ready" | "failed"
+      score: number
+      grade: string
+      report: unknown
+      completed_at: string
+      team_id: number
+      sender_domain_id: number
+    }
     earnings: {
       // columns
       id: number
@@ -1244,6 +1402,25 @@ declare module '@stacksjs/database' {
       occurred_at: string
       team_id: number
       ad_placement_id: number
+    }
+    email_firewall_configs: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      enabled_checks: unknown
+      team_id: number
+    }
+    email_firewall_entries: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      list: "allow" | "deny"
+      value: string
+      team_id: number
     }
     email_idempotency: {
       // columns
@@ -1315,6 +1492,23 @@ declare module '@stacksjs/database' {
       email: string
       type: "bounce" | "complaint" | "unsubscribe" | "manual"
       reason: string
+    }
+    email_webhook_deliveries: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      event_ids: unknown
+      payload: string
+      attempt: number
+      status: "pending" | "delivered" | "retrying" | "dead"
+      http_status: number
+      response_excerpt: string
+      next_retry_at: string
+      delivered_at: string
+      team_id: number
+      webhook_endpoint_id: number
     }
     email_webhook_events: {
       // columns
@@ -1418,7 +1612,7 @@ declare module '@stacksjs/database' {
       updated_at: string | null
       name: string
       label: string
-      type: "text" | "textarea" | "email" | "phone" | "select" | "checkbox" | "radio" | "date" | "file" | "currency" | "section_break"
+      type: "text" | "textarea" | "email" | "phone" | "select" | "checkbox" | "radio" | "date" | "file" | "currency" | "section_break" | "number" | "url" | "time" | "multiselect" | "rating" | "hidden" | "signature"
       required: number
       position: number
       width: "full" | "half"
@@ -1521,6 +1715,109 @@ declare module '@stacksjs/database' {
       expires_at: number
       team_id: number
     }
+    idempotency_records: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      scope: string
+      idem_key: string
+      request_hash: string
+      state: "in_progress" | "completed" | "outcome_unknown"
+      response_status: number
+      response_json: string
+      expires_at: string
+      team_id: number
+    }
+    inbound_attachments: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      position: number
+      filename: string
+      content_type: string
+      bytesize: number
+      content_id: string
+      disposition: "inline" | "attachment"
+      content_base64: string
+      team_id: number
+      inbound_message_id: number
+    }
+    inbound_messages: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      message_id: string
+      in_reply_to: string
+      thread_key: string
+      from_address: string
+      from_name: string
+      to_address: string
+      plus_tag: string
+      subject: string
+      text_body: string
+      html_body: string
+      headers: unknown
+      envelope: unknown
+      authentication: unknown
+      spam_verdict: unknown
+      spam_status: "clean" | "suspect" | "not_scanned"
+      virus_verdict: unknown
+      rejected_attachments: unknown
+      raw_eml: string
+      bytesize: number
+      drain_status: "pending" | "stored" | "retrying" | "delivered" | "dead" | "held"
+      held_for: "spam" | "loop"
+      label: "spam" | "not_spam"
+      received_at: string
+      expires_at: string
+      team_id: number
+      inbox_id: number
+      inbound_thread_id: number
+    }
+    inbound_threads: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      thread_key: string
+      subject: string
+      participants: unknown
+      message_count: number
+      last_message_at: string
+      team_id: number
+      inbox_id: number
+    }
+    inboxes: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      local_part: string
+      host: string
+      address: string
+      mx_status: "not_required" | "pending" | "verified" | "failed"
+      mx_target: string
+      webhook_url: string
+      webhook_format: "json" | "sendgrid_parse"
+      webhook_secret_sealed: string
+      forward_to: string
+      spam_policy: "deliver" | "hold_suspect"
+      retention_hours: number
+      stored_bytes: number
+      disabled_at: string
+      team_id: number
+      tenant_id: number
+      sender_domain_id: number
+    }
     integration_credentials: {
       // columns
       id: number
@@ -1532,6 +1829,28 @@ declare module '@stacksjs/database' {
       encrypted_value: string
       last_four: string
       rotated_at: string
+      team_id: number
+    }
+    ip_pool_members: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      weight: number
+      team_id: number
+      ip_pool_id: number
+      sending_ip_id: number
+    }
+    ip_pools: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      classification: "transactional" | "bulk"
+      warmup_overflow: number
       team_id: number
     }
     job_batches: {
@@ -1807,6 +2126,55 @@ declare module '@stacksjs/database' {
       team_id: number
       message_template_id: number
     }
+    message_events: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      event_type: "processed" | "delivered" | "deferred" | "bounce" | "dropped" | "spamreport" | "unsubscribe" | "open" | "click"
+      recipient: string
+      sender: string
+      subject: string
+      message_id: string
+      mx_provider: string
+      sending_ip: string
+      bounce_classification: string
+      bounce_type: "bounce" | "blocked"
+      bounce_reason: string
+      smtp_code: string
+      enhanced_code: string
+      attempt: number
+      explanation: string
+      next_step: string
+      drain_status: string
+      attribution: "verified" | "inferred"
+      unique_args: unknown
+      payload: unknown
+      occurred_at: string
+      team_id: number
+      sending_cluster_id: number
+      tenant_id: number
+      sender_domain_id: number
+    }
+    message_template_versions: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      revision: number
+      engine: "blocks" | "liquid" | "stx"
+      subject: string
+      html_body: string
+      plain_text: string
+      global_css: string
+      default_from: string
+      default_reply_to: string
+      published_at: string
+      team_id: number
+      message_template_id: number
+    }
     message_templates: {
       // columns
       id: number
@@ -1819,6 +2187,17 @@ declare module '@stacksjs/database' {
       document: unknown
       plain_text: string
       revision: number
+      alias: string
+      engine: "blocks" | "liquid" | "stx"
+      status: "draft" | "published"
+      html_body: string
+      global_css: string
+      sample_data: unknown
+      default_from: string
+      default_reply_to: string
+      published_revision: number
+      published_at: string
+      has_unpublished_changes: number
       team_id: number
     }
     monitored_profiles: {
@@ -1934,6 +2313,31 @@ declare module '@stacksjs/database' {
       applied_coupon_id: string
       customer_id: number
       coupon_id: number
+    }
+    outbound_messages: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      message_id: string
+      from_address: string
+      to_addresses: unknown
+      cc_addresses: unknown
+      bcc_addresses: unknown
+      subject: string
+      source: "api" | "bulk" | "dashboard" | "campaign" | "automation"
+      sandbox: number
+      bytesize: number
+      text_body: string
+      html_body: string
+      raw_eml: string
+      attachments_meta: unknown
+      retention_days: number
+      expires_at: string
+      team_id: number
+      sending_cluster_id: number
+      tenant_id: number
     }
     outbound_webhook_deliveries: {
       // columns
@@ -2098,6 +2502,20 @@ declare module '@stacksjs/database' {
       description: string | null
       created_at: string | null
       updated_at: string | null
+    }
+    planned_sends: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      volume_per_hour: number
+      scheduled_for: string
+      status: "open" | "completed" | "cancelled"
+      assessment: unknown
+      team_id: number
+      sending_cluster_id: number
     }
     pledges: {
       // columns
@@ -2415,6 +2833,20 @@ declare module '@stacksjs/database' {
       publication_id: number
       contact_id: number
     }
+    refused_send_windows: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      smtp_username: string
+      reason: string
+      count: number
+      first_at: string
+      last_at: string
+      team_id: number
+      sending_cluster_id: number
+    }
     releases: {
       // columns
       id: number
@@ -2596,6 +3028,7 @@ declare module '@stacksjs/database' {
       created_at: string
       updated_at: string | null
       selector: string
+      algorithm: "rsa-sha256" | "ed25519-sha256"
       public_key: string
       private_key_sealed: string
       dkim_verified_at: string
@@ -2614,6 +3047,20 @@ declare module '@stacksjs/database' {
       dns_records: unknown
       verified_at: string
       last_checked_at: string
+      tenant_id: number
+      dkim_status: "pending" | "verified" | "failed"
+      return_path_status: "pending" | "verified" | "failed"
+      dmarc_status: "pending" | "verified" | "failed"
+      dkim_manual: number
+      dkim_cname_target: string
+      return_path_host: string
+      return_path_target: string
+      last_verification_error: string
+      suspended_at: string
+      suspended_reason: string
+      operator_held: number
+      is_primary: number
+      queue_flushed_at: string
       team_id: number
     }
     sender_identities: {
@@ -2630,6 +3077,91 @@ declare module '@stacksjs/database' {
       verification: unknown
       team_id: number
       sender_domain_id: number
+    }
+    sending_clusters: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      classification: "transactional" | "bulk"
+      region: "us" | "eu"
+      plan: "nano" | "micro" | "small" | "medium" | "large" | "xl" | "burst" | "enterprise"
+      size: string
+      base_emails_per_hour: number
+      base_emails_per_day: number
+      ip_assignment: "shared" | "dedicated"
+      desired_status: "active" | "suspended" | "deprovisioned"
+      status: "provisioning" | "active" | "suspended" | "deprovisioned"
+      warmup_overflow: number
+      auto_boost_sku: string
+      auto_boost_monthly_limit: number
+      auto_boost_used_this_month: number
+      smtp_endpoint: string
+      http_endpoint: string
+      sending_ready: number
+      suspended_reason: string
+      team_id: number
+    }
+    sending_ips: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      address: string
+      kind: "shared" | "dedicated"
+      classification: "transactional" | "bulk"
+      region: "us" | "eu"
+      provider: "aws" | "hetzner" | "vultr" | "manual"
+      status: "available" | "reserved" | "warming" | "active" | "cooling_down" | "quarantined"
+      warmup_mode: "standard" | "slow" | "fast" | "manual"
+      warmup_started_at: string
+      warmup_ends_at: string
+      warmup_daily_cap: number
+      warmup_hold: string
+      egress_down_since: string
+      sale_price_cents: number
+      sale_price_until: string
+      feedback_loops: unknown
+      team_id: number
+    }
+    shield_sites: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      public_key: string
+      secret_key_sealed: string
+      allowed_hostnames: unknown
+      block_hosting: number
+      block_free_email: number
+      widget_variant: "default" | "orb"
+      require_liveness: number
+      liveness_on_suspicion: number
+      residential_proxy_camera: number
+      allow_passkey_stepup: number
+      allowlist: unknown
+      team_id: number
+    }
+    shield_verifications: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      token_jti: string
+      passed: number
+      verdict: string
+      reasons: unknown
+      hostname: string
+      email: string
+      redeemed_at: string
+      team_id: number
+      shield_site_id: number
     }
     shipping_methods: {
       // columns
@@ -2828,6 +3360,30 @@ declare module '@stacksjs/database' {
       team_id: number
       user_id: number
     }
+    support_ticket_messages: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      sender_role: "customer" | "support"
+      body: string
+      team_id: number
+      support_ticket_id: number
+    }
+    support_tickets: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      created_by_user_id: number
+      subject: string
+      category: "sending" | "domains" | "receiving" | "billing" | "account" | "other"
+      status: "open" | "pending" | "resolved"
+      resolved_at: string
+      team_id: number
+    }
     taggable_models: {
       // columns
       id: number
@@ -2907,6 +3463,17 @@ declare module '@stacksjs/database' {
       role: "owner" | "admin" | "member" | "viewer"
       status: "active" | "suspended"
     }
+    team_network_policies: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      enabled: number
+      allowed_cidrs: unknown
+      allowed_asns: unknown
+      team_id: number
+    }
     teams: {
       // columns
       id: number
@@ -2918,6 +3485,30 @@ declare module '@stacksjs/database' {
       mailing_address: string
       member_count: number
       status: string
+      kyc_status: "pending" | "approved" | "suspended"
+      kyc_approved_at: string
+      suspended_at: string
+      suspended_reason: string
+      outbound_retention_days: number
+      primary_dkim_cross_sign: number
+      has_payment_method: number
+      time_zone: string
+      locale: string
+    }
+    tenants: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      name: string
+      slug: string
+      is_default: number
+      suppress_hard_bounces: number
+      suspended_at: string
+      suspended_reason: string
+      operator_held: number
+      team_id: number
     }
     transactions: {
       // columns
@@ -3050,6 +3641,15 @@ declare module '@stacksjs/database' {
       encrypted_secret: string
       events: unknown
       status: "active" | "paused" | "failing"
+      sending_cluster_id: number
+      tenant_id: number
+      format: "sendgrid_event" | "commshq_json"
+      health_status: "idle" | "up" | "retrying" | "down"
+      last_success_at: string
+      last_failure_at: string
+      consecutive_failures: number
+      next_canary_at: string
+      paused_reason: string
       team_id: number
     }
     webhook_events: {

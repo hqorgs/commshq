@@ -9,10 +9,14 @@ export default defineModel({
   // to tell keys apart in a list. Read-only here: keys are issued by a connect.
   traits: { useUuid: true, useTimestamps: true, useApi: { prefix: 'v1', uri: 'app-keys', routes: ['index', 'show'], middleware: ['auth', 'team'] } },
   attributes: {
-    kind: { required: true, fillable: false, validation: { rule: schema.enum(['send', 'read']) }, factory: () => 'send' },
+    name: { required: false, fillable: true, validation: { rule: schema.string().max(120) }, factory: () => 'API key' },
+    kind: { required: true, fillable: false, validation: { rule: schema.enum(['send', 'read', 'send_only', 'read_only', 'support', 'full_access']) }, factory: () => 'send' },
     keyHash: { required: true, fillable: false, guarded: true, hidden: true, validation: { rule: schema.string().max(64) }, factory: faker => faker.string.uuid() },
     hint: { required: true, fillable: false, validation: { rule: schema.string().max(32) }, factory: () => 'chq_send_abcde...' },
+    tenantId: { required: false, fillable: false, validation: { rule: schema.number().min(1) }, factory: () => null },
     createdBy: { required: false, fillable: false, validation: { rule: schema.number().min(1) }, factory: () => null },
+    createdByRole: { required: false, fillable: false, default: 'admin', validation: { rule: schema.string().max(32) }, factory: () => 'admin' },
+    expiresAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     lastUsedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
     revokedAt: { required: false, fillable: false, validation: { rule: schema.timestamp() }, factory: () => null },
   },
