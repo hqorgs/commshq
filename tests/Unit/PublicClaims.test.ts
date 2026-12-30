@@ -43,6 +43,8 @@ describe('what the public site says CommsHQ does', () => {
     const sources = {
       FeatureStory: component('FeatureStory'),
       MarketingNavigation: component('MarketingNavigation'),
+      // The homepage's copy is data, not markup.
+      home: read('resources/data/home.ts'),
       plans: saas.plans.map(plan => plan.description).join('\n'),
       ...Object.fromEntries(PAGES.map(page => [page, read(`resources/views/${page}.stx`)])),
     }

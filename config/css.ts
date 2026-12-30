@@ -1,4 +1,5 @@
 import type { CrosswindConfig, Theme } from '@cwcss/crosswind'
+import { HOME_CSS } from '../resources/data/home-css'
 
 /*
  * The editorial palette, and the document defaults that go with it.
@@ -378,7 +379,7 @@ const DESKTOP_VIEWS_CSS = `
 `
 
 export default {
-  preflights: [...PREFLIGHT_RULES, ERROR_PAGE_CSS, DESKTOP_VIEWS_CSS].map(css => ({ getCSS: () => css })),
+  preflights: [...PREFLIGHT_RULES, ERROR_PAGE_CSS, DESKTOP_VIEWS_CSS, HOME_CSS].map(css => ({ getCSS: () => css })),
   shortcuts: {
     /*
      * Seven hand-written utility shims, lifted out of the same three <style>

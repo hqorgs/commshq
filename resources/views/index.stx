@@ -1,25 +1,33 @@
 <script server>
+// The landing page, as a cinema bento.
+//
+// Every animated line, tab, pillar and answer is plain data in
+// resources/data/home.ts, escaped on the server and timed on one clock, and the
+// stylesheet is the HOME_CSS preflight in config/css.ts. The page ships no
+// client script: tabs are radios, Play/Pause is a checkbox, the FAQ is
+// details, and the floating header is a scroll timeline.
+//
+// The campaign in the hero is a fixed sample and says so. Numbers on a
+// marketing page that imply a real customer's list are a lie with a chart on it.
 import saas from '../../config/saas'
 import { planPoints } from '../data/billing-query'
+import {
+  composerLines,
+  composerStats,
+  deliveryCls,
+  deliveryRows,
+  explorerTabs,
+  faqs,
+  heroBlocks,
+  phoneArrival,
+  phoneInbox,
+  phoneText,
+  phoneTextCls,
+  pillars,
+} from '../data/home'
 
-const channelStats = [
-  { value: 'Email + SMS', label: 'to one list of people' },
-  { value: 'One record', label: 'of who agreed to hear from you, and when' },
-  { value: '0%', label: 'CommsHQ fee on connected-store sales' },
-]
-
-const workflow = [
-  { icon: 'i-hugeicons-user-multiple-02', title: 'Know every reader', text: 'One list for email and texts, with how each person joined and what they agreed to.' },
-  { icon: 'i-hugeicons-flowchart-01', title: 'Build the journey', text: 'Emails, texts and waits that follow a signup, a purchase or a cart left behind.' },
-  { icon: 'i-hugeicons-chart-evaluation', title: 'Learn what converts', text: 'See which forms bring people in and which emails store orders came after, without tracking pixels.' },
-]
-
-const features = [
-  { href: '/email', eyebrow: 'Email', title: 'Campaigns that feel made by people', text: 'Write in plain words, start from a template, preview it, send yourself a test, and send from your own domain.', icon: 'i-hugeicons-mail-02' },
-  { href: '/sms', eyebrow: 'SMS', title: 'Timely messages with consent built in', text: 'See how many texts a message takes, leave the night alone, and have STOP handled the moment it arrives.', icon: 'i-hugeicons-message-02' },
-  { href: '/forms', eyebrow: 'Signup forms', title: 'A form that belongs on your own site', text: 'Choose what to ask, paste plain HTML into your page, and have every new reader confirm by email.', icon: 'i-hugeicons-note-add' },
-  { href: '/commerce', eyebrow: 'Commerce', title: 'Turn store signals into useful follow-up', text: 'Bring in orders from Shopify and WooCommerce, thank people who buy, and remind the ones who left a cart behind.', icon: 'i-hugeicons-shopping-bag-02' },
-]
+const siteUrl = 'https://commshq.org'
+const siteDescription = 'Email, text messages, signup forms, automations and store orders in one workspace, with one record of who agreed to hear from you.'
 
 /* From the configuration the billing page sells from, so the two cannot disagree. */
 const notes = {
@@ -36,6 +44,43 @@ const plans = (Object.keys(notes) as (keyof typeof notes)[]).map((key) => {
     features: planPoints(saas.limits[key]),
   }
 })
+
+const rivals = [
+  { slug: 'mailchimp', name: 'Mailchimp' },
+  { slug: 'klaviyo', name: 'Klaviyo' },
+  { slug: 'kit', name: 'Kit' },
+  { slug: 'beehiiv', name: 'beehiiv' },
+  { slug: 'substack', name: 'Substack' },
+]
+
+const structuredData = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      'name': 'CommsHQ',
+      'url': siteUrl,
+      'logo': `${siteUrl}/apple-touch-icon.png`,
+    },
+    {
+      '@type': 'SoftwareApplication',
+      'name': 'CommsHQ',
+      'applicationCategory': 'BusinessApplication',
+      'operatingSystem': 'Any',
+      'url': siteUrl,
+      'description': siteDescription,
+      'offers': { '@type': 'Offer', 'price': '0', 'priceCurrency': 'USD' },
+    },
+    {
+      '@type': 'FAQPage',
+      'mainEntity': faqs.map(item => ({
+        '@type': 'Question',
+        'name': item.question,
+        'acceptedAnswer': { '@type': 'Answer', 'text': item.answer },
+      })),
+    },
+  ],
+}).replace(/</g, '\\u003c')
 </script>
 
 <!DOCTYPE html>
@@ -43,138 +88,338 @@ const plans = (Object.keys(notes) as (keyof typeof notes)[]).map((key) => {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Email, text messages, signup forms, automations and store orders in one workspace, with one record of who agreed to hear from you.">
-    <meta name="theme-color" content="#f7f1ea">
+    <meta name="description" content="{{ siteDescription }}">
+    <meta name="theme-color" content="#e3eceb">
     <link rel="canonical" href="https://commshq.org/">
     <meta property="og:title" content="CommsHQ - Grow an audience worth knowing">
-    <meta property="og:description" content="Email, text messages, signup forms, automations and store orders in one workspace, with one record of who agreed to hear from you.">
+    <meta property="og:description" content="{{ siteDescription }}">
     <meta name="twitter:title" content="CommsHQ - Grow an audience worth knowing">
-    <meta name="twitter:description" content="Email, text messages, signup forms, automations and store orders in one workspace, with one record of who agreed to hear from you.">
+    <meta name="twitter:description" content="{{ siteDescription }}">
     <meta property="og:image" content="https://commshq.org/og.png">
     <meta name="twitter:image" content="https://commshq.org/og.png">
     <title>CommsHQ - Grow an audience worth knowing</title>
     @appearanceBootstrap({
-      storageKey: 'commshq-appearance',
-      appearance: { key: 'theme', attribute: 'appearance', allowed: ['editorial'], default: 'editorial' },
-      colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
+    storageKey: 'commshq-appearance',
+    appearance: { key: 'theme', attribute: 'appearance', allowed: ['editorial'], default: 'editorial' },
+    colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
     })
   </head>
   <body>
     <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-3 focus:text-white focus:bg-black focus:rounded-md sr-only focus:not-sr-only">Skip to content</a>
 
-    <MarketingNavigation />
+    <div class="min-h-[100dvh] home-shell">
+      <MarketingNavigation />
 
-    <main id="main">
-      <section class="border-b border-tone editorial-grid">
-        <div class="grid gap-12 items-center lg:grid-cols-[0.8fr_1.2fr] mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl min-h-[760px]">
-          <div class="relative z-10">
-            <p class="mb-6 font-bold text-xs tracking-[0.22em] uppercase coral">Audience, email and commerce</p>
-            <h1 class="m-0 max-w-3xl font-semibold leading-[0.96] text-5xl text-balance tracking-[-0.045em] sm:text-6xl lg:text-7xl ink">Grow an audience worth knowing.</h1>
-            <p class="mt-7 max-w-xl leading-8 text-lg muted">CommsHQ brings email, texts, signup forms, automations and store orders into one thoughtful workspace. Create less noise. Build more momentum.</p>
-            <div class="flex flex-col gap-3 sm:flex-row mt-9">
-              <StxLink to="/register" class="inline-flex items-center justify-center px-6 min-h-12 font-semibold text-base text-[var(--coral-ink)] bg-coral rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 transition-transform hover:-translate-y-0.5">Build your first audience</StxLink>
-              <a href="#platform" class="inline-flex gap-2 items-center justify-center px-6 min-h-12 font-semibold text-base border border-tone rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 ink panel">
-                See the platform
-                <span class="h-5 w-5 i-hugeicons-arrow-down-02" aria-hidden="true"></span>
-              </a>
+      <main id="main" class="home-bento">
+        {{-- Inside <main> so SPA navigation from other marketing pages carries it. --}}
+        <script type="application/ld+json">{!! structuredData !!}</script>
+
+      {{-- Band 1: the masthead. The checkbox comes first so the label in the
+      desktop pane can pause the desktop and phone panes in lockstep through
+      sibling selectors, with no script. --}}
+      <section class="home-hero" aria-labelledby="hero-heading">
+        <input
+          type="checkbox" id="hero-pause" class="hero-pause-input"
+          aria-label="Pause the demo animation"
+        >
+
+        <div class="bento-pane hero-pitch">
+          <StxLink to="/features" class="hero-announcement">
+            <i class="i-hugeicons-inbox" aria-hidden="true"></i>
+            Email, texts and forms on one list
+          </StxLink>
+          <div class="hero-pitch-main">
+            <img
+              class="hero-mark" src="/apple-touch-icon.png" width="64"
+              height="64" alt=""
+            >
+            <h1 id="hero-heading" class="home-title">Grow an audience worth knowing.</h1>
+            <p class="hero-lead">Email, texts, signup forms and store orders in one workspace, with one record of who agreed to hear from you.</p>
+            <div class="hero-ctas">
+              <StxLink to="/register" class="cta-pill cta-pill--primary">
+                Start free
+                <span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span>
+              </StxLink>
+              <StxLink to="/features" class="cta-pill cta-pill--ghost">Features</StxLink>
             </div>
-            <p class="mt-4 text-sm muted">No card required. Email stays free for your first 1,000 contacts.</p>
+            <p class="hero-fineprint">No card. Email is free for your first 1,000 contacts.</p>
           </div>
-          <figure class="relative m-0 min-w-0">
-            <div class="overflow-hidden border border-tone rounded-[2rem] shadow-2xl">
-              <img src="/images/commshq-editorial-hero.webp" fetchpriority="high" alt="A coral mailer, notebook, phone, and editorial cards arranged on a warm studio table" class="object-cover h-full min-h-[420px] w-full" width="1536" height="1024">
+        </div>
+
+        <div class="bento-pane hero-backdrop hero-desktop-card">
+          <label for="hero-pause" class="hero-pause-btn">
+            <span class="when-playing"><i class="i-hugeicons-pause" aria-hidden="true"></i>Pause</span>
+            <span class="when-paused"><i class="i-hugeicons-play" aria-hidden="true"></i>Play</span>
+          </label>
+          <div class="hero-window term-surface">
+            <div class="hero-window-bar">
+              <img
+                src="/favicon.svg" width="16" height="16"
+                alt=""
+              >
+              <span class="hero-window-title">Field Notes</span>
+              <span>sample data</span>
+              <span class="hero-window-live"><span class="live-dot" aria-hidden="true"></span>Live</span>
             </div>
-            <figcaption class="absolute left-5 px-4 py-3 font-semibold text-sm border border-tone rounded-md shadow-lg -bottom-6 panel">One idea, every channel, one clear story.</figcaption>
-          </figure>
+            <div class="hero-window-grid">
+              <div class="hero-pane hero-pane--term">
+                <div class="hero-pane-head">
+                  <span>Spring letter</span>
+                  <span>email</span>
+                </div>
+                <div class="term-body">
+                  @foreach(composerLines as line)
+                    <span class="{{ line.kind }} typed {{ line.cls }}">{!! line.html !!}</span>
+                  @endforeach
+                </div>
+                <dl class="pane-stats">
+                  @foreach(composerStats as stat)
+                    <div class="pane-stat">
+                      <dt class="pane-stat-label">{{ stat.label }}</dt>
+                      <dd class="pane-stat-value state-stack">
+                        @foreach(stat.states as st)
+                          <span class="state {{ st.final ? 'state--final' : '' }} {{ st.cls }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                        @endforeach
+                      </dd>
+                    </div>
+                  @endforeach
+                </dl>
+              </div>
+              <div class="hero-pane hero-pane--report">
+                <div class="hero-pane-head">
+                  <span>Delivery</span>
+                  <span>this send</span>
+                </div>
+                <div class="report-blocks">
+                  <div class="kpi-row">
+                    <div class="pane-block">
+                      <p class="block-title">{{ heroBlocks.sent.title }}</p>
+                      <span class="block-value state-stack">
+                        @foreach(heroBlocks.sent.value as st)
+                          <span class="state {{ st.final ? 'state--final' : 'block-caption' }} {{ st.cls }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                        @endforeach
+                      </span>
+                    </div>
+                    <div class="pane-block">
+                      <p class="block-title">{{ heroBlocks.orders.title }}</p>
+                      <span class="block-value state-stack">
+                        @foreach(heroBlocks.orders.value as st)
+                          <span class="state {{ st.final ? 'state--final' : 'block-caption' }} {{ st.cls }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                        @endforeach
+                      </span>
+                    </div>
+                  </div>
+                  <div class="pane-block">
+                    <p class="block-title">What the mail servers said</p>
+                    <div class="bars {{ deliveryCls }}">
+                      @foreach(deliveryRows as bar)
+                        <div class="bar-row">
+                          <span>{{ bar.label }}</span>
+                          <span class="bar-track"><span class="bar-fill {{ bar.cls }}"></span></span>
+                          <span class="bar-value">{{ bar.display }}</span>
+                        </div>
+                      @endforeach
+                    </div>
+                  </div>
+                  <div class="pane-block">
+                    <p class="block-title">
+                      {{ heroBlocks.skipped.title }}
+                      <span class="state-stack">
+                        @foreach(heroBlocks.skipped.status as st)
+                          <span class="state block-badge {{ st.final ? 'state--final block-badge--skip' : 'block-badge--wait' }} {{ st.cls }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                        @endforeach
+                      </span>
+                    </p>
+                    <p class="block-message {{ heroBlocks.skipped.messageCls }}">{{ heroBlocks.skipped.message }}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-pane hero-backdrop hero-phone-card">
+          <div class="hero-phone" role="group" aria-label="The same email arriving in a reader's inbox">
+            <div class="hero-phone-screen">
+              <span class="hero-phone-island" aria-hidden="true"></span>
+              <p class="phone-title">Inbox <span class="phone-sample">Sample data</span></p>
+              <div class="phone-mail phone-mail--new {{ phoneArrival.cls }}">
+                <span class="phone-mail-from">{{ phoneArrival.from }}</span>
+                <span class="phone-mail-time">now</span>
+                <span class="phone-mail-subject">{{ phoneArrival.subject }}</span>
+                <span class="phone-mail-preview">{{ phoneArrival.preview }}</span>
+              </div>
+              @foreach(phoneInbox as mail)
+                <div class="phone-mail">
+                  <span class="phone-mail-from">{{ mail.from }}</span>
+                  <span class="phone-mail-time">{{ mail.time }}</span>
+                  <span class="phone-mail-subject">{{ mail.subject }}</span>
+                </div>
+              @endforeach
+              <div class="phone-text {{ phoneTextCls }}">
+                <span class="phone-text-from"><i class="i-hugeicons-message-02" aria-hidden="true"></i>Text message</span>
+                @foreach(phoneText as line)
+                  <span class="{{ line.kind }} typed {{ line.cls }}">{{ line.text }}</span>
+                @endforeach
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      @include('ProductPreview')
-
-      <section aria-label="At a glance" class="border-b border-tone">
-        <div class="grid md:grid-cols-3 mx-auto px-5 lg:px-8 max-w-7xl divide-tone divide-y md:divide-x md:divide-y-0">
-          @foreach(channelStats as stat)
-            <div class="py-8 md:px-8 md:first:pl-0">
-              <p class="m-0 font-bold text-3xl ink">{{ stat.value }}</p>
-              <p class="mb-0 mt-1 text-sm muted">{{ stat.label }}</p>
+      {{-- Band 2: the explorer. Five radios, then the UI they drive;
+      resources/data/home-css.ts holds one :checked rule per id. --}}
+      <section id="how" class="bento-pane home-band" aria-labelledby="how-heading">
+        <div class="band-head lead-group">
+          <h2 id="how-heading">One list, every channel.</h2>
+          <p>Write the email, text the people who said yes, collect new readers on your own site, and see what they bought after.</p>
+        </div>
+        @foreach(explorerTabs as tab)
+          @if(tab.id === 'email')
+            <input
+              type="radio" name="explorer-tab" id="it-{{ tab.id }}"
+              class="tab-input" checked
+            >
+          @endif
+          @if(tab.id !== 'email')
+            <input
+              type="radio" name="explorer-tab" id="it-{{ tab.id }}"
+              class="tab-input"
+            >
+          @endif
+        @endforeach
+        <div class="tabs-ui">
+          <div class="tab-list">
+            @foreach(explorerTabs as tab)
+              <label for="it-{{ tab.id }}" class="tab-pill"><i class="{{ tab.icon }}" aria-hidden="true"></i>{{ tab.label }}</label>
+            @endforeach
+          </div>
+          @foreach(explorerTabs as tab)
+            <div class="tab-panel" data-tab="{{ tab.id }}">
+              <div class="tab-copy">
+                <h3>{{ tab.title }}</h3>
+                <p>{{ tab.lead }}</p>
+                <ul class="tab-points">
+                  @foreach(tab.points as point)
+                    <li>
+                      <i class="i-hugeicons-tick-02" aria-hidden="true"></i>{{ point }}</li>
+                  @endforeach
+                </ul>
+                <StxLink to="{{ tab.href }}" class="home-link">Learn more<span class="home-sr"> about {{ tab.label }}</span>
+                  <i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i>
+                </StxLink>
+              </div>
+              <div class="term-card term-surface">
+                <div class="term-card-head">
+                  <i class="{{ tab.icon }}" aria-hidden="true"></i>{{ tab.panelTitle }}</div>
+                @if(tab.scroll)
+                  <div class="term-body term-scroll" tabindex="0" aria-label="{{ tab.panelTitle }}">
+                    @foreach(tab.lines as line)
+                      <span class="{{ line.kind }} typed {{ line.cls }}">{!! line.html !!}</span>
+                    @endforeach
+                  </div>
+                @else
+                  <div class="term-body">
+                    @foreach(tab.lines as line)
+                      <span class="{{ line.kind }} typed {{ line.cls }}">{!! line.html !!}</span>
+                    @endforeach
+                  </div>
+                @endif
+              </div>
             </div>
           @endforeach
         </div>
       </section>
 
-      <section id="platform" class="mx-auto px-5 py-24 lg:px-8 lg:py-32 max-w-7xl">
-        <div class="grid gap-12 lg:grid-cols-[0.7fr_1.3fr]">
-          <div class="lg:sticky lg:top-28 lg:self-start">
-            <p class="font-bold text-xs tracking-[0.22em] uppercase coral">The connected path</p>
-            <h2 class="mt-4 leading-tight text-4xl text-balance tracking-[-0.035em] sm:text-5xl ink">From first hello to favorite customer.</h2>
-            <p class="mt-5 max-w-md leading-8 text-lg muted">Every interaction adds useful context, and nobody is written to who has not agreed.</p>
-          </div>
-          <ol class="m-0 p-0 space-y-4">
-            @foreach(workflow as step)
-              <li class="grid gap-5 sm:grid-cols-[auto_1fr] p-7 sm:p-9 border border-tone rounded-xl panel reveal">
-                <span class="coral {{ step.icon }} mt-1 h-7 w-7" aria-hidden="true"></span>
-                <div><h3 class="m-0 text-2xl ink">{{ step.title }}</h3><p class="mb-0 mt-3 leading-7 muted">{{ step.text }}</p></div>
-              </li>
-            @endforeach
-          </ol>
+      {{-- Band 3: pillars. --}}
+      <section class="bento-pane home-band" aria-labelledby="pillars-heading">
+        <div class="band-head lead-group">
+          <h2 id="pillars-heading">Everything else that is included.</h2>
+          <p>Each page says plainly what is not built yet.</p>
+        </div>
+        <div class="pillar-grid">
+          @foreach(pillars as pillar)
+            <StxLink to="{{ pillar.href }}" class="pillar">
+              <i class="{{ pillar.icon }}" aria-hidden="true"></i>
+              <h3>{{ pillar.title }}</h3>
+              <p>{{ pillar.body }}</p>
+            </StxLink>
+          @endforeach
         </div>
       </section>
 
-      <section class="py-24 lg:py-32 border-tone border-y panel">
-        <div class="mx-auto px-5 lg:px-8 max-w-7xl">
-          <div class="max-w-3xl">
-            <p class="font-bold text-xs tracking-[0.22em] uppercase coral">A complete creative system</p>
-            <h2 class="mt-4 leading-tight text-4xl text-balance tracking-[-0.035em] sm:text-5xl ink">Collect the reader. Write the message. See what follows.</h2>
-          </div>
-          <div class="grid overflow-hidden gap-px md:grid-cols-2 mt-14 bg-[var(--line)] border border-tone rounded-xl">
-            @foreach(features as feature)
-              <article class="flex flex-col p-8 sm:p-10 min-h-72 paper reveal">
-                <div class="flex items-center justify-between"><span class="font-bold text-xs tracking-[0.18em] uppercase coral">{{ feature.eyebrow }}</span><span class="coral {{ feature.icon }} h-6 w-6" aria-hidden="true"></span></div>
-                <h3 class="mt-12 leading-tight text-3xl text-balance ink">{{ feature.title }}</h3>
-                <p class="mb-0 mt-4 max-w-lg leading-7 muted">{{ feature.text }}</p>
-                <a href="{{ feature.href }}" class="inline-flex gap-2 items-center mt-auto pt-8 font-bold coral">Explore {{ feature.eyebrow }}<span class="h-4 w-4 i-hugeicons-arrow-right-02" aria-hidden="true"></span></a>
-              </article>
-            @endforeach
-          </div>
+      {{-- Band 4: pricing, from config/saas. --}}
+      <section id="pricing" class="bento-pane home-band" aria-labelledby="pricing-heading">
+        <div class="band-head lead-group">
+          <h2 id="pricing-heading">Start free. Grow on your terms.</h2>
+          <p>No fee on connected-store sales. A plan's limits are limits, never a surprise bill.</p>
         </div>
-      </section>
-
-      <section id="pricing" class="mx-auto px-5 py-24 lg:px-8 lg:py-32 max-w-7xl">
-        <div class="flex flex-col gap-6 justify-between md:flex-row md:items-end">
-          <div><p class="font-bold text-xs tracking-[0.22em] uppercase coral">Simple pricing</p><h2 class="mt-4 text-4xl tracking-[-0.035em] sm:text-5xl ink">Start free. Grow on your terms.</h2></div>
-          <p class="max-w-md leading-7 muted">No transaction fee on connected-store sales. A plan's limits are limits, never a surprise bill.</p>
-        </div>
-        <div class="grid gap-5 lg:grid-cols-3 mt-12">
+        <div class="plan-grid">
           @foreach(plans as plan)
-            <article class="flex flex-col p-8 min-h-[430px] border border-tone rounded-xl panel reveal">
-              <h3 class="m-0 text-2xl ink">{{ plan.name }}</h3>
-              <p class="mt-7"><span class="font-bold text-5xl tracking-tight ink">{{ plan.price }}</span><span class="muted"> / month</span></p>
-              <p class="min-h-14 leading-7 muted">{{ plan.note }}</p>
-              <ul class="mt-7 p-0 space-y-3">
+            <article class="plan">
+              <h3>{{ plan.name }}</h3>
+              <p class="plan-price">{{ plan.price }}<span> / month</span></p>
+              <p class="plan-note">{{ plan.note }}</p>
+              <ul>
                 @foreach(plan.features as item)
-                  <li class="flex gap-3 items-center text-sm ink"><span class="h-4 w-4 coral i-hugeicons-tick-02" aria-hidden="true"></span>{{ item }}</li>
+                  <li>
+                    <i class="i-hugeicons-tick-02" aria-hidden="true"></i>{{ item }}</li>
                 @endforeach
               </ul>
-              <StxLink to="/register" class="inline-flex items-center justify-center mt-auto px-5 min-h-11 font-semibold border border-tone rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 ink">Choose {{ plan.name }}</StxLink>
+              <StxLink to="/register" class="cta-pill cta-pill--ghost">Choose {{ plan.name }}</StxLink>
             </article>
           @endforeach
         </div>
       </section>
 
-      <section class="py-20 text-[var(--coral-ink)] bg-coral">
-        <div class="flex flex-col gap-8 items-start justify-between md:flex-row md:items-center mx-auto px-5 lg:px-8 max-w-7xl">
-          <div><p class="mb-3 font-bold text-[var(--coral-ink)] text-xs tracking-[0.22em] uppercase">Your next send starts here</p><h2 class="m-0 max-w-3xl leading-tight text-4xl text-balance sm:text-5xl">Build a communications home your audience can feel.</h2></div>
-          <StxLink to="/register" class="inline-flex items-center justify-center shrink-0 px-6 min-h-12 font-bold ink paper rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-white">Start with CommsHQ</StxLink>
-        </div>
-      </section>
+      {{-- Band 5: FAQ (mirrors the FAQPage structured data) and the closing call to action. --}}
+      <div class="bento-pair">
+        <section id="faq" class="bento-pane home-band" aria-labelledby="faq-heading">
+          <div class="lead-group">
+            <h2 id="faq-heading">Questions, answered.</h2>
+          </div>
+          <div class="faq-stack">
+            @foreach(faqs as item)
+              <details name="faq">
+                <summary>{{ item.question }}<i class="i-hugeicons-add-01" aria-hidden="true"></i>
+                </summary>
+                <p>{{ item.answer }}</p>
+              </details>
+            @endforeach
+          </div>
+        </section>
+        <section class="bento-pane cta-card hero-backdrop" aria-labelledby="cta-heading">
+          <h2 id="cta-heading">Start with one form.</h2>
+          <p>Paste a signup form into your site, import the list you have, or connect your store. Everybody ends up on the same list.</p>
+          <div class="hero-ctas">
+            <StxLink to="/register" class="cta-pill cta-pill--primary">Start free<span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span>
+            </StxLink>
+            <StxLink to="/pricing" class="cta-pill cta-pill--on-wallpaper">Pricing</StxLink>
+          </div>
+          <p class="cta-compare-label">Weighing it against something else?</p>
+          <ul class="cta-compare">
+            @foreach(rivals as rival)
+              <li>
+                <StxLink to="/compare/{{ rival.slug }}" class="cta-pill cta-pill--on-wallpaper">{{ rival.name }}</StxLink>
+              </li>
+            @endforeach
+          </ul>
+        </section>
+      </div>
     </main>
 
-    <footer class="border-t border-tone paper">
+    <footer class="border-t border-tone">
       <div class="flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between mx-auto px-5 py-10 lg:px-8 max-w-7xl">
         <p class="m-0 font-bold ink">CommsHQ</p>
-        <nav aria-label="Footer" class="flex flex-wrap gap-x-6 gap-y-3 text-sm"><StxLink class="muted" to="/security">Security</StxLink><StxLink class="muted" to="/privacy">Privacy</StxLink><StxLink class="muted" to="/terms">Terms</StxLink><a class="muted" href="mailto:hello@commshq.org">Contact</a></nav>
+        <nav aria-label="Footer" class="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+          <StxLink class="muted" to="/security">Security</StxLink>
+          <StxLink class="muted" to="/privacy">Privacy</StxLink>
+          <StxLink class="muted" to="/terms">Terms</StxLink>
+          <a class="muted" href="mailto:hello@commshq.org">Contact</a>
+        </nav>
         <p class="m-0 text-sm muted">Built with Stacks.</p>
       </div>
     </footer>
-  </body>
+  </div>
+</body>
 </html>

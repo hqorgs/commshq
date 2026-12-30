@@ -53,7 +53,7 @@ const CONTRACTS: Record<string, AppContract> = {
     // pages; expected at least 45". The floor counts public pages only.
     minPages: 38,
     routes: {
-      '/': ['Grow an audience worth knowing.', 'From first hello to favorite customer.'],
+      '/': ['Grow an audience worth knowing.', 'One list, every channel.'],
       '/login': ['CommsHQ'],
       '/pricing': ['CommsHQ'],
     },
