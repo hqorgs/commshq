@@ -19,6 +19,8 @@ export interface Connector {
   hint: string
   /** Connected by signing in at the service, not by pasting a key. */
   signIn: boolean
+  /** Whether a workspace can also paste an API key for this service. */
+  apiKey: boolean
 }
 
 export function connectors(): Connector[] {
@@ -29,7 +31,13 @@ export function connectors(): Connector[] {
     if (!provider || seen.has(provider.credentialProvider))
       continue
     seen.add(provider.credentialProvider)
-    list.push({ provider: provider.credentialProvider, platform: provider.platform, hint: provider.credentialHint, signIn: Boolean(provider.authorize) })
+    list.push({
+      provider: provider.credentialProvider,
+      platform: provider.platform,
+      hint: provider.credentialHint,
+      signIn: Boolean(provider.authorize),
+      apiKey: !provider.authorize || Boolean(provider.supportsApiKey),
+    })
   }
   return list
 }

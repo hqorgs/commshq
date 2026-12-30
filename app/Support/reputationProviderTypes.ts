@@ -49,6 +49,8 @@ export interface ReputationProvider {
   credentialHint: string
   /** Turn the stored credential into what a request carries. Without it, the credential is that. */
   authorize?: (secret: string) => Promise<string>
+  /** Whether a workspace can also connect this provider with an API key instead of OAuth sign-in. */
+  supportsApiKey?: boolean
   fetchMentions: (input: FetchMentionsInput) => Promise<FetchMentionsResult>
 }
 

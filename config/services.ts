@@ -33,9 +33,9 @@ export default {
     clientSecret: String(env.GOOGLE_CLIENT_SECRET || ''),
     redirectUrl: String(env.GOOGLE_REDIRECT_URL || 'http://localhost:3000/auth/google/callback'),
     scopes: ['profile', 'email'],
-    // Off until Google approves this app for its Business Profile API.
+    // Supports Google Business Profile OAuth (listings + replies) and Google Places API keys (Place IDs).
     // `resources/data/google-reviews.ts` is the same switch for the pages.
-    reviews: false,
+    reviews: String((env as unknown as Record<string, unknown>).GOOGLE_REVIEWS ?? '') !== 'false',
   },
 
   // Sign in with Apple has no static client secret — the AppleProvider

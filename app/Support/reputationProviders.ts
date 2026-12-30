@@ -21,7 +21,7 @@ export function providerFor(platform: ReputationPlatform): ReputationProvider | 
   return factory ? factory() : null
 }
 
-/** What a workspace can connect and add today. Google has a client, and waits for Google's approval. */
+/** What a workspace can connect and add today (Google Business / Places and Yelp). */
 export function supportedPlatforms(): ReputationPlatform[] {
   return (Object.keys(PROVIDERS) as ReputationPlatform[]).filter(platform => platform !== 'google_business' || googleReviewsOffered())
 }

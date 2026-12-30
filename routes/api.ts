@@ -74,6 +74,8 @@ route.delete('/v1/monitored-profiles/{id}', 'Actions/Api/V1/Reputation/DeleteMon
 route.post('/v1/reputation-alert-rules', 'Actions/Api/V1/Reputation/UpsertAlertRuleAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.post('/v1/reputation-alerts/{id}/decision', 'Actions/Api/V1/Reputation/AcknowledgeAlertAction').middleware('auth').middleware('team').rateLimit(60, 'minute')
 route.post('/v1/reputation-mentions/{id}/triage', 'Actions/Api/V1/Reputation/TriageMentionAction').middleware('auth').middleware('team').rateLimit(120, 'minute')
+route.post('/v1/reputation-mentions/{id}/reply', 'Actions/Api/V1/Reputation/ReplyGoogleReviewAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
+route.delete('/v1/reputation-mentions/{id}/reply', 'Actions/Api/V1/Reputation/DeleteGoogleReviewReplyAction').middleware('auth').middleware('team').rateLimit(30, 'minute')
 
 // Sending domains are not the generated CRUD: `SenderDomain` declares `status`
 // fillable, so that API would let a request body mark a domain verified.
@@ -98,6 +100,7 @@ route.post('/v1/integration-credentials', 'Actions/Api/V1/Integrations/StoreInte
 // Google's tokens last an hour, so its account is connected by signing in.
 route.post('/v1/integrations/google/connect', 'Actions/Api/V1/Integrations/ConnectGoogleAction').middleware('auth').middleware('team').rateLimit(10, 'minute')
 route.get('/v1/integrations/google/callback', 'Actions/Api/V1/Integrations/GoogleCallbackAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
+route.get('/v1/integrations/google/locations', 'Actions/Api/V1/Integrations/ListGoogleLocationsAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 route.delete('/v1/integration-credentials/{id}', 'Actions/Api/V1/Integrations/DeleteIntegrationCredentialAction').middleware('auth').middleware('team').rateLimit(20, 'minute')
 
 // A store is a commerce connection and the webhook endpoint its orders
