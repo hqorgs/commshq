@@ -25,6 +25,8 @@ import {
   PROFILES_ENDPOINT,
   profilesUrl,
   profileStatusLabel,
+  replyDraftError,
+  replyUrl,
   sentimentLabel,
   toAlertView,
   toMentionView,
@@ -62,7 +64,10 @@ describe('the requests', () => {
 
   test('the write routes are the ones routes/api.ts registers', () => {
     expect(triageUrl(41)).toBe('/api/v1/reputation-mentions/41/triage')
+    expect(replyUrl(41)).toBe('/api/v1/reputation-mentions/41/reply')
     expect(decisionUrl(7)).toBe('/api/v1/reputation-alerts/7/decision')
+    expect(replyDraftError('  ')).toContain('Write a reply')
+    expect(replyDraftError('Thanks!')).toBe('')
   })
 })
 
@@ -188,7 +193,7 @@ describe('adding a profile', () => {
   })
 
   test('a platform with no connector is never sent', () => {
-    expect(profilePayload({ platform: 'reddit', displayName: 'A', externalId: 'b' }).platform).toBe('yelp')
+    expect(profilePayload({ platform: 'reddit', displayName: 'A', externalId: 'b' }).platform).toBe(CONNECTOR_PLATFORMS[0]!.value)
   })
 })
 

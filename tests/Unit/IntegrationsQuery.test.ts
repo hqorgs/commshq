@@ -38,9 +38,9 @@ async function source(path: string): Promise<string> {
 
 describe('what can be connected', () => {
   test('the server list is the reputation providers, one per credential', () => {
-    // Google joins them once `google.reviews` is on.
-    expect(connectors().map(item => item.provider)).toEqual(['yelp'])
+    expect(connectors().map(item => item.provider).sort()).toEqual(['google_business', 'yelp'])
     expect(connectorFor(' Yelp ')?.platform).toBe('yelp')
+    expect(connectorFor('google_business')?.platform).toBe('google_business')
     expect(connectorFor('stripe')).toBeUndefined()
     expect(connectorFor(null)).toBeUndefined()
   })
@@ -49,9 +49,10 @@ describe('what can be connected', () => {
     const server = connectors()
     expect(CONNECTORS.map(item => item.provider).sort()).toEqual(server.map(item => item.provider).sort())
     for (const connector of CONNECTORS)
-      expect(server.find(item => item.provider === connector.provider)).toMatchObject({ hint: connector.hint, signIn: connector.signIn })
-    // Google is signed in to; there is no key to paste.
-    expect(credentialDraftError({ provider: 'google_business', value: 'abcdefgh' })).toContain('Choose the service')
+      expect(server.find(item => item.provider === connector.provider)).toMatchObject({ hint: connector.hint, signIn: connector.signIn, apiKey: connector.apiKey })
+    // Google accepts a Places API key (AIza...) as a key, and rejects arbitrary short tokens so an OAuth token is never pasted by mistake.
+    expect(credentialDraftError({ provider: 'google_business', value: 'abcdefgh' })).toContain('Google Places API key')
+    expect(credentialDraftError({ provider: 'google_business', value: 'AIzaSyTestPlacesKey1234567890' })).toBe('')
   })
 
   test('only owners and admins change connections', () => {
@@ -108,7 +109,7 @@ describe('a stored secret never comes back', () => {
     const routes = await source('routes/api.ts')
     expect(routes).toContain("route.post('/v1/integration-credentials', 'Actions/Api/V1/Integrations/StoreIntegrationCredentialAction')")
     expect(routes).toContain("route.delete('/v1/integration-credentials/{id}', 'Actions/Api/V1/Integrations/DeleteIntegrationCredentialAction')")
-    for (const file of ['StoreIntegrationCredentialAction', 'DeleteIntegrationCredentialAction', 'ConnectGoogleAction', 'GoogleCallbackAction'])
+    for (const file of ['StoreIntegrationCredentialAction', 'DeleteIntegrationCredentialAction', 'ConnectGoogleAction', 'GoogleCallbackAction', 'ListGoogleLocationsAction'])
       expect(await source(`app/Actions/Api/V1/Integrations/${file}.ts`)).toContain('canManageIntegrations(membership?.role)')
   })
 
@@ -128,14 +129,15 @@ describe('the page', () => {
 
   test('every connector is listed, connected or not', () => {
     const views = toConnectorViews({ data: [{ id: 7, provider: 'yelp', last_four: 'mnop', created_at: '2026-11-10T09:00:00Z' }] }, 'en-US')
-    expect(views.map(view => view.provider)).toEqual(['yelp'])
-    expect(toConnectorViews({ data: [] })[0]).toMatchObject({ connected: false, credentialId: 0, standing: 'Not connected.' })
-    expect(views[0]).toMatchObject({ connected: true, credentialId: 7, standing: 'Connected. Credential ending in mnop, stored Nov 10, 2026.' })
+    expect(views.map(view => view.provider)).toEqual(['google_business', 'yelp'])
+    expect(toConnectorViews({ data: [] }).every(view => !view.connected && view.credentialId === 0 && view.standing === 'Not connected.')).toBe(true)
+    const yelpView = views.find(view => view.provider === 'yelp')!
+    expect(yelpView).toMatchObject({ connected: true, credentialId: 7, standing: 'Connected. Credential ending in mnop, stored Nov 10, 2026.' })
   })
 
   test('a replaced credential says when, and a short one shows no ending', () => {
     const views = toConnectorViews({ data: [{ id: 8, provider: 'yelp', last_four: null, created_at: '2026-11-01T09:00:00Z', rotated_at: '2026-11-11T09:00:00Z' }] }, 'en-US')
-    expect(views[0].standing).toBe('Connected. Credential replaced Nov 11, 2026.')
+    expect(views.find(view => view.provider === 'yelp')!.standing).toBe('Connected. Credential replaced Nov 11, 2026.')
   })
 
   test('a credential nothing reads is not shown as a connection', () => {

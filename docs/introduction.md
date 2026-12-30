@@ -16,7 +16,7 @@ CommsHQ is organized around a workspace. Every contact, campaign, automation, fo
 | Automations | Emails, texts and waits after a confirmed signup, a purchase or an abandoned Shopify cart |
 | Forms | Signup forms as plain HTML, with double opt-in and your own questions |
 | Commerce | Orders, fulfilments and refunds from Shopify and WooCommerce, credited to the email before them |
-| Reputation | Reviews from Yelp, with alerts |
+| Reputation | Reviews from Google Business Profile, Google Places and Yelp, with alerts and Google review replies |
 | AI | Email and SMS drafts that a person accepts or turns down |
 | Sponsors and earnings | A record of who sponsors you and what they paid |
 
@@ -26,5 +26,4 @@ CommsHQ is organized around a workspace. Every contact, campaign, automation, fo
 - There are no podcasts, feeds, member-only pages, paid subscriptions, referrals or payouts.
 - Automations run in a straight line. There are no branches, conditions or approval steps.
 - Emails are not personalized, split tested, or tracked for opens and clicks.
-- Reviews on Google are not watched.
 - Contacts cannot be tagged or merged from the dashboard.

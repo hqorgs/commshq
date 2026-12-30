@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { googleBusinessProvider } from '../../app/Support/googleBusinessProvider'
+import {
+  deleteGoogleReviewReply,
+  googleBusinessProvider,
+  googleReviewResourceName,
+  isGooglePlacesApiKey,
+  listGoogleBusinessLocations,
+  replyToGoogleReview,
+} from '../../app/Support/googleBusinessProvider'
 import { isSupported, providerFor, supportedPlatforms } from '../../app/Support/reputationProviders'
 import { ProviderRequestError } from '../../app/Support/reputationProviderTypes'
 import { yelpProvider } from '../../app/Support/yelpProvider'
@@ -143,14 +150,95 @@ describe('google business provider', () => {
     expect(mentions.map(mention => mention.externalId)).toEqual(['g-new'])
     expect(cursor).toBeNull()
   })
+
+  it('fetches public reviews via Google Places API (New) for a Place ID with an API key', async () => {
+    const apiKey = 'AIzaSyTestPlacesKey1234567890'
+    const captured = stubFetch({
+      id: 'ChIJN1t_tDeuEmsRUsoyG83frY4',
+      googleMapsUri: 'https://maps.google.com/?cid=10281119596374313554',
+      reviews: [
+        {
+          name: 'places/ChIJN1t_tDeuEmsRUsoyG83frY4/reviews/rev-new',
+          rating: 5,
+          text: { text: 'Fast espresso and warm staff.', languageCode: 'en' },
+          authorAttribution: { displayName: 'Jordan', uri: 'https://www.google.com/maps/contrib/1' },
+          publishTime: '2026-03-05T10:00:00Z',
+        },
+        {
+          name: 'places/ChIJN1t_tDeuEmsRUsoyG83frY4/reviews/rev-old',
+          rating: 1,
+          text: { text: 'Closed early.', languageCode: 'en' },
+          authorAttribution: { displayName: 'Pat' },
+          publishTime: '2026-01-01T10:00:00Z',
+        },
+      ],
+    })
+
+    expect(isGooglePlacesApiKey(apiKey)).toBe(true)
+    expect(await googleBusinessProvider().authorize?.(apiKey)).toBe(apiKey)
+
+    const { mentions, cursor } = await googleBusinessProvider().fetchMentions({
+      ...baseInput,
+      externalId: 'places/ChIJN1t_tDeuEmsRUsoyG83frY4',
+      secret: apiKey,
+      since: '2026-02-01T00:00:00.000Z',
+    })
+
+    expect(captured.url).toBe('https://places.googleapis.com/v1/places/ChIJN1t_tDeuEmsRUsoyG83frY4')
+    expect(captured.headers['X-Goog-Api-Key']).toBe(apiKey)
+    expect(captured.headers['X-Goog-FieldMask']).toContain('reviews')
+    expect(mentions).toHaveLength(1)
+    expect(mentions[0]).toMatchObject({
+      externalId: 'rev-new',
+      rating: 5,
+      authorName: 'Jordan',
+      body: 'Fast espresso and warm staff.',
+      language: 'en',
+      url: 'https://maps.google.com/?cid=10281119596374313554',
+    })
+    expect(cursor).toBeNull()
+  })
+
+  it('posts and deletes replies on Google Business Profile reviews and lists locations', async () => {
+    const requests: { url: string, method: string, body?: string }[] = []
+    globalThis.fetch = (async (input: any, init: any) => {
+      const url = String(input)
+      requests.push({ url, method: init?.method || 'GET', body: init?.body })
+      if (url.endsWith('/reply') && init?.method === 'PUT')
+        return Response.json({ comment: 'Thanks for visiting!', updateTime: '2026-03-06T12:00:00Z' })
+      if (url.endsWith('/reply') && init?.method === 'DELETE')
+        return new Response(null, { status: 204 })
+      if (url.includes('/v1/accounts?'))
+        return Response.json({ accounts: [{ name: 'accounts/12' }] })
+      if (url.includes('/v1/accounts/12/locations'))
+        return Response.json({ locations: [{ name: 'locations/34', title: 'Harbor Cafe', storefrontAddress: { addressLines: ['100 Pier St'], locality: 'Portland', regionCode: 'US' }, metadata: { placeId: 'ChIJ123', mapsUri: 'https://maps.google.com/?cid=1' } }] })
+      return new Response('{}', { status: 200 })
+    }) as typeof fetch
+
+    expect(googleReviewResourceName({ externalId: 'g-1', raw: '{}' }, 'accounts/12/locations/34')).toBe('accounts/12/locations/34/reviews/g-1')
+    expect(googleReviewResourceName({ externalId: 'rev-1', raw: '{}' }, 'ChIJ123')).toBeNull()
+
+    const reply = await replyToGoogleReview('token-123', 'accounts/12/locations/34/reviews/g-1', 'Thanks for visiting!')
+    expect(reply).toEqual({ comment: 'Thanks for visiting!', updateTime: '2026-03-06T12:00:00.000Z' })
+
+    await deleteGoogleReviewReply('token-123', 'accounts/12/locations/34/reviews/g-1')
+    const locations = await listGoogleBusinessLocations('token-123')
+    expect(locations).toEqual([{
+      resourceName: 'accounts/12/locations/34',
+      title: 'Harbor Cafe',
+      address: '100 Pier St, Portland, US',
+      placeId: 'ChIJ123',
+      mapsUri: 'https://maps.google.com/?cid=1',
+    }])
+    expect(requests.map(req => req.method)).toEqual(['PUT', 'DELETE', 'GET', 'GET'])
+  })
 })
 
 describe('provider registry', () => {
   it('resolves the platforms that have a client', () => {
     expect(providerFor('yelp')?.platform).toBe('yelp')
     expect(providerFor('google_business')?.platform).toBe('google_business')
-    // Google has a client, and is offered once `google.reviews` is on.
-    expect(supportedPlatforms()).toEqual(['yelp'])
+    expect(supportedPlatforms().sort()).toEqual(['google_business', 'yelp'])
   })
 
   it('reports platforms without a client as unsupported instead of returning nothing', () => {

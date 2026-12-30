@@ -17,7 +17,10 @@ let teamId: number
 let owner: Person
 /** The pages Google has, newest change first, and what it was asked. */
 let pages: any[][]
-let asked: { url: string, auth: string }[]
+let asked: { url: string, auth: string, method?: string, body?: string }[]
+let placesAsked: { url: string, apiKey?: string }[]
+let placesReviews: any[]
+let locationsData: any[]
 let tokenAnswer: { status: number, body: object }
 let tokenAsked: Record<string, string>[]
 
@@ -30,8 +33,24 @@ beforeAll(async () => {
       tokenAsked.push(Object.fromEntries(new URLSearchParams(init.body)))
       return Response.json(tokenAnswer.body, { status: tokenAnswer.status })
     }
+    if (url.startsWith('https://mybusinessaccountmanagement.googleapis.com/')) {
+      return Response.json({ accounts: [{ name: 'accounts/1' }] })
+    }
+    if (url.startsWith('https://mybusinessbusinessinformation.googleapis.com/')) {
+      return Response.json({ locations: locationsData })
+    }
+    if (url.startsWith('https://places.googleapis.com/v1/places/')) {
+      placesAsked.push({ url, apiKey: init?.headers?.['X-Goog-Api-Key'] })
+      return Response.json({ id: 'ChIJCafe123', googleMapsUri: 'https://maps.google.com/?cid=42', reviews: placesReviews })
+    }
     if (url.startsWith('https://mybusiness.googleapis.com/')) {
-      asked.push({ url, auth: init.headers.authorization })
+      asked.push({ url, auth: init.headers.authorization, method: init?.method || 'GET', body: init?.body })
+      if (url.endsWith('/reply') && init?.method === 'PUT') {
+        const parsed = JSON.parse(String(init.body || '{}'))
+        return Response.json({ comment: parsed.comment, updateTime: now() })
+      }
+      if (url.endsWith('/reply') && init?.method === 'DELETE')
+        return new Response(null, { status: 204 })
       const page = Number(new URL(url).searchParams.get('pageToken') || 0)
       return Response.json({ reviews: pages[page] ?? [], nextPageToken: pages[page + 1] ? String(page + 1) : undefined })
     }
@@ -47,6 +66,9 @@ beforeEach(async () => {
   owner = await person(teamId, 'owner')
   pages = [[]]
   asked = []
+  placesAsked = []
+  placesReviews = []
+  locationsData = [{ name: 'locations/2', title: 'Harbor Cafe', storefrontAddress: { addressLines: ['10 Pier Rd'], locality: 'Seattle', regionCode: 'US' }, metadata: { placeId: 'ChIJCafe123', mapsUri: 'https://maps.google.com/?cid=42' } }]
   tokenAsked = []
   tokenAnswer = { status: 200, body: { access_token: 'short-lived', refresh_token: 'lasting-refresh-token' } }
 })
@@ -169,6 +191,70 @@ describe('a listing', () => {
     expect((await stranger.as.delete(path)).status).toBe(404)
     expect((await owner.as.delete(path)).status).toBe(200)
     expect(await mentions()).toHaveLength(0)
+  })
+
+  it('discovers managed Google Business locations and posts and deletes replies directly on Google', async () => {
+    await connect()
+
+    const locRes = await owner.as.get('/api/v1/integrations/google/locations')
+    expect(locRes.status).toBe(200)
+    expect((await locRes.json() as any).data).toEqual([{
+      resourceName: 'accounts/1/locations/2',
+      title: 'Harbor Cafe',
+      address: '10 Pier Rd, Seattle, US',
+      placeId: 'ChIJCafe123',
+      mapsUri: 'https://maps.google.com/?cid=42',
+    }])
+
+    const profile = await addProfile()
+    pages = [[review('rep-1', 'TWO', 2, { name: 'accounts/1/locations/2/reviews/rep-1' })]]
+    await sync(profile.id)
+
+    const mention = await one('SELECT id, status FROM reputation_mentions WHERE team_id = ? AND external_id = ?', [teamId, 'rep-1'])
+    expect(mention.status).toBe('new')
+
+    const replyRes = await owner.as.post(`/api/v1/reputation-mentions/${mention.id}/reply`, { comment: 'Thank you for letting us know!' })
+    expect(replyRes.status).toBe(200)
+    const repliedBody = await replyRes.json() as any
+    expect(repliedBody.reply.comment).toBe('Thank you for letting us know!')
+    expect(repliedBody.data.status).toBe('responded')
+    expect(asked.some(req => req.method === 'PUT' && req.url.endsWith('/accounts/1/locations/2/reviews/rep-1/reply'))).toBe(true)
+
+    const delRes = await owner.as.delete(`/api/v1/reputation-mentions/${mention.id}/reply`)
+    expect(delRes.status).toBe(200)
+    expect((await delRes.json() as any).data.status).toBe('triaged')
+    expect(asked.some(req => req.method === 'DELETE' && req.url.endsWith('/accounts/1/locations/2/reviews/rep-1/reply'))).toBe(true)
+  })
+
+  it('watches Google reviews immediately with a Places API key and Place ID without OAuth', async () => {
+    const apiKey = 'AIzaSyTestPlacesKey1234567890'
+    const storeRes = await owner.as.post('/api/v1/integration-credentials', { provider: 'google_business', value: apiKey })
+    expect(storeRes.status).toBe(201)
+
+    const profile = (await (await owner.as.post('/api/v1/monitored-profiles', {
+      platform: 'google_business',
+      displayName: 'Harbor Cafe',
+      externalId: 'ChIJCafe123',
+    })).json() as any).data
+
+    placesReviews = [{
+      name: 'places/ChIJCafe123/reviews/pl-1',
+      rating: 4,
+      text: { text: 'Great latte art.', languageCode: 'en' },
+      authorAttribution: { displayName: 'Taylor' },
+      publishTime: now(-2 * hour),
+    }]
+
+    expect(await sync(profile.id)).toMatchObject({ stored: 1, fetched: 1 })
+    expect(placesAsked).toHaveLength(1)
+    expect(placesAsked[0]).toEqual({ url: 'https://places.googleapis.com/v1/places/ChIJCafe123', apiKey })
+    expect(tokenAsked).toHaveLength(0)
+    expect(await mentions()).toEqual([{ external_id: 'pl-1', status: 'new', rating: 4, body: 'Great latte art.' }])
+
+    // Places reviews are read-only, so attempting to post a direct reply explains why cleanly.
+    const row = await one('SELECT id FROM reputation_mentions WHERE team_id = ? AND external_id = ?', [teamId, 'pl-1'])
+    const replyRes = await owner.as.post(`/api/v1/reputation-mentions/${row.id}/reply`, { comment: 'Thanks!' })
+    expect(replyRes.status).toBe(422)
   })
 })
 
