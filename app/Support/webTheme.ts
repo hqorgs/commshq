@@ -1,5 +1,6 @@
 import type { DesktopScheme, DesktopThemeSwatch, RexDesktopPalette } from '@stacksjs/stx/native/desktop'
-import { paletteFor, themeOptions, themeSwatches } from '@stacksjs/stx/native/desktop'
+import { paletteFor as catalogPalette, themeOptions, themeSwatches } from '@stacksjs/stx/native/desktop'
+import { BRAND_ACCENT, DEFAULT_DARK_ID, DEFAULT_LIGHT_ID, isBrandDefault } from '../../resources/native/brand'
 
 /**
  * The Rex theme catalog on the web dashboard (hqorgs/commshq#54, ported from
@@ -16,7 +17,19 @@ import { paletteFor, themeOptions, themeSwatches } from '@stacksjs/stx/native/de
  * the two is showing, because the overrides follow the same light and dark
  * selectors as config/css.ts (`:root` and `:root.dark`).
  */
-export const THEME_DEFAULTS = { light: 'peach-veranda', dark: 'ember-hollow' } as const
+export const THEME_DEFAULTS = { light: DEFAULT_LIGHT_ID, dark: DEFAULT_DARK_ID } as const
+
+/**
+ * A catalog palette, with the app icon's teal drawn over the two defaults
+ * (resources/native/brand.ts), the same way the Mac and phone apps do.
+ */
+export function paletteFor(scheme: DesktopScheme, id: string | null | undefined, defaults: Record<DesktopScheme, string> = THEME_DEFAULTS): RexDesktopPalette {
+  const palette = catalogPalette(scheme, id, defaults)
+  if (!isBrandDefault(scheme, palette.id))
+    return palette
+  const brand = BRAND_ACCENT[scheme]
+  return { ...palette, accent: brand.accent, accentSolid: brand.accentSolid, accentOnSolid: brand.accentOnSolid, accentContainer: brand.accentContainer, accentRing: brand.accentBorder }
+}
 
 export const THEME_COOKIES: Record<DesktopScheme, string> = {
   light: 'commshq_theme_light',
@@ -150,7 +163,7 @@ export function themeCards(scheme: DesktopScheme, selected: string): ThemeCard[]
     isDefault: s.isDefault,
     cls: s.id === selected ? 'theme-card is-on' : 'theme-card',
     pressed: s.id === selected ? 'true' : 'false',
-    style: `--sw-bg: ${s.backgroundHex}; --sw-ink: ${s.foregroundHex}; --sw-accent: ${s.accentSolid}; --sw-a: ${s.ansi[1] ?? s.accentSolid}; --sw-b: ${s.ansi[2] ?? s.accentSolid}; --sw-c: ${s.ansi[4] ?? s.accentSolid};`,
+    style: `--sw-bg: ${s.backgroundHex}; --sw-ink: ${s.foregroundHex}; --sw-accent: ${s.isDefault ? BRAND_ACCENT[scheme].accentSolid : s.accentSolid}; --sw-a: ${s.ansi[1] ?? s.accentSolid}; --sw-b: ${s.ansi[2] ?? s.accentSolid}; --sw-c: ${s.ansi[4] ?? s.accentSolid};`,
   }))
 }
 

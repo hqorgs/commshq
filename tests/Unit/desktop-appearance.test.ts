@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import { colorContrastRatio, defaultThemes, desktopTheme, ensureReadableStatusColor, mobileAppearance, mobileToneChip, mobileToneText, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
+import { paletteFor as catalogPalette } from '@stacksjs/stx/native/desktop'
+import { BRAND_ACCENT, BRAND_TINT_HEX } from '../../resources/native/brand'
+import { colorContrastRatio, defaultThemes, desktopTheme, ensureReadableStatusColor, mobileAppearance, mobileToneChip, mobileToneText, paletteFor, themeOptions, themeSwatches } from '../../resources/native/desktop/appearance'
 
 describe('CommsHQ native desktop appearance', () => {
   it('provides all 41 Rex themes (14 light, 27 dark) with Display P3 chrome', () => {
@@ -19,12 +21,36 @@ describe('CommsHQ native desktop appearance', () => {
     }
   })
 
-  it('defaults to CommsHQ distinct Peach Veranda / Ember Hollow pair', () => {
-    expect(defaultThemes).toEqual({ light: 'peach-veranda', dark: 'ember-hollow' })
-    expect(paletteFor('light', null).id).toBe('peach-veranda')
-    expect(paletteFor('dark', 'missing').id).toBe('ember-hollow')
-    expect(paletteFor('light', 'ember-hollow').id).toBe('peach-veranda')
-    expect(paletteFor('dark', 'peach-veranda').id).toBe('ember-hollow')
+  it('defaults to the CommsHQ pair, Sunlit Parchment / Polar Aurora', () => {
+    expect(defaultThemes).toEqual({ light: 'sunlit-parchment', dark: 'polar-aurora' })
+    expect(paletteFor('light', null).id).toBe('sunlit-parchment')
+    expect(paletteFor('dark', 'missing').id).toBe('polar-aurora')
+    expect(paletteFor('light', 'polar-aurora').id).toBe('sunlit-parchment')
+    expect(paletteFor('dark', 'sunlit-parchment').id).toBe('polar-aurora')
+  })
+
+  it('draws the icon teal over the two defaults only', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const id = scheme === 'light' ? 'sunlit-parchment' : 'polar-aurora'
+      const brand = BRAND_ACCENT[scheme]
+      expect(paletteFor(scheme, id).accentSolid).toBe(brand.accentSolid)
+      expect(desktopTheme(scheme, id).accentSolid).toBe(brand.accentSolid)
+      expect(mobileAppearance(scheme === 'dark', id).primaryBtn.backgroundColor).toBe(brand.accentSolid)
+      expect(themeSwatches(scheme)[0]).toMatchObject({ id, isDefault: true, accentSolid: brand.accentSolid, cursorHex: brand.hex.accentSolid })
+      const other = themeOptions(scheme).find(o => o.value !== id)!.value
+      expect(paletteFor(scheme, other).accentSolid).toBe(catalogPalette(scheme, other).accentSolid)
+      expect(themeSwatches(scheme).find(sw => sw.id === other)!.accentSolid).toBe(catalogPalette(scheme, other).accentSolid)
+    }
+  })
+
+  it('keeps the teal readable: accent text, and the ink on a filled button', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const p = paletteFor(scheme, null)
+      for (const surface of [p.backgroundHex, p.surfaceRaised, p.terminalBackground])
+        expect(colorContrastRatio(p.accent, surface)).toBeGreaterThanOrEqual(4.5)
+      expect(colorContrastRatio(p.accentOnSolid, p.accentSolid)).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(colorContrastRatio('#ffffff', BRAND_TINT_HEX)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('keeps every status word on the phone readable in all 41 themes', () => {
@@ -48,8 +74,8 @@ describe('CommsHQ native desktop appearance', () => {
   })
 
   it('opens the phone on the CommsHQ pair, whatever the saved ID', () => {
-    expect(mobileAppearance(false, null).palette.id).toBe('peach-veranda')
-    expect(mobileAppearance(true, 'retired-theme').palette.id).toBe('ember-hollow')
+    expect(mobileAppearance(false, null).palette.id).toBe('sunlit-parchment')
+    expect(mobileAppearance(true, 'retired-theme').palette.id).toBe('polar-aurora')
   })
 
   it('moves a status colour toward the text colour only as far as it must', () => {

@@ -21,7 +21,7 @@ const tabs = [
 // The system launches on the same backdrop as the native wordmark.
 const launchSplash = {
   logo: 'public/brand-mark.svg',
-  accent: '#4338ca',
+  accent: '#0f7a70',
   size: 82,
   shape: 'none',
 } as const
@@ -42,13 +42,13 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#fdf3ec',
-    backgroundColorDark: '#171210',
-    // The launch backdrop is the default pair's canvas (Peach Veranda, Ember
-    // Hollow; resources/native/desktop/appearance.ts), so nothing flashes
-    // before the first screen paints, and the tab tint is the brand tint the
-    // Mac sidebar uses on that pair.
-    tintColor: '#d97706',
+    backgroundColor: '#f8f2e3',
+    backgroundColorDark: '#0b1016',
+    // The launch backdrop is the default pair's canvas (Sunlit Parchment, Polar
+    // Aurora; resources/native/brand.ts), so nothing flashes before the first
+    // screen paints. The tab tint is the icon's teal at the one shade that
+    // reads 3:1 on both canvases (3.8:1 cream, 4.5:1 near-black).
+    tintColor: '#16897d',
     appIcon: 'resources/desktop/icon.png',
     splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
@@ -85,8 +85,8 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#fdf3ec',
-    backgroundColorDark: '#171210',
+    backgroundColor: '#f8f2e3',
+    backgroundColorDark: '#0b1016',
     appIcon: 'resources/desktop/icon.png',
     splash: launchSplash,
     urlSchemes: ['commshq'],

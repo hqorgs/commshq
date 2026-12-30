@@ -15,6 +15,7 @@ import {
   themeStyleTag,
   themeTokens,
 } from '../../app/Support/webTheme'
+import { BRAND_ACCENT } from '../../resources/native/brand'
 
 const ROOT = join(import.meta.dir, '../..')
 const VIEWS = join(ROOT, 'resources/views')
@@ -31,11 +32,20 @@ const TOKENS = ['--paper', '--panel', '--ink', '--muted', '--line', '--coral', '
 
 describe('Rex theme catalog on the web dashboard (#54)', () => {
   test('the defaults are the pair the Mac app opens with', () => {
-    const native = readFileSync(join(ROOT, 'resources/native/desktop/appearance.ts'), 'utf8')
+    const native = readFileSync(join(ROOT, 'resources/native/brand.ts'), 'utf8')
     expect(native).toContain(`const DEFAULT_LIGHT_ID = '${THEME_DEFAULTS.light}'`)
     expect(native).toContain(`const DEFAULT_DARK_ID = '${THEME_DEFAULTS.dark}'`)
     expect(isThemeId('light', THEME_DEFAULTS.light)).toBe(true)
     expect(isThemeId('dark', THEME_DEFAULTS.dark)).toBe(true)
+  })
+
+  test('the defaults carry the app icon teal, and no other theme does', () => {
+    const css = themeCss(THEME_DEFAULTS)
+    expect(css).toContain(`--coral: ${BRAND_ACCENT.light.accentSolid};`)
+    expect(css).toContain(`--coral: ${BRAND_ACCENT.dark.accentSolid};`)
+    const other = themeOptions('light').map(o => o.value).find(id => id !== THEME_DEFAULTS.light)!
+    expect(themeCss({ light: other, dark: THEME_DEFAULTS.dark })).toContain(`--coral: ${paletteFor('light', other).accentSolid};`)
+    expect(themeCards('light', THEME_DEFAULTS.light)[0]!.style).toContain(`--sw-accent: ${BRAND_ACCENT.light.accentSolid};`)
   })
 
   test('a fresh browser gets the defaults, and tampered cookies fall back to them', () => {
@@ -91,8 +101,8 @@ describe('Rex theme catalog on the web dashboard (#54)', () => {
   })
 
   test('the cookie is a year long, lax, and secure over https', () => {
-    expect(themeCookie('light', 'peach-veranda', true)).toBe(`${THEME_COOKIES.light}=peach-veranda; path=/; max-age=31536000; samesite=lax; secure`)
-    expect(themeCookie('dark', 'ember-hollow', false)).not.toContain('secure')
+    expect(themeCookie('light', 'sunlit-parchment', true)).toBe(`${THEME_COOKIES.light}=sunlit-parchment; path=/; max-age=31536000; samesite=lax; secure`)
+    expect(themeCookie('dark', 'polar-aurora', false)).not.toContain('secure')
   })
 
   test('every dashboard page pushes the theme into the head, its useHead first', () => {

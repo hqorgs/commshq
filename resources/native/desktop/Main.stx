@@ -50,7 +50,7 @@ interface SectionTheme {
 }
 
 const SECTION_THEMES: Record<Section, SectionTheme> = {
-  overview: { canvasFrom: '#4338ca', canvasVia: '#2a1f7a', canvasTo: '#130e3d', accent: '#4f46e5', badgeText: '#2a1f7a' },
+  overview: { canvasFrom: '#0f7a70', canvasVia: '#084a44', canvasTo: '#032622', accent: '#0d9488', badgeText: '#084a44' },
   sends: { canvasFrom: '#0369a1', canvasVia: '#0c4a6e', canvasTo: '#06253b', accent: '#0284c7', badgeText: '#0c4a6e' },
   domains: { canvasFrom: '#047857', canvasVia: '#064e3b', canvasTo: '#02261d', accent: '#059669', badgeText: '#064e3b' },
   quotas: { canvasFrom: '#c2410c', canvasVia: '#7c2d12', canvasTo: '#381206', accent: '#ea580c', badgeText: '#7c2d12' },
@@ -1172,9 +1172,9 @@ onMount(() => {
             <Text class="text-[14px] font-semibold" :style="theme().text" :text="'Browser Sign-In'" />
             <Text class="text-[12px]" :style="theme().secondary" :text="'Approve this Mac in your browser. No keys to copy.'" />
           </View>
-          <Pressable :accessibilityLabel="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #4f46e5" @click="beginConnect()">
-            <Icon symbol="safari.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" />
+          <Pressable :accessibilityLabel="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" :style="{ backgroundColor: theme().accentSolid }" @click="beginConnect()">
+            <Icon symbol="safari.fill" class="w-[13px] h-[13px]" :style="{ color: theme().accentOnSolid }" />
+            <Text class="text-[12px] font-semibold" :style="{ color: theme().accentOnSolid }" :text="connectCode() ? ('Your code: ' + connectCode()) : 'Sign In with Browser'" />
           </Pressable>
         </View>
 
@@ -1195,9 +1195,9 @@ onMount(() => {
             <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="chq_read_..." :secure="true" accessibilityLabel="Read key" :value="formKey()" @input="formKey.set(readEventText($event))" />
           </View>
           <View class="flex-row items-center justify-between pt-[6px]">
-            <Text class="text-[12px]" style="color: #4f46e5" :text="formNotice()" />
-            <Pressable :accessibilityLabel="'Save & Connect'" class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #4f46e5" @click="saveManualKey()">
-              <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Save & Connect'" />
+            <Text class="text-[12px]" :style="{ color: theme().accent }" :text="formNotice()" />
+            <Pressable :accessibilityLabel="'Save & Connect'" class="h-[34px] px-[18px] rounded-full items-center justify-center" :style="{ backgroundColor: theme().accentSolid }" @click="saveManualKey()">
+              <Text class="text-[12px] font-semibold" :style="{ color: theme().accentOnSolid }" :text="'Save & Connect'" />
             </Pressable>
           </View>
         </View>
@@ -1208,8 +1208,8 @@ onMount(() => {
             <View class="flex-col gap-[2px]">
               <View class="flex-row items-center gap-[8px]">
                 <Text class="text-[13px] font-semibold" :style="theme().text" :text="item.name" />
-                <View :if="profile()?.id === item.id" class="px-[7px] py-[2px] rounded-full" style="background-color: #4f46e51e">
-                  <Text class="text-[10px] font-bold" style="color: #4f46e5" :text="'ACTIVE'" />
+                <View :if="profile()?.id === item.id" class="px-[7px] py-[2px] rounded-full" :style="{ backgroundColor: theme().accentContainer }">
+                  <Text class="text-[10px] font-bold" :style="{ color: theme().accent }" :text="'ACTIVE'" />
                 </View>
               </View>
               <Text class="text-[11px]" :style="theme().secondary" :text="item.url + ' · ' + (item.readKey ? maskCommsKey(item.readKey) : 'Connect again to use it')" />
@@ -1218,8 +1218,8 @@ onMount(() => {
               <Pressable :accessibilityLabel="'Switch'" :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" :style="theme().line" @click="chooseProfile(item.id)">
                 <Text class="text-[12px] font-medium" :style="theme().text" :text="'Switch'" />
               </Pressable>
-              <Pressable :accessibilityLabel="'Remove'" :if="isSavedProfile(item)" class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #4f46e518" @click="disconnectProfile(item.id)">
-                <Text class="text-[12px] font-medium" style="color: #4f46e5" :text="'Remove'" />
+              <Pressable :accessibilityLabel="'Remove'" :if="isSavedProfile(item)" class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" :style="{ backgroundColor: theme().accentContainer }" @click="disconnectProfile(item.id)">
+                <Text class="text-[12px] font-medium" :style="{ color: theme().accent }" :text="'Remove'" />
               </Pressable>
             </View>
           </View>

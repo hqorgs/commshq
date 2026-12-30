@@ -12,22 +12,19 @@ import {
   sidebarIconScreenStyle as stxSidebarIconScreenStyle,
   sidebarIconTile as stxSidebarIconTile,
 } from '@stacksjs/stx/native/desktop'
+import { BRAND_ACCENT, BRAND_BADGE, BRAND_TINT_HEX, DEFAULT_DARK_ID, DEFAULT_LIGHT_ID, isBrandDefault } from '../brand'
 import { notifyOtherWindows, readCraftStorage, setNativeAppearance, writeCraftStorage } from '../desktop-sync'
 import type { StatusTone } from './dashboard-view'
 
 export type Scheme = DesktopScheme
 
-const BRAND_TINT_HEX = '#d97706'
-
 /**
- * CommsHQ's default pair, recorded on the HQ tracker (hqorgs/bughq#65) so no
- * two apps open in the same colours: Peach Veranda by day, Ember Hollow by
- * night. The web dashboard opens on the same pair (app/Support/webTheme.ts).
- * A saved choice always wins, and an ID the catalog no longer has falls back
- * to these rather than to the first theme in the list.
+ * CommsHQ's default pair and its teal live in ../brand.ts, shared with the web
+ * dashboard (app/Support/webTheme.ts). A saved choice always wins, and an ID
+ * the catalog no longer has falls back to the pair rather than to the first
+ * theme in the list.
  */
-export const DEFAULT_LIGHT_ID = 'peach-veranda'
-export const DEFAULT_DARK_ID = 'ember-hollow'
+export { BRAND_TINT_HEX, DEFAULT_DARK_ID, DEFAULT_LIGHT_ID }
 
 const appearanceListeners = new Set<() => void>()
 
@@ -46,9 +43,22 @@ export function onAppearanceChange(listener: () => void): () => void {
   return () => appearanceListeners.delete(listener)
 }
 
+function brandColors(scheme: DesktopScheme): { accent: string, accentSolid: string, accentOnSolid: string, accentContainer: string, accentBorder: string } {
+  const { accent, accentSolid, accentOnSolid, accentContainer, accentBorder } = BRAND_ACCENT[scheme]
+  return { accent, accentSolid, accentOnSolid, accentContainer, accentBorder }
+}
+
 const appearance = createDesktopAppearance({
   storagePrefix: 'commshq',
   defaults: { light: DEFAULT_LIGHT_ID, dark: DEFAULT_DARK_ID },
+  // The icon's teal over the two defaults, on the Mac's own surfaces.
+  brand: {
+    badge: BRAND_BADGE,
+    colors: {
+      light: brandColors('light'),
+      dark: brandColors('dark'),
+    },
+  },
   hostAppearance: { set: mode => setNativeAppearance(mode) },
   readStorage: readCraftStorage,
   writeStorage: writeCraftStorage,
@@ -59,9 +69,34 @@ const appearance = createDesktopAppearance({
 })
 
 export const defaultThemes = appearance.defaults
-export const paletteFor = appearance.paletteFor
 export const themeOptions = appearance.themeOptions
-export const themeSwatches = appearance.themeSwatches
+
+/**
+ * A catalog palette, with the teal drawn over it when it is a CommsHQ
+ * default. The phone and every colour read here; stx's `desktopTheme`
+ * already applies the same teal to the Mac surfaces.
+ */
+export function paletteFor(scheme: DesktopScheme, id?: string | null): RexDesktopPalette {
+  const palette = appearance.paletteFor(scheme, id)
+  if (!isBrandDefault(scheme, palette.id))
+    return palette
+  const brand = BRAND_ACCENT[scheme]
+  return {
+    ...palette,
+    accent: brand.accent,
+    accentSolid: brand.accentSolid,
+    accentOnSolid: brand.accentOnSolid,
+    accentContainer: brand.accentContainer,
+    accentRing: brand.accentBorder,
+  }
+}
+
+/** The picker's swatches, the default's in the teal it opens with. */
+export function themeSwatches(scheme: DesktopScheme): ReturnType<typeof appearance.themeSwatches> {
+  return appearance.themeSwatches(scheme).map(sw => sw.isDefault
+    ? { ...sw, accentSolid: BRAND_ACCENT[scheme].accentSolid, accentRing: BRAND_ACCENT[scheme].accentBorder, cursorHex: BRAND_ACCENT[scheme].hex.accentSolid }
+    : sw)
+}
 export const selectedTheme = appearance.selectedTheme
 export const selectTheme = appearance.selectTheme
 export const desktopTheme = appearance.desktopTheme
@@ -367,8 +402,8 @@ export function sidebarIconScreenStyle(
   active = false,
 ): Record<string, unknown> {
   const resolvedMode = mode ?? appearance.selectedSidebarIconMode()
-  const palette = appearance.paletteFor(scheme, themeId)
-  const isDefault = palette.id === DEFAULT_LIGHT_ID || palette.id === DEFAULT_DARK_ID
+  const palette = paletteFor(scheme, themeId)
+  const isDefault = isBrandDefault(scheme, palette.id)
   return stxSidebarIconScreenStyle(scheme, palette, {
     mode: resolvedMode,
     active,
@@ -387,8 +422,8 @@ export function sidebarIconStroke(
     return '#a3efa1'
   if (resolvedMode === 'monochrome')
     return '#f1f5f9'
-  const palette = appearance.paletteFor(scheme, themeId)
-  if (palette.id === DEFAULT_LIGHT_ID || palette.id === DEFAULT_DARK_ID)
+  const palette = paletteFor(scheme, themeId)
+  if (isBrandDefault(scheme, palette.id))
     return '#ffffff'
   return sidebarIconColor(palette, resolvedMode)
 }
@@ -397,8 +432,8 @@ export function sidebarIconTile(scheme: DesktopScheme, themeId?: string): string
   const resolvedMode = appearance.selectedSidebarIconMode()
   if (resolvedMode === 'rex-green' || resolvedMode === 'monochrome')
     return '#3b3e45'
-  const palette = themeId ? appearance.paletteFor(scheme, themeId) : undefined
-  if (palette && (palette.id === DEFAULT_LIGHT_ID || palette.id === DEFAULT_DARK_ID))
+  const palette = themeId ? paletteFor(scheme, themeId) : undefined
+  if (palette && isBrandDefault(scheme, palette.id))
     return BRAND_TINT_HEX
   return stxSidebarIconTile(scheme, palette)
 }
