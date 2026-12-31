@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'bun:test'
 import theme from '../../config/css'
 import { HOME_CSS } from '../../resources/data/home-css'
@@ -72,5 +73,36 @@ describe('focus rings', () => {
 
   it('the hero pills take the light ring on the wallpaper', () => {
     expect(home).toContain('.hero-backdrop .cta-pill:focus-visible { outline-color: #effaf8; }')
+  })
+})
+
+describe('the sweep through buddy serve, signed in', () => {
+  const read = (path: string) => readFileSync(new URL(`../../resources/${path}`, import.meta.url), 'utf8')
+  const components = readdirSync(new URL('../../resources/components/CommsHQ/', import.meta.url)).filter(name => name.endsWith('.stx')).map(name => read(`components/CommsHQ/${name}`))
+
+  it('gives every solid accent pill the accent hover', () => {
+    const pills = components.flatMap(src => src.match(/class="[^"]*bg-accent [^"]*rounded-pill[^"]*"/g) ?? []).filter(cls => cls.includes('ink'))
+    expect(pills.length).toBeGreaterThan(40)
+    for (const cls of pills) {
+      expect(cls).toContain('bg-accent hover:bg-accent-solid-hover rounded-pill')
+      expect(cls).toContain('[transition:background-color_150ms_ease-in-out]')
+    }
+  })
+
+  it('fills the recipient lookup, the theme cards and the outline CTAs on hover', () => {
+    expect(read('components/CommsHQ/RecipientLookupPalette.stx')).toContain('text-xs hover:bg-surface-hover border border-tone')
+    expect(read('views/dashboard/commshq/settings.stx').match(/bg-panel hover:bg-surface-hover border border-line rounded-control/g)?.length).toBe(2)
+    expect(read('views/shield.stx')).toContain('text-sm hover:bg-surface-hover border border-tone')
+    expect(read('views/cli/connect.stx')).toContain('text-sm hover:bg-surface-hover border border-tone')
+  })
+
+  it('gives the public coral buttons the accent hover', () => {
+    for (const page of ['pricing', 'shield', 'abuse', 'tools/email-domain-checker'])
+      expect(read(`views/${page}.stx`)).toContain('bg-coral hover:bg-accent-solid-hover rounded-md')
+  })
+
+  it('underlines the inline links in empty states', () => {
+    const plain = components.flatMap(src => src.match(/<a href="\/dashboard\/commshq\/[a-z-]+" class="font-bold text-accent">/g) ?? [])
+    expect(plain).toEqual([])
   })
 })
