@@ -1,7 +1,8 @@
 @extends('marketing')
 @section('title', 'Pricing | CommsHQ')
-@section('description', 'Clear CommsHQ pricing and fixed-capacity sending cluster calculator for creators, developers, and commerce teams.')
+@section('description', 'Transparent CommsHQ workspace plans and fixed-capacity sending clusters from $4/month with 25% more throughput, $19 flat dedicated IPs, and zero overages.')
 <script server>
+import { CLUSTER_PLANS } from '../../app/Infra/plans'
 import saas from '../../config/saas'
 import { planPoints } from '../data/billing-query'
 
@@ -14,32 +15,196 @@ const plans = saas.plans.map((plan) => {
     details: price === undefined ? ['Limits agreed with you', 'Negotiated retention', 'Negotiated usage'] : planPoints(saas.limits[plan.key as keyof typeof saas.limits]),
   }
 })
+
+const rivalMap: Record<string, { price: number, hourly: string }> = {
+  nano: { price: 5, hourly: '100/hr' },
+  micro: { price: 15, hourly: '4,000/hr' },
+  small: { price: 49, hourly: '40,000/hr' },
+  medium: { price: 99, hourly: '100,000/hr' },
+  large: { price: 299, hourly: '200,000/hr' },
+  xl: { price: 599, hourly: '400,000/hr' },
+}
+
+const clusterTiers = (['nano', 'micro', 'small', 'medium', 'large', 'xl'] as const).map((id) => {
+  const spec = CLUSTER_PLANS[id]
+  const rival = rivalMap[id]!
+  const monthlyMax = spec.emailsPerDay * 30
+  return {
+    id,
+    name: spec.label,
+    price: '$' + Math.round(spec.monthlyPriceCents / 100),
+    hourly: spec.emailsPerHour.toLocaleString('en-US') + '/hr',
+    daily: spec.emailsPerDay.toLocaleString('en-US') + '/day',
+    monthly: monthlyMax.toLocaleString('en-US') + '/mo',
+    rivalLabel: '$' + rival.price + '/mo (' + rival.hourly + ')',
+  }
+})
 </script>
 <script client>
-const monthlyVolume = state(250000)
-const dedicatedIps = state(1)
-const retentionDays = state(7)
+const selectedTier = state<'nano' | 'micro' | 'small' | 'medium' | 'large' | 'xl'>('small')
+const dedicatedIps = state<number>(1)
+const retentionDays = state<number>(7)
 
-const recommendedCluster = derived(() => {
-  const vol = Number(monthlyVolume())
-  if (vol <= 100000) return { name: 'Nano (100k/mo)', hourly: '450/hr', daily: '6,000/day', price: 19 }
-  if (vol <= 350000) return { name: 'Starter (350k/mo)', hourly: '1,500/hr', daily: '20,000/day', price: 49 }
-  if (vol <= 1500000) return { name: 'Growth (1.5M/mo)', hourly: '6,000/hr', daily: '80,000/day', price: 129 }
-  if (vol <= 5000000) return { name: 'Scale (5M/mo)', hourly: '20,000/hr', daily: '260,000/day', price: 349 }
-  return { name: 'High Volume (10M+/mo)', hourly: '45,000/hr', daily: '600,000/day', price: 699 }
-})
+const CLUSTER_TABLE: Record<string, { name: string, hourly: string, daily: string, monthly: string, price: number, postshibaPrice: number, postshibaHourly: string }> = {
+  nano: { name: 'Nano', hourly: '250/hr', daily: '1,500/day', monthly: '45,000/mo', price: 4, postshibaPrice: 5, postshibaHourly: '100/hr' },
+  micro: { name: 'Micro', hourly: '5,000/hr', daily: '30,000/day', monthly: '900,000/mo', price: 12, postshibaPrice: 15, postshibaHourly: '4,000/hr' },
+  small: { name: 'Small', hourly: '50,000/hr', daily: '300,000/day', monthly: '9,000,000/mo', price: 39, postshibaPrice: 49, postshibaHourly: '40,000/hr' },
+  medium: { name: 'Medium', hourly: '125,000/hr', daily: '750,000/day', monthly: '22,500,000/mo', price: 79, postshibaPrice: 99, postshibaHourly: '100,000/hr' },
+  large: { name: 'Large', hourly: '250,000/hr', daily: '1,500,000/day', monthly: '45,000,000/mo', price: 229, postshibaPrice: 299, postshibaHourly: '200,000/hr' },
+  xl: { name: 'XL', hourly: '500,000/hr', daily: '3,000,000/day', monthly: '90,000,000/mo', price: 449, postshibaPrice: 599, postshibaHourly: '400,000/hr' },
+}
+
+const activeCluster = derived(() => CLUSTER_TABLE[selectedTier()] ?? CLUSTER_TABLE.small!)
 
 const estimatedTotal = derived(() => {
-  const base = recommendedCluster().price
-  const ipCost = Number(dedicatedIps()) * 25
-  const retCost = Number(retentionDays()) >= 30 ? 39 : Number(retentionDays()) >= 14 ? 19 : 0
+  const base = activeCluster().price
+  const ipCost = Number(dedicatedIps()) * 19
+  const retCost = Number(retentionDays()) >= 90 ? 15 : Number(retentionDays()) >= 28 ? 9 : 0
   return base + ipCost + retCost
 })
+
+const postshibaTotal = derived(() => {
+  const base = activeCluster().postshibaPrice
+  const ipCost = Number(dedicatedIps()) * 50
+  const retCost = Number(retentionDays()) >= 90 ? 25 : Number(retentionDays()) >= 28 ? 15 : 9
+  return base + ipCost + retCost
+})
+
+const monthlySavings = derived(() => Math.max(0, postshibaTotal() - estimatedTotal()))
+const annualSavings = derived(() => monthlySavings() * 12)
 </script>
 @section('content')
-  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl"><div class="text-center"><p class="font-bold text-xs tracking-[0.22em] uppercase coral">Clear from day one</p><h1 class="mt-5 mx-auto max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Pricing that grows with the audience you earn.</h1><p class="mt-7 mx-auto max-w-2xl leading-8 text-lg muted">Monthly plans in USD. No CommsHQ fee on ordinary connected-store sales.</p></div>
+  <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-7xl">
+    <div class="text-center">
+      <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Clear from day one</p>
+      <h1 class="mt-5 mx-auto max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-7xl ink">Lower fixed-capacity pricing, with 25% more throughput.</h1>
+      <p class="mt-7 mx-auto max-w-2xl leading-8 text-lg muted">Start free on a full workspace, provision fixed-capacity sending clusters from $4/month with zero overage charges, or self-host the entire MIT-licensed stack for $0.</p>
+    </div>
     <p class="mt-4 text-center text-sm ink">Using Stacks? <a class="link-underline" href="https://hqorgs.com/?commshq=creator#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
-    <nav aria-label="Compare monthly prices" class="grid md:hidden gap-2 grid-cols-2 mt-8">
+
+    <section class="mt-12 p-8 sm:p-10 border border-tone rounded-2xl panel" aria-label="Fixed-capacity cluster calculator">
+      <div class="grid gap-8 items-start lg:grid-cols-[1.15fr_0.85fr]">
+        <div>
+          <p class="m-0 font-bold text-xs tracking-[0.2em] uppercase coral">Fixed-Capacity Sending Clusters</p>
+          <h2 class="mb-0 mt-3 text-3xl ink">Flat monthly capacity. Zero overage bills. Zero promo cliffs.</h2>
+          <p class="mt-3 leading-6 text-sm muted">Pick your peak hourly and 24-hour capacity. Every cluster includes unlimited sending domains and tenants, hosted agent inboxes (5 GB free), CommsShield, 40+ MCP tools, and a 7-day .eml archive at $0 extra. Need a launch spike? Add a 24-hour boost from $2.</p>
+
+          <div class="mt-6 space-y-5">
+            <div>
+              <p class="m-0 font-semibold text-sm ink">Select cluster tier</p>
+              <div class="grid gap-2 grid-cols-2 sm:grid-cols-3 mt-2">
+                <button type="button" @click="selectedTier.set('nano')" :class="selectedTier() === 'nano' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">Nano - $4/mo</span>
+                  <span class="block text-xs opacity-85">250/hr, 45k/mo max</span>
+                </button>
+                <button type="button" @click="selectedTier.set('micro')" :class="selectedTier() === 'micro' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">Micro - $12/mo</span>
+                  <span class="block text-xs opacity-85">5k/hr, 900k/mo max</span>
+                </button>
+                <button type="button" @click="selectedTier.set('small')" :class="selectedTier() === 'small' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">Small - $39/mo</span>
+                  <span class="block text-xs opacity-85">50k/hr, 9M/mo max</span>
+                </button>
+                <button type="button" @click="selectedTier.set('medium')" :class="selectedTier() === 'medium' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">Medium - $79/mo</span>
+                  <span class="block text-xs opacity-85">125k/hr, 22.5M/mo</span>
+                </button>
+                <button type="button" @click="selectedTier.set('large')" :class="selectedTier() === 'large' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">Large - $229/mo</span>
+                  <span class="block text-xs opacity-85">250k/hr, 45M/mo</span>
+                </button>
+                <button type="button" @click="selectedTier.set('xl')" :class="selectedTier() === 'xl' ? 'border-[var(--coral)] bg-coral text-[var(--coral-ink)]' : 'border-tone paper ink hover:bg-surface-hover'" class="px-3 py-2.5 text-left border rounded-lg [transition:background-color_150ms_ease-in-out]">
+                  <span class="block font-bold text-sm">XL - $449/mo</span>
+                  <span class="block text-xs opacity-85">500k/hr, 90M/mo</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label for="calc-ips" class="block font-semibold text-sm ink">Dedicated sending IPs ($19/IP flat forever)</label>
+                <select id="calc-ips" x-model.number="dedicatedIps" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
+                  <option value="0">0 (Shared high-reputation pool included)</option>
+                  <option value="1">1 Dedicated IP (+$19/mo flat)</option>
+                  <option value="2">2 Dedicated IPs (+$38/mo flat)</option>
+                  <option value="4">4 Dedicated IPs (+$76/mo flat)</option>
+                </select>
+              </div>
+              <div>
+                <label for="calc-retention" class="block font-semibold text-sm ink">Outbound .eml archive retention</label>
+                <select id="calc-retention" x-model.number="retentionDays" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
+                  <option value="7">7 days ($0 included free)</option>
+                  <option value="28">28 to 90 days ($0.04/1k)</option>
+                  <option value="90">180 to 365 days ($0.08 to $0.16/1k)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-6 border border-tone rounded-xl paper">
+          <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Selected cluster</p>
+          <h3 class="mb-0 mt-2 text-2xl ink">{{ activeCluster().name }} Cluster</h3>
+          <p class="mb-0 mt-4"><span class="font-bold text-5xl ink">${{ estimatedTotal() }}</span><span class="muted"> / month fixed</span></p>
+          <p class="mb-0 mt-2 font-semibold text-sm coral">Save ${{ monthlySavings() }}/mo (${{ annualSavings() }}/yr) vs PostShiba (${{ postshibaTotal() }}/mo after 3-mo IP promo) with 25%+ more capacity.</p>
+          <dl class="mt-5 pt-4 space-y-2 text-sm border-t border-tone">
+            <div class="flex justify-between"><dt class="muted">Peak hourly cap</dt><dd class="m-0 font-semibold ink">{{ activeCluster().hourly }} (vs {{ activeCluster().postshibaHourly }})</dd></div>
+            <div class="flex justify-between"><dt class="muted">Rolling 24h cap</dt><dd class="m-0 font-semibold ink">{{ activeCluster().daily }}</dd></div>
+            <div class="flex justify-between"><dt class="muted">30-day capacity ceiling</dt><dd class="m-0 font-semibold ink">{{ activeCluster().monthly }}</dd></div>
+            <div class="flex justify-between"><dt class="muted">Dedicated IP rate</dt><dd class="m-0 font-semibold ink">$19/mo flat (no jump to $50)</dd></div>
+            <div class="flex justify-between"><dt class="muted">Domains, tenants, MCP & Shield</dt><dd class="m-0 font-semibold ink">Included ($0)</dd></div>
+            <div class="flex justify-between"><dt class="muted">Overage charges</dt><dd class="m-0 font-semibold coral">$0 guaranteed</dd></div>
+          </dl>
+          <div class="flex flex-col gap-2 mt-6">
+            <StxLink to="/register" class="inline-flex items-center justify-center min-h-11 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md [transition:background-color_150ms_ease-in-out]">Provision {{ activeCluster().name }} cluster</StxLink>
+            <a href="/compare/postshiba" class="inline-flex items-center justify-center min-h-10 w-full font-semibold text-xs hover:bg-surface-hover border border-tone rounded-md [transition:background-color_150ms_ease-in-out] ink panel">See full CommsHQ vs PostShiba breakdown</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto mt-10 pt-8 border-t border-tone">
+        <table class="min-w-[44rem] w-full text-left text-sm border-collapse">
+          <caption class="sr-only">Fixed-capacity sending cluster pricing compared against PostShiba</caption>
+          <thead>
+            <tr class="border-b border-tone">
+              <th scope="col" class="pr-4 py-3 font-bold text-xs tracking-[0.16em] uppercase muted">Cluster</th>
+              <th scope="col" class="pr-4 py-3 font-bold text-xs tracking-[0.16em] uppercase ink">CommsHQ</th>
+              <th scope="col" class="pr-4 py-3 font-bold text-xs tracking-[0.16em] uppercase muted">Hourly cap</th>
+              <th scope="col" class="pr-4 py-3 font-bold text-xs tracking-[0.16em] uppercase muted">Rolling 24h</th>
+              <th scope="col" class="pr-4 py-3 font-bold text-xs tracking-[0.16em] uppercase muted">30-day max</th>
+              <th scope="col" class="py-3 font-bold text-xs tracking-[0.16em] uppercase muted">PostShiba</th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach(clusterTiers as tier)
+              <tr class="border-b border-tone">
+                <th scope="row" class="pr-4 py-3 font-semibold ink">{{ tier.name }}</th>
+                <td class="pr-4 py-3 font-bold coral">{{ tier.price }}/mo</td>
+                <td class="pr-4 py-3 ink">{{ tier.hourly }}</td>
+                <td class="pr-4 py-3 ink">{{ tier.daily }}</td>
+                <td class="pr-4 py-3 ink">{{ tier.monthly }}</td>
+                <td class="py-3 muted">{{ tier.rivalLabel }}</td>
+              </tr>
+            @endforeach
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-8">
+        <div class="p-4 border border-tone rounded-xl paper"><p class="m-0 font-bold text-sm ink">$19/mo Dedicated IPs</p><p class="mb-0 mt-1 text-xs muted">Flat forever with 14-day automatic warmup. No 3-month promo jump to $50/mo. Extra shared IPs $9/mo.</p></div>
+        <div class="p-4 border border-tone rounded-xl paper"><p class="m-0 font-bold text-sm ink">7-Day .eml Archive Free</p><p class="mb-0 mt-1 text-xs muted">Included on every cluster. Extended retention is $0.04/1k (28 to 90d), $0.08/1k (180d), $0.16/1k (365d).</p></div>
+        <div class="p-4 border border-tone rounded-xl paper"><p class="m-0 font-bold text-sm ink">5 GB Agent Inbox Free</p><p class="mb-0 mt-1 text-xs muted">Hosted inboxes, threads, and live SSE included. Additional inbox storage is $0.25/GB-month.</p></div>
+        <div class="p-4 border border-tone rounded-xl paper"><p class="m-0 font-bold text-sm ink">$0 Self-Hosted (MIT)</p><p class="mb-0 mt-1 text-xs muted">Prefer your own AWS or Hetzner servers? Deploy the open-source Stacks app with zero SaaS fees.</p></div>
+      </div>
+    </section>
+
+    <div class="mt-16">
+      <p class="font-bold text-xs tracking-[0.2em] uppercase coral">All-in-One Workspace Plans</p>
+      <h2 class="mb-0 mt-3 text-3xl ink">Audience, campaigns, SMS, automations, commerce, and Google & Yelp reviews.</h2>
+      <p class="mt-3 max-w-2xl text-sm muted">Monthly plans in USD. No CommsHQ fee on ordinary connected-store sales.</p>
+    </div>
+
+    <nav aria-label="Compare monthly prices" class="grid md:hidden gap-2 grid-cols-2 mt-6">
       @foreach(plans as plan)
         <a href="#plan-{{ plan.name }}" class="flex flex-col p-3 border border-tone rounded-lg panel">
           <span class="text-sm muted">{{ plan.name }}</span>
@@ -47,57 +212,10 @@ const estimatedTotal = derived(() => {
         </a>
       @endforeach
     </nav>
-    <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-4 mt-8 md:mt-14">@foreach(plans as plan)<article id="plan-{{ plan.name }}" class="flex flex-col p-7 min-h-[430px] border border-tone rounded-xl scroll-mt-24 panel"><h2 class="m-0 text-2xl ink">{{ plan.name }}</h2><p><span class="font-bold text-4xl ink">{{ plan.price }}</span>@if(plan.price !== 'Custom')<span class="muted"> / month</span>@endif</p><ul class="mt-5 p-0 space-y-3">@foreach(plan.details as detail)<li class="flex gap-2 text-sm ink"><span class="h-4 w-4 coral i-hugeicons-tick-02" aria-hidden="true"></span>{{ detail }}</li>@endforeach</ul><StxLink to="/register" class="inline-flex items-center justify-center mt-auto min-h-11 font-bold border border-tone rounded-md cta-outline ink">Choose {{ plan.name }}</StxLink></article>@endforeach</div>
-    <section class="mt-14 p-8 sm:p-10 border border-tone rounded-2xl panel" aria-label="Fixed-capacity cluster calculator">
-      <div class="grid gap-8 items-start lg:grid-cols-[1.1fr_0.9fr]">
-        <div>
-          <p class="m-0 font-bold text-xs tracking-[0.2em] uppercase coral">Fixed-Capacity Cluster Calculator</p>
-          <h2 class="mb-0 mt-3 text-3xl ink">Predictable monthly capacity, with 24-hour boosts on demand.</h2>
-          <p class="mt-3 leading-6 text-sm muted">Rolling 30-day capacity caps prevent runaway retry loops from creating surprise invoices. Need a burst for a launch? Add a 24-hour boost or enable auto-boost.</p>
-          <div class="mt-6 space-y-5">
-            <div>
-              <label for="calc-volume" class="flex justify-between font-semibold text-sm ink">
-                <span>Monthly email volume</span>
-                <span class="coral">{{ Number(monthlyVolume()).toLocaleString() }} emails / mo</span>
-              </label>
-              <input id="calc-volume" type="range" min="50000" max="10000000" step="50000" x-model.number="monthlyVolume" class="mt-2 w-full accent-[var(--coral)]">
-            </div>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label for="calc-ips" class="block font-semibold text-sm ink">Dedicated sending IPs (\$25/IP)</label>
-                <select id="calc-ips" x-model.number="dedicatedIps" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
-                  <option value="0">0 (Shared high-reputation pool)</option>
-                  <option value="1">1 Dedicated IP</option>
-                  <option value="2">2 Dedicated IPs (Transactional + Marketing)</option>
-                  <option value="4">4 Dedicated IPs (Multi-region)</option>
-                </select>
-              </div>
-              <div>
-                <label for="calc-retention" class="block font-semibold text-sm ink">Outbound .eml archive retention</label>
-                <select id="calc-retention" x-model.number="retentionDays" class="mt-2 px-3 py-2.5 w-full text-sm border border-tone rounded-md ink paper">
-                  <option value="7">7 days (Included)</option>
-                  <option value="14">14 days (+\$19/mo)</option>
-                  <option value="30">30 days (+\$39/mo)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="p-6 border border-tone rounded-xl paper">
-          <p class="m-0 font-bold text-xs tracking-[0.18em] uppercase coral">Recommended cluster</p>
-          <h3 class="mb-0 mt-2 text-2xl ink">{{ recommendedCluster().name }}</h3>
-          <p class="mb-0 mt-4"><span class="font-bold text-5xl ink">\${{ estimatedTotal() }}</span><span class="muted"> / month fixed</span></p>
-          <dl class="mt-5 pt-4 space-y-2 text-sm border-t border-tone">
-            <div class="flex justify-between"><dt class="muted">Hourly sustained rate</dt><dd class="m-0 font-semibold ink">{{ recommendedCluster().hourly }}</dd></div>
-            <div class="flex justify-between"><dt class="muted">Rolling 24h cap</dt><dd class="m-0 font-semibold ink">{{ recommendedCluster().daily }}</dd></div>
-            <div class="flex justify-between"><dt class="muted">Agent inboxes + CommsShield</dt><dd class="m-0 font-semibold ink">Included</dd></div>
-            <div class="flex justify-between"><dt class="muted">Overage charges</dt><dd class="m-0 font-semibold coral">\$0 guaranteed</dd></div>
-          </dl>
-          <StxLink to="/register" class="inline-flex items-center justify-center mt-6 min-h-11 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md [transition:background-color_150ms_ease-in-out]">Provision this cluster</StxLink>
-        </div>
-      </div>
-    </section>
-    <div class="mt-8 p-7 border border-tone rounded-xl panel"><h2 class="m-0 text-2xl ink">No surprise charges</h2><p class="mb-0 mt-3 leading-7 muted">A plan's limits are limits: when one is reached, sending or adding stops until the next month or a larger plan, and nothing extra is billed.</p></div></section>
+    <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-4 mt-8">@foreach(plans as plan)<article id="plan-{{ plan.name }}" class="flex flex-col p-7 min-h-[430px] border border-tone rounded-xl scroll-mt-24 panel"><h3 class="m-0 text-2xl ink">{{ plan.name }}</h3><p><span class="font-bold text-4xl ink">{{ plan.price }}</span>@if(plan.price !== 'Custom')<span class="muted"> / month</span>@endif</p><ul class="mt-5 p-0 space-y-3">@foreach(plan.details as detail)<li class="flex gap-2 text-sm ink"><span class="h-4 w-4 coral i-hugeicons-tick-02" aria-hidden="true"></span>{{ detail }}</li>@endforeach</ul><StxLink to="/register" class="inline-flex items-center justify-center mt-auto min-h-11 font-bold border border-tone rounded-md cta-outline ink">Choose {{ plan.name }}</StxLink></article>@endforeach</div>
+
+    <div class="mt-8 p-7 border border-tone rounded-xl panel"><h2 class="m-0 text-2xl ink">No surprise charges</h2><p class="mb-0 mt-3 leading-7 muted">A plan's limits are limits: when one is reached, sending or adding stops until the next window, a 24-hour boost, or a larger plan, and nothing extra is billed.</p></div>
+  </section>
 
 @include('ProductPreview')
 @endsection

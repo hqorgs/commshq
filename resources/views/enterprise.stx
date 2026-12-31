@@ -5,7 +5,11 @@
   <section class="mx-auto px-5 py-20 lg:px-8 lg:py-28 max-w-6xl">
     <p class="font-bold text-xs tracking-[0.22em] uppercase coral">Enterprise</p>
     <h1 class="mt-4 max-w-4xl leading-[1.03] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">Dedicated email infrastructure without legacy enterprise lock-in.</h1>
-    <p class="mt-6 max-w-2xl leading-8 text-lg muted">Isolate every brand or SaaS customer in its own tenant, enforce IP CIDR and ASN allowlists on API keys, bring your own RSA or Ed25519 DKIM keys with zero DNS downtime, and route traffic across dedicated transactional and marketing IP pools.</p>
+    <p class="mt-6 max-w-2xl leading-8 text-lg muted">Fixed-capacity sending clusters from $4/mo (250/hr) to $449/mo (500k/hr) and custom Enterprise up to 2.5M/hr, flat $19/mo dedicated IPs with no 3-month promo cliff, BYO RSA/Ed25519 DKIM keys, IP CIDR/ASN policies, and MIT self-hosting.</p>
+    <div class="flex flex-wrap gap-3 mt-7">
+      <StxLink to="/pricing" class="inline-flex items-center px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md [transition:background-color_150ms_ease-in-out]">See cluster pricing</StxLink>
+      <a href="/compare/postshiba" class="inline-flex items-center px-6 min-h-12 font-semibold text-sm hover:bg-surface-hover border border-tone rounded-md [transition:background-color_150ms_ease-in-out] ink panel">Compare with PostShiba</a>
+    </div>
     <div class="grid gap-6 md:grid-cols-2 mt-14">
       <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">Multi-tenant isolation</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Per-tenant suppression lists, clusters, sending domains, and suspend/resume controls prevent one noisy tenant from affecting others.</p></article>
       <article class="p-7 border border-tone rounded-xl panel"><h2 class="mt-0 text-2xl ink">Zero-downtime BYO DKIM</h2><p class="mb-0 mt-2 leading-7 text-sm muted">Import your existing RSA-2048 or Ed25519 private keys sealed with AES-256-GCM and switch sending traffic with zero DNS propagation wait.</p></article>
