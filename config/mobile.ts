@@ -49,7 +49,7 @@ export default {
     // screen paints. The tab tint is the icon's teal at the one shade that
     // reads 3:1 on both canvases (3.8:1 cream, 4.5:1 near-black).
     tintColor: '#16897d',
-    appIcon: 'resources/desktop/icon.png',
+    appIcon: 'resources/desktop/icon-phone.png',
     splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
     urlSchemes: ['commshq'],
@@ -87,7 +87,7 @@ export default {
     darkMode: true,
     backgroundColor: '#f8f2e3',
     backgroundColorDark: '#0b1016',
-    appIcon: 'resources/desktop/icon.png',
+    appIcon: 'resources/desktop/icon-phone.png',
     splash: launchSplash,
     urlSchemes: ['commshq'],
     capabilities: {
