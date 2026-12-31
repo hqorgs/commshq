@@ -93,7 +93,7 @@ const estimatedTotal = derived(() => {
             <div class="flex justify-between"><dt class="muted">Agent inboxes + CommsShield</dt><dd class="m-0 font-semibold ink">Included</dd></div>
             <div class="flex justify-between"><dt class="muted">Overage charges</dt><dd class="m-0 font-semibold coral">\$0 guaranteed</dd></div>
           </dl>
-          <StxLink to="/register" class="inline-flex items-center justify-center mt-6 min-h-11 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md">Provision this cluster</StxLink>
+          <StxLink to="/register" class="inline-flex items-center justify-center mt-6 min-h-11 w-full font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md [transition:background-color_150ms_ease-in-out]">Provision this cluster</StxLink>
         </div>
       </div>
     </section>

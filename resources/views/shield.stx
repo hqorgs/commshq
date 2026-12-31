@@ -7,8 +7,8 @@
     <h1 class="mt-4 max-w-4xl leading-[1.02] text-5xl text-balance tracking-[-0.04em] sm:text-6xl ink">Stop bot signups before they ever send a welcome email.</h1>
     <p class="mt-6 max-w-2xl leading-8 text-lg muted">No traffic-light puzzles. CommsShield pairs invisible adaptive proof-of-work, hosting/proxy ASN scoring, disposable email checks, passkey step-up, and optional zero-upload liveness behind one server-side verify call.</p>
     <div class="flex flex-wrap gap-3 mt-8">
-      <StxLink to="/register" class="inline-flex items-center px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md">Create a CommsShield site</StxLink>
-      <a href="/compare/postshiba" class="inline-flex items-center px-6 min-h-12 font-semibold text-sm border border-tone rounded-md ink panel">Compare with ShieldShiba</a>
+      <StxLink to="/register" class="inline-flex items-center px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md [transition:background-color_150ms_ease-in-out]">Create a CommsShield site</StxLink>
+      <a href="/compare/postshiba" class="inline-flex items-center px-6 min-h-12 font-semibold text-sm hover:bg-surface-hover border border-tone rounded-md [transition:background-color_150ms_ease-in-out] ink panel">Compare with ShieldShiba</a>
     </div>
 
     <div class="grid gap-6 md:grid-cols-3 mt-16">

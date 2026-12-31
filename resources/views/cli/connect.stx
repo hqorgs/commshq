@@ -145,7 +145,7 @@ async function approve(e: Event): Promise<void> {
         <p class="mt-2 text-sm muted">Your terminal is waiting for you to approve this connection. Sign in and you will come straight back here to enter the confirmation code it is showing.</p>
         <div class="flex flex-col gap-2.5 mt-6">
           <a href="{{ signInHref }}" class="block px-4 py-2.5 w-full font-semibold no-underline text-[var(--coral-ink)] text-center text-sm bg-coral rounded-xl cta-solid">Sign in</a>
-          <a href="{{ registerHref }}" class="block px-4 py-2.5 w-full font-medium no-underline text-center text-sm border border-tone rounded-xl ink">Create an account</a>
+          <a href="{{ registerHref }}" class="block px-4 py-2.5 w-full font-medium no-underline text-center text-sm hover:bg-surface-hover border border-tone rounded-xl [transition:background-color_150ms_ease-in-out] ink">Create an account</a>
         </div>
       </div>
     @endif

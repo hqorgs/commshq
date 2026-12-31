@@ -71,7 +71,7 @@ async function submitReport() {
         <textarea id="ab-details" rows="5" required x-model.trim="details" class="mt-1.5 px-3.5 py-2.5 w-full border border-tone rounded-md ink paper"></textarea>
       </div>
       <p :if="errorMsg()" class="m-0 font-semibold text-sm coral">{{ errorMsg() }}</p>
-      <button type="submit" class="px-6 min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">Submit abuse report</button>
+      <button type="submit" class="px-6 min-h-11 font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md cursor-pointer [transition:background-color_150ms_ease-in-out]">Submit abuse report</button>
     </form>
   </section>
 @endsection

@@ -63,7 +63,7 @@ async function runCheck() {
     <form class="grid gap-3 sm:grid-cols-[1fr_180px_auto] mt-8" @submit.prevent="runCheck">
       <input type="text" x-model.trim="domain" placeholder="yourdomain.com" aria-label="Domain name" class="px-4 min-h-12 text-base border border-tone rounded-md ink panel">
       <input type="text" x-model.trim="selector" placeholder="DKIM selector" aria-label="DKIM selector" class="px-4 min-h-12 text-base border border-tone rounded-md ink panel">
-      <button type="submit" class="px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral rounded-md cursor-pointer">
+      <button type="submit" class="px-6 min-h-12 font-semibold text-[var(--coral-ink)] text-sm bg-coral hover:bg-accent-solid-hover rounded-md cursor-pointer [transition:background-color_150ms_ease-in-out]">
         <span :if="!loading()">Check domain</span>
         <span :if="loading()">Checking...</span>
       </button>
