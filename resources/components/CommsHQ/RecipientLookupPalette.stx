@@ -50,7 +50,7 @@ async function runLookup() {
 </script>
 
 <div class="bottom-5 fixed right-5 z-40">
-  <button type="button" @click="toggleOpen" class="inline-flex gap-2 items-center px-4 min-h-10 font-semibold text-xs border border-tone rounded-full hover:border-[var(--coral)] shadow-lg cursor-pointer ink panel">
+  <button type="button" @click="toggleOpen" class="inline-flex gap-2 items-center px-4 min-h-10 font-semibold text-xs hover:bg-surface-hover border border-tone rounded-full hover:border-[var(--coral)] shadow-lg cursor-pointer [transition:background-color_150ms_ease-in-out,border-color_150ms_ease-in-out] ink panel">
     <span class="h-4 w-4 coral i-hugeicons-search-01" aria-hidden="true"></span>
     <span>Recipient lookup</span>
   </button>

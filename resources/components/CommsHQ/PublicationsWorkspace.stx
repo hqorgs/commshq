@@ -242,7 +242,7 @@ onMount(() => {
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New publication</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 [transition:background-color_150ms_ease-in-out]">New publication</button>
       </div>
     </header>
 
@@ -278,7 +278,7 @@ onMount(() => {
       </div>
       <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
       <div class="flex gap-2 mt-4">
-        <button type="button" @click="addPublication()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+        <button type="button" @click="addPublication()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 [transition:background-color_150ms_ease-in-out]">
           <span :show="!saving()">Save draft</span>
           <span :show="saving()" style="display:none">Saving...</span>
         </button>

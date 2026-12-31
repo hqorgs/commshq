@@ -610,7 +610,7 @@ onMount(() => {
           <span :show="!refreshBusy()">Refresh</span>
           <span :show="refreshBusy()" style="display:none">Refreshing...</span>
         </button>
-        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2">New automation</button>
+        <button :if="access().write" type="button" @click="toggleAdd()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 [transition:background-color_150ms_ease-in-out]">New automation</button>
       </div>
     </header>
 
@@ -636,7 +636,7 @@ onMount(() => {
       <p class="mt-2 text-fg-muted text-xs">{{ triggerDetail() }}</p>
       <p :if="addError()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ addError() }}</p>
       <div class="flex gap-2 mt-4">
-        <button type="button" @click="addAutomation()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+        <button type="button" @click="addAutomation()" :disabled="saving()" :aria-busy="saving()" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 [transition:background-color_150ms_ease-in-out]">
           <span :show="!saving()">Save draft</span>
           <span :show="saving()" style="display:none">Saving...</span>
         </button>
@@ -666,7 +666,7 @@ onMount(() => {
       <h3 class="mt-5 font-bold text-xs">Emails sent from</h3>
       <p :if="sendersLoading()" class="mt-2 text-fg-muted text-xs" role="status">Loading senders</p>
       <p :if="sendersError()" class="mt-2 font-bold text-danger text-xs" role="alert">{{ sendersError() }}</p>
-      <p :if="!sendersLoading() && !sendersError() && senders().length === 0" class="mt-2 text-xs">No verified sender yet. Add one on the <a href="/dashboard/commshq/senders" class="font-bold text-accent">Senders page</a> at a verified domain.</p>
+      <p :if="!sendersLoading() && !sendersError() && senders().length === 0" class="mt-2 text-xs">No verified sender yet. Add one on the <a href="/dashboard/commshq/senders" class="font-bold text-accent link-underline">Senders page</a> at a verified domain.</p>
       <div :if="senders().length > 0" class="flex flex-wrap gap-2 mt-2" role="group" aria-label="Sender">
         <template :for="sender in senders()" :key="sender.id">
           <button type="button" @click="chooseSender(sender.id)" :aria-pressed="editSenderId() === sender.id" class="px-4 min-h-11 font-bold text-sm border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2" :class="editSenderId() === sender.id ? 'bg-accent text-[var(--coral-ink)]' : 'bg-panel text-fg hover:bg-surface-hover'">{{ sender.label }}</button>
@@ -728,7 +728,7 @@ onMount(() => {
         </div>
         <p :if="stepProblem()" class="mt-3 font-bold text-danger text-xs" role="alert">{{ stepProblem() }}</p>
         <div class="flex gap-2 mt-3">
-          <button type="button" @click="keepStep()" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Keep this step</button>
+          <button type="button" @click="keepStep()" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 [transition:background-color_150ms_ease-in-out]">Keep this step</button>
           <button type="button" @click="cancelStep()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Cancel</button>
         </div>
       </div>
@@ -736,7 +736,7 @@ onMount(() => {
       <p class="mt-4 text-xs" :class="readiness() ? 'text-fg-muted' : 'font-bold'">{{ readinessText() }}</p>
       <p :if="editError()" class="mt-2 font-bold text-danger text-xs" role="alert">{{ editError() }}</p>
       <p :if="editSaved()" class="mt-2 font-bold text-xs" role="status">{{ editSaved() }}</p>
-      <button type="button" @click="saveSteps()" :disabled="editSaving()" :aria-busy="editSaving()" class="mt-3 px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">
+      <button type="button" @click="saveSteps()" :disabled="editSaving()" :aria-busy="editSaving()" class="mt-3 px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 [transition:background-color_150ms_ease-in-out]">
         <span :show="!editSaving()">Save steps</span>
         <span :show="editSaving()" style="display:none">Saving...</span>
       </button>
@@ -822,7 +822,7 @@ onMount(() => {
                 <p :if="automation.changesNote" class="mt-1 font-bold text-xs">{{ automation.changesNote }}</p>
               </div>
               <div :if="access().write" class="flex flex-wrap gap-2 shrink-0">
-                <button :if="automation.turnOnLabel" type="button" @click="turnOn(automation.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === automation.id && busyAction() === 'on' ? 'Turning on...' : confirmId() === automation.id ? 'Yes, start sending' : automation.turnOnLabel }}</button>
+                <button :if="automation.turnOnLabel" type="button" @click="turnOn(automation.id)" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed [transition:background-color_150ms_ease-in-out]">{{ busyId() === automation.id && busyAction() === 'on' ? 'Turning on...' : confirmId() === automation.id ? 'Yes, start sending' : automation.turnOnLabel }}</button>
                 <button :if="confirmId() === automation.id && enrollText()" type="button" @click="turnOn(automation.id, true)" :disabled="busyId() !== 0" :aria-busy="busyId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed">{{ busyId() === automation.id && busyAction() === 'on' ? 'Turning on...' : enrollText() }}</button>
                 <button :if="confirmId() === automation.id" type="button" @click="cancelConfirm()" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Not yet</button>
                 <button :if="automation.canEdit" type="button" @click="openEditor(automation.id, automation.name, automation.graph, automation.triggerType)" :aria-expanded="editId() === automation.id" class="px-4 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2">Edit steps</button>

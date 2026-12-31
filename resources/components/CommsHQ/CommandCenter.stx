@@ -91,7 +91,7 @@ onMount(() => {
         <button type="button" @click="load()" :disabled="loading()" :aria-busy="loading()" class="inline-flex gap-2 items-center px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed">
           <span aria-hidden="true" class="h-4 w-4 i-hugeicons-database-sync-01"></span><span :show="!loading()">Refresh</span><span :show="loading()" style="display:none">Refreshing...</span>
         </button>
-        <StxLink to="/dashboard/commshq/campaigns" class="inline-flex gap-2 items-center px-5 min-h-11 font-bold text-accent-ink text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2">
+        <StxLink to="/dashboard/commshq/campaigns" class="inline-flex gap-2 items-center px-5 min-h-11 font-bold text-accent-ink text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 [transition:background-color_150ms_ease-in-out]">
           <span aria-hidden="true" class="h-4 w-4 i-hugeicons-add-01"></span>Create campaign
         </StxLink>
       </div>

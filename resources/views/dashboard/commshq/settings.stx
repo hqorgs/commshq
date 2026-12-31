@@ -34,7 +34,7 @@ const THEME_SUMMARY = `${themeName('light', THEME_IDS.light)} and ${themeName('d
       <form method="POST" action="/api/theme-forms/save" class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(140px,1fr))]">
         <input type="hidden" name="scheme" value="light">
         @foreach (LIGHT_THEME_CARDS as card)
-            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
+            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel hover:bg-surface-hover border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 [transition:background-color_150ms_ease-in-out,border-color_150ms_ease-in-out]" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
               <span aria-hidden="true" class="flex flex-col justify-between p-2 h-14 bg-[var(--sw-bg)] rounded-[6px] shadow-[inset_0_0_0_1px_rgba(127,127,127,0.18)]">
                 <span class="block h-1 w-3/5 bg-[var(--sw-ink)] rounded-full opacity-80"></span>
                 <span class="flex gap-1"><span class="block h-2.5 w-2.5 bg-[var(--sw-accent)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-a)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-b)] rounded-full"></span></span>
@@ -50,7 +50,7 @@ const THEME_SUMMARY = `${themeName('light', THEME_IDS.light)} and ${themeName('d
       <form method="POST" action="/api/theme-forms/save" class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(140px,1fr))]">
         <input type="hidden" name="scheme" value="dark">
         @foreach (DARK_THEME_CARDS as card)
-            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
+            <button type="submit" name="theme" value="{{ card.id }}" class="{{ card.cls }} flex flex-col gap-2 p-2 min-h-11 text-left text-fg bg-panel hover:bg-surface-hover border border-line rounded-control hover:border-[var(--coral)] focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 [transition:background-color_150ms_ease-in-out,border-color_150ms_ease-in-out]" style="{{ card.style }}" aria-pressed="{{ card.pressed }}">
               <span aria-hidden="true" class="flex flex-col justify-between p-2 h-14 bg-[var(--sw-bg)] rounded-[6px] shadow-[inset_0_0_0_1px_rgba(127,127,127,0.18)]">
                 <span class="block h-1 w-3/5 bg-[var(--sw-ink)] rounded-full opacity-80"></span>
                 <span class="flex gap-1"><span class="block h-2.5 w-2.5 bg-[var(--sw-accent)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-a)] rounded-full"></span><span class="block h-2.5 w-2.5 bg-[var(--sw-b)] rounded-full"></span></span>

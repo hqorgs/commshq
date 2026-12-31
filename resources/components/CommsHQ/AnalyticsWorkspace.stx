@@ -126,7 +126,7 @@ onMount(() => {
         <section class="p-5 bg-panel border border-line rounded-panel" aria-labelledby="statuses-title">
           <h2 id="statuses-title" class="font-bold">Contacts by status</h2>
           <p class="mt-1 text-fg-muted text-xs">Everyone in the workspace now, not only this period: {{ view().contactTotalLabel }}.</p>
-          <p :if="view().contactStatuses.length === 0" class="mt-5 text-fg-muted text-sm">No contacts yet. Add them on the <a href="/dashboard/commshq/audience" class="font-bold text-accent">Contacts page</a>.</p>
+          <p :if="view().contactStatuses.length === 0" class="mt-5 text-fg-muted text-sm">No contacts yet. Add them on the <a href="/dashboard/commshq/audience" class="font-bold text-accent link-underline">Contacts page</a>.</p>
           <ul :if="view().contactStatuses.length > 0" class="m-0 mt-4 p-0 space-y-3 list-none">
             <template :for="row in view().contactStatuses" :key="row.key">
               <li>
@@ -140,7 +140,7 @@ onMount(() => {
         <section class="p-5 bg-panel border border-line rounded-panel" aria-labelledby="forms-title">
           <h2 id="forms-title" class="font-bold">Signups by form</h2>
           <p class="mt-1 text-fg-muted text-xs">Submissions each form accepted in the period.</p>
-          <p :if="view().forms.length === 0" class="mt-5 text-fg-muted text-sm">No form was posted to in this period. Forms are managed on the <a href="/dashboard/commshq/forms" class="font-bold text-accent">Forms page</a>.</p>
+          <p :if="view().forms.length === 0" class="mt-5 text-fg-muted text-sm">No form was posted to in this period. Forms are managed on the <a href="/dashboard/commshq/forms" class="font-bold text-accent link-underline">Forms page</a>.</p>
           <ul :if="view().forms.length > 0" class="m-0 mt-4 p-0 space-y-3 list-none">
             <template :for="row in view().forms" :key="row.key">
               <li>
@@ -154,7 +154,7 @@ onMount(() => {
         <section class="p-5 bg-panel border border-line rounded-panel" aria-labelledby="sending-title">
           <h2 id="sending-title" class="font-bold">Campaign sending</h2>
           <p class="mt-1 text-fg-muted text-xs">What happened to each recipient of the campaigns sent in the period.</p>
-          <p :if="view().outcomes.length === 0" class="mt-5 text-fg-muted text-sm">No campaign was sent in this period. Send one from the <a href="/dashboard/commshq/campaigns" class="font-bold text-accent">Campaigns page</a>.</p>
+          <p :if="view().outcomes.length === 0" class="mt-5 text-fg-muted text-sm">No campaign was sent in this period. Send one from the <a href="/dashboard/commshq/campaigns" class="font-bold text-accent link-underline">Campaigns page</a>.</p>
           <ul :if="view().outcomes.length > 0" class="m-0 mt-4 p-0 space-y-3 list-none">
             <template :for="row in view().outcomes" :key="row.key">
               <li>
@@ -192,7 +192,7 @@ onMount(() => {
       <section class="mt-5 p-5 bg-panel border border-line rounded-panel" aria-labelledby="revenue-title">
         <h2 id="revenue-title" class="font-bold">Store revenue</h2>
         <p class="mt-1 text-fg-muted text-xs">Orders, refunds and carts your connected stores sent in the period, in the currencies they were paid in.</p>
-        <p :if="!view().revenue.hasOrders" class="mt-5 text-fg-muted text-sm">{{ view().revenue.ordersLine }} Connect a store on the <a href="/dashboard/commshq/commerce" class="font-bold text-accent">Commerce page</a>.</p>
+        <p :if="!view().revenue.hasOrders" class="mt-5 text-fg-muted text-sm">{{ view().revenue.ordersLine }} Connect a store on the <a href="/dashboard/commshq/commerce" class="font-bold text-accent link-underline">Commerce page</a>.</p>
         <div :if="view().revenue.hasOrders" class="mt-4 space-y-1 text-sm">
           <p class="font-bold">{{ view().revenue.ordersLine }}</p>
           <p :if="view().revenue.contactsLine">{{ view().revenue.contactsLine }}</p>

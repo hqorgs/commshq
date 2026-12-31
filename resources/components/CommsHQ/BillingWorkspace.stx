@@ -236,11 +236,11 @@ onMount(async () => {
               <template :for="point in card.points" :key="point"><li>{{ point }}</li></template>
             </ul>
             <p :if="card.current" class="mt-auto font-bold text-accent text-sm">This workspace's plan</p>
-            <button :if="card.action && confirmPlan() !== card.key" type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="mt-auto px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">{{ card.action }}</button>
+            <button :if="card.action && confirmPlan() !== card.key" type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="mt-auto px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 [transition:background-color_150ms_ease-in-out]">{{ card.action }}</button>
             <div :if="card.action && confirmPlan() === card.key" role="group" :aria-label="card.action" class="mt-auto">
               <p class="text-sm">{{ card.confirm }}</p>
               <div class="flex flex-wrap gap-2 mt-3">
-                <button type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Confirm</button>
+                <button type="button" @click="choose(card)" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-[var(--coral-ink)] text-sm bg-accent hover:bg-accent-solid-hover rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 [transition:background-color_150ms_ease-in-out]">Confirm</button>
                 <button type="button" @click="confirmPlan.set('')" :disabled="busyPlan() !== ''" :aria-busy="busyPlan() !== ''" class="px-5 min-h-11 font-bold text-fg text-sm bg-panel hover:bg-surface-hover border border-line rounded-pill focus-visible:outline focus-visible:outline-[var(--coral)] focus-visible:outline-2 disabled:opacity-60">Keep the current plan</button>
               </div>
             </div>
