@@ -99,13 +99,15 @@ export function serveLlmsTxt(): Response {
 - Public Domain Health Checker: ${origin}/api/public/domain-health?domain=example.com
 
 ## Key Capabilities
-- Fixed-capacity rolling 30-day clusters with 24-hour boosts and auto-boost (no surprise per-email overages)
+- Fixed-capacity rolling 30-day clusters from $4/mo (Nano: 250/hr, 45k/mo) to $449/mo (XL: 500k/hr, 90M/mo) with 24-hour boosts from $2 and zero per-email overages
+- Dedicated sending IPs at $19/mo flat forever (14-day automatic warmup curves, transactional and marketing IP pools, DNSBL monitoring); extra shared IPs $9/mo
+- Free 7-day outbound .eml archive and 5 GB hosted agent inbox storage included on every cluster; MIT open-source self-hosting for $0
 - Multi-tenant isolation, BYO RSA/Ed25519 DKIM keys, dual-signing, DMARC RUA ingestion
-- Dedicated IPs with 14-day warmup curves and transactional/marketing IP pools
 - Pre-send Email Firewall (temp providers, free providers, plus addressing, role addresses, no MX)
 - Hosted agent inboxes on inbound.commshq.org with Conversation Threads, One-Call Threaded Reply, and Live SSE
 - Triple-engine hosted templates (Liquid, STX, visual Blocks) with Global CSS inlining and immutable published versions
-- CommsShield invisible anti-bot and fake-signup verification (adaptive PoW, email checks, passkey/liveness step-up)
+- CommsShield invisible anti-bot and fake-signup verification included free (adaptive PoW, email checks, passkey/liveness step-up)
+- Google Business Profile, Google Places, and Yelp review monitoring with direct Google review replies and threshold alerts
 - Drop-in compatibility headers: X-CommsHQ-*, X-Capsule-*, and X-SMTPAPI
 `
   return textResponse(content, 'text/plain; charset=utf-8')

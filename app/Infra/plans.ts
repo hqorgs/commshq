@@ -1,6 +1,7 @@
 /**
  * Fixed-capacity sending cluster plans, 24-hour capacity boost SKUs,
- * outbound retention pricing options, and planned-send capacity assessment.
+ * dedicated/shared IP add-ons, outbound retention pricing options,
+ * and planned-send capacity assessment.
  *
  * Clusters are sized strictly by peak hourly and rolling 24-hour throughput:
  * hitting a cap refuses sends with `429 throttled` (or SMTP `451 4.7.0`)
@@ -19,15 +20,23 @@ export interface ClusterPlanSpec {
 }
 
 export const CLUSTER_PLANS: Record<ClusterPlanId, ClusterPlanSpec> = {
-  nano: { id: 'nano', label: 'Nano', monthlyPriceCents: 500, emailsPerHour: 100, emailsPerDay: 600, apiCreatable: true },
-  micro: { id: 'micro', label: 'Micro', monthlyPriceCents: 1500, emailsPerHour: 4_000, emailsPerDay: 24_000, apiCreatable: true },
-  small: { id: 'small', label: 'Small', monthlyPriceCents: 4900, emailsPerHour: 15_000, emailsPerDay: 90_000, apiCreatable: true },
-  medium: { id: 'medium', label: 'Medium', monthlyPriceCents: 12900, emailsPerHour: 50_000, emailsPerDay: 300_000, apiCreatable: true },
-  large: { id: 'large', label: 'Large', monthlyPriceCents: 29900, emailsPerHour: 150_000, emailsPerDay: 900_000, apiCreatable: true },
-  xl: { id: 'xl', label: 'XL', monthlyPriceCents: 59900, emailsPerHour: 400_000, emailsPerDay: 2_400_000, apiCreatable: true },
-  burst: { id: 'burst', label: 'Burst', monthlyPriceCents: 99900, emailsPerHour: 800_000, emailsPerDay: 4_800_000, apiCreatable: false },
-  enterprise: { id: 'enterprise', label: 'Enterprise', monthlyPriceCents: 199900, emailsPerHour: 2_000_000, emailsPerDay: 12_000_000, apiCreatable: false },
+  nano: { id: 'nano', label: 'Nano', monthlyPriceCents: 400, emailsPerHour: 250, emailsPerDay: 1_500, apiCreatable: true },
+  micro: { id: 'micro', label: 'Micro', monthlyPriceCents: 1200, emailsPerHour: 5_000, emailsPerDay: 30_000, apiCreatable: true },
+  small: { id: 'small', label: 'Small', monthlyPriceCents: 3900, emailsPerHour: 50_000, emailsPerDay: 300_000, apiCreatable: true },
+  medium: { id: 'medium', label: 'Medium', monthlyPriceCents: 7900, emailsPerHour: 125_000, emailsPerDay: 750_000, apiCreatable: true },
+  large: { id: 'large', label: 'Large', monthlyPriceCents: 22900, emailsPerHour: 250_000, emailsPerDay: 1_500_000, apiCreatable: true },
+  xl: { id: 'xl', label: 'XL', monthlyPriceCents: 44900, emailsPerHour: 500_000, emailsPerDay: 3_000_000, apiCreatable: true },
+  burst: { id: 'burst', label: 'Burst', monthlyPriceCents: 79900, emailsPerHour: 1_000_000, emailsPerDay: 6_000_000, apiCreatable: false },
+  enterprise: { id: 'enterprise', label: 'Enterprise', monthlyPriceCents: 149900, emailsPerHour: 2_500_000, emailsPerDay: 15_000_000, apiCreatable: false },
 }
+
+export const IP_ADDON_PRICING = {
+  /** Flat monthly price forever with no 3-month promotional cliff. */
+  dedicatedIpMonthlyCents: 1900,
+  extraSharedIpMonthlyCents: 900,
+  inboxStorageFreeGb: 5,
+  inboxStoragePerGbCents: 25,
+} as const
 
 export interface BoostSkuSpec {
   sku: string
@@ -39,10 +48,12 @@ export interface BoostSkuSpec {
 }
 
 export const CLUSTER_BOOST_SKUS: readonly BoostSkuSpec[] = [
-  { sku: 'micro_to_small', fromPlan: 'micro', toPlan: 'small', emailsPerHour: 15_000, emailsPerDay: 90_000, priceCents: 900 },
-  { sku: 'small_to_medium', fromPlan: 'small', toPlan: 'medium', emailsPerHour: 50_000, emailsPerDay: 300_000, priceCents: 1900 },
-  { sku: 'small_to_large', fromPlan: 'small', toPlan: 'large', emailsPerHour: 150_000, emailsPerDay: 900_000, priceCents: 3900 },
-  { sku: 'medium_to_large', fromPlan: 'medium', toPlan: 'large', emailsPerHour: 150_000, emailsPerDay: 900_000, priceCents: 2900 },
+  { sku: 'nano_to_micro', fromPlan: 'nano', toPlan: 'micro', emailsPerHour: 5_000, emailsPerDay: 30_000, priceCents: 200 },
+  { sku: 'micro_to_small', fromPlan: 'micro', toPlan: 'small', emailsPerHour: 50_000, emailsPerDay: 300_000, priceCents: 700 },
+  { sku: 'small_to_medium', fromPlan: 'small', toPlan: 'medium', emailsPerHour: 125_000, emailsPerDay: 750_000, priceCents: 1400 },
+  { sku: 'small_to_large', fromPlan: 'small', toPlan: 'large', emailsPerHour: 250_000, emailsPerDay: 1_500_000, priceCents: 2900 },
+  { sku: 'medium_to_large', fromPlan: 'medium', toPlan: 'large', emailsPerHour: 250_000, emailsPerDay: 1_500_000, priceCents: 1900 },
+  { sku: 'large_to_xl', fromPlan: 'large', toPlan: 'xl', emailsPerHour: 500_000, emailsPerDay: 3_000_000, priceCents: 3900 },
 ] as const
 
 export function findBoostSku(fromPlan: string, targetPlanOrSku: string): BoostSkuSpec | null {
@@ -58,12 +69,12 @@ export interface OutboundRetentionOption {
 
 export const OUTBOUND_RETENTION_OPTIONS: readonly OutboundRetentionOption[] = [
   { days: 0, price_per_1000_cents: 0 },
-  { days: 7, price_per_1000_cents: 6.5 },
-  { days: 28, price_per_1000_cents: 6.5 },
-  { days: 45, price_per_1000_cents: 6.5 },
-  { days: 90, price_per_1000_cents: 6.5 },
-  { days: 180, price_per_1000_cents: 13 },
-  { days: 365, price_per_1000_cents: 26 },
+  { days: 7, price_per_1000_cents: 0 },
+  { days: 28, price_per_1000_cents: 4 },
+  { days: 45, price_per_1000_cents: 4 },
+  { days: 90, price_per_1000_cents: 4 },
+  { days: 180, price_per_1000_cents: 8 },
+  { days: 365, price_per_1000_cents: 16 },
 ] as const
 
 export const VALID_RETENTION_DAYS: ReadonlySet<number> = new Set(OUTBOUND_RETENTION_OPTIONS.map(o => o.days))
